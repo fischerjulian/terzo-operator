@@ -28,10 +28,10 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-11-12"
   last_reviewed_by: devctl
-  review_reason: release-v0.5.0
+  review_reason: release-v0.5.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.5.0
+  last_release_ref_checked: v0.5.1
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -75,7 +75,7 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, Secret rotation hash rollout, revision-aware in-place upgrade and rollback readiness, backup/restore Job reconciliation, and generated artifacts against a real API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, keyed HMAC-SHA256 Secret rotation hash rollout across all sorted Secret keys (users.txt, tls.crt, tls.key, and ca.crt), revision-aware in-place upgrade and rollback readiness with preserved status.effectiveImage during Progressing, backup/restore Job reconciliation, and generated artifacts against a real API server.
     proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
@@ -164,9 +164,9 @@ suites:
     title: Real Terzo client lifecycle
     type: lifecycle_e2e
     layer: L4_lifecycle_cluster
-    purpose: Create a Terzo instance with authentication and TLS, wait for Available=True, execute a real Terzo query, run TerzoBackup and TerzoRestore round-trip recovery, and verify in-place upgrade and rollback with preserved database state.
-    proves: The operator provisions a usable Terzo instance that reaches Available=True, answers real Terzo queries, archives and restores database state, and preserves data across in-place image upgrades and rollbacks.
-    does_not_prove: HA, capacity, or production storage behavior.
+    purpose: Create a Terzo instance with authentication and TLS, wait for Available=True, execute a real Terzo query, run TerzoBackup and TerzoRestore round-trip recovery, and verify in-place operand StatefulSet rollout and rollback with preserved database state.
+    proves: The operator provisions a usable Terzo instance that reaches Available=True, answers real Terzo queries, archives and restores database state, and preserves data across in-place operand StatefulSet image rollouts and rollbacks.
+    does_not_prove: HA, capacity, production storage behavior, cross-version binary migration, or operator-to-operator controller upgrade (upgrade-smoke and rollback-smoke exercise operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade).
     command: make test-e2e
     cadence: pre_merge
     required_for_claims:
@@ -192,9 +192,9 @@ suites:
     title: Stateful Terzo upgrade smoke
     type: upgrade_migration
     layer: L4_lifecycle_cluster
-    purpose: Preserve populated database state while upgrading a Terzo instance in place to a target operand image.
-    proves: In-place StatefulSet rolling upgrade converges to Ready on the target image and preserves database state across a real Terzo query.
-    does_not_prove: Multi-node HA failover or cross-major storage format migration.
+    purpose: Preserve populated database state while rolling out a Terzo instance in place to a target operand image tag.
+    proves: In-place operand StatefulSet rolling update converges to Ready on the target image tag and preserves database state across a real Terzo query.
+    does_not_prove: Multi-node HA failover, cross-version binary or on-disk storage format migration, or operator-to-operator upgrade (upgrade-smoke exercises operand StatefulSet rollout with a same-content re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade).
     command: make test-e2e
     cadence: release
     required_for_claims:
@@ -216,9 +216,9 @@ suites:
     title: Stateful Terzo rollback smoke
     type: upgrade_migration
     layer: L4_lifecycle_cluster
-    purpose: Exercise an in-place rollback to the previous Terzo operand image with populated database state.
-    proves: Rolling a Terzo instance back to the previous operand image converges to Ready and preserves populated database state across a real Terzo query.
-    does_not_prove: Destructive downgrade of incompatible on-disk formats without TerzoRestore.
+    purpose: Exercise an in-place operand StatefulSet rollback to the previous Terzo operand image tag with populated database state.
+    proves: Rolling a Terzo instance back to the previous operand image tag converges to Ready and preserves populated database state across a real Terzo query.
+    does_not_prove: Destructive downgrade of incompatible on-disk formats without TerzoRestore, cross-version binary migration, or operator-to-operator upgrade (rollback-smoke exercises operand StatefulSet rollout with a same-content re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade).
     command: make test-e2e
     cadence: release
     required_for_claims:

@@ -4,26 +4,24 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.5.0
-  version: 0.5.0
+  tag: v0.5.1
+  version: 0.5.1
   source_ref: c663b260b86a863656eb41cd78956499bcb1d176
-  built_at: "2026-11-12T15:53:41Z"
+  built_at: "2026-11-12T18:50:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
     digest: sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
     signature:
-      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.0
+      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.1
       issuer: https://token.actions.githubusercontent.com
       bundle_ref: ghcr.io/fischerjulian/terzo-operator@sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
-    sbom_ref: sbom.spdx.json
-    provenance_ref: ghcr.io/fischerjulian/terzo-operator@sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
   - kind: install-manifest
     ref: dist/install.yaml
     digest: sha256:bde5b5481b0dcf270ca1c20df668ac537db439eade7ede8bee0022c795385e96
     signature:
-      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.0
+      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.1
       issuer: https://token.actions.githubusercontent.com
       bundle_ref: dist/install.yaml.sigstore.json
 components:
@@ -46,11 +44,11 @@ supported:
     - linux/arm64
 upgrade:
   from:
-    - v0.4.0
+    - v0.5.0
   tested_paths:
-    - from: v0.4.0
-      to: v0.5.0
-      evidence_ref: evidence/release-v0.5.0/bundle.yaml
+    - from: v0.5.0
+      to: v0.5.1
+      evidence_ref: evidence/slice-6/bundle.yaml
   rollback_tested: true
   instance_disruption: declared
 support_window:
@@ -80,8 +78,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.5.0
-evidence_ref: evidence/release-v0.5.0/bundle.yaml
+verify_command: make verify-release TAG=v0.5.1
+evidence_ref: evidence/slice-6/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -93,5 +91,8 @@ pipeline_stages:
   disclose: manual
 known_limitations:
   - Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim.
-  - High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.0.
-  - Keyless cosign signing and SBOM/SLSA provenance publication require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in local environment).
+  - upgrade-smoke and rollback-smoke exercise operand StatefulSet rollout with a re-tagged local image (same binary content) rather than cross-version binary migration or operator-to-operator upgrade across release versions.
+  - High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.1.
+  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in local environment).
+notes:
+  - make verify-release TAG=v0.5.1 validates the rendered dist/install.yaml image digest pin and hermetic client-side dry-run (--validate=false) without requiring a live Kubernetes cluster or remote cosign signature bundles.

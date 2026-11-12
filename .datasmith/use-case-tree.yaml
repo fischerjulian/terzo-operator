@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-11-12"
   last_reviewed_by: po
-  review_reason: release-v0.5.0
+  review_reason: release-v0.5.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.5.0
+  last_release_ref_checked: v0.5.1
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -99,12 +99,17 @@ use_cases:
     service_design: >
       Mutable spec fields (image, resources, ports, Service type, and
       authentication/TLS Secret references) reconcile into the StatefulSet and
-      Services. Referenced Secret content hashes (database.terzo.io/secret-hash)
-      trigger automatic StatefulSet rollouts on Secret rotation, and
-      revision-aware StatefulSet readiness (currentRevision == updateRevision)
-      reports Progressing until upgrades and rollbacks converge. Stateful
-      in-place upgrade and rollback preserving database contents are verified in
-      envtest and Kind E2E. Storage configuration remains immutable in v1alpha1.
+      Services. Keyed HMAC-SHA256 digests over all sorted keys in referenced
+      Secrets (database.terzo.io/secret-hash) trigger automatic StatefulSet
+      rollouts on Secret rotation (including users.txt and extra mounted keys
+      such as ca.crt), and revision-aware StatefulSet readiness
+      (currentRevision == updateRevision) reports Progressing while preserving
+      status.effectiveImage on the active image until upgrades and rollbacks
+      converge to Ready. Stateful in-place operand rollout and rollback
+      preserving database contents are verified in envtest and in Kind E2E with
+      a re-tagged local image (not cross-version binary migration or
+      operator-to-operator upgrade). Storage configuration remains immutable in
+      v1alpha1.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
@@ -138,10 +143,11 @@ use_cases:
     meaning: Operators need actionable progress, available, and degraded signals.
     service_design: >
       Conditions (Available, Progressing, Degraded), phase, endpoints,
-      effectiveImage, observedGeneration, revision-aware rollout status,
-      Kubernetes Events, controller metrics, and structured logs are published
-      and verified across create, blocked-prerequisite, upgrade, rollback,
-      backup, and restore paths.
+      effectiveImage (preserved on the active image during Progressing rollouts
+      and updated only when Ready), observedGeneration, revision-aware rollout
+      status, Kubernetes Events, controller metrics, and structured logs are
+      published and verified across create, blocked-prerequisite, upgrade,
+      rollback, backup, and restore paths.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
@@ -161,9 +167,11 @@ use_cases:
     service_design: >
       The controller validates and mounts Kubernetes TLS and users Secrets
       read-only, publishes grpc+tls Flight SQL endpoints, watches referenced
-      Secrets, and annotates the Pod template with a deterministic SHA-256
-      digest (database.terzo.io/secret-hash) so certificate or credential
-      updates roll out automatically. Certificate issuance remains external.
+      Secrets, and annotates the Pod template with a deterministic HMAC-SHA256
+      digest keyed by instance and Secret UID metadata over all sorted keys in
+      secret.Data (database.terzo.io/secret-hash) so certificate, CA bundle
+      (ca.crt), or credential (users.txt) updates roll out automatically without
+      exposing an unsalted SHA-256 oracle. Certificate issuance remains external.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
@@ -220,4 +228,5 @@ use_cases:
     meaning: A single Terzo process has no demonstrated replication or failover contract.
     service_design: The operator fixes replicas at one and makes no HA claim.
 notes:
-  - Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.0 scope.
+  - Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.1 scope.
+  - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.

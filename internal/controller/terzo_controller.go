@@ -18,11 +18,13 @@ package controller
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -153,7 +155,7 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 		{name: instance.Spec.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey}},
 	}
 
-	hasher := sha256.New()
+	hasher := hmac.New(sha256.New, []byte(fmt.Sprintf("%s/%s/%s", instance.Namespace, instance.Name, instance.UID)))
 	hasSecret := false
 	for _, check := range checks {
 		if check.name == "" {
@@ -168,18 +170,26 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 			}
 			return "", fmt.Errorf("read Secret %s: %w", check.name, err)
 		}
-		_, _ = hasher.Write([]byte(check.name))
-		_, _ = hasher.Write([]byte{0})
 		for _, requiredKey := range check.keys {
-			value := secret.Data[requiredKey]
-			if len(value) == 0 {
+			if len(secret.Data[requiredKey]) == 0 {
 				return "", fmt.Errorf("secret %s must contain non-empty key %s", check.name, requiredKey)
 			}
-			_, _ = hasher.Write([]byte(requiredKey))
-			_, _ = hasher.Write([]byte{0})
-			_, _ = hasher.Write(value)
-			_, _ = hasher.Write([]byte{0})
 		}
+		secretHasher := hmac.New(sha256.New, []byte(fmt.Sprintf("%s/%s/%s/%s", instance.Namespace, instance.Name, instance.UID, secret.UID)))
+		_, _ = secretHasher.Write([]byte(check.name))
+		_, _ = secretHasher.Write([]byte{0})
+		sortedKeys := make([]string, 0, len(secret.Data))
+		for dataKey := range secret.Data {
+			sortedKeys = append(sortedKeys, dataKey)
+		}
+		sort.Strings(sortedKeys)
+		for _, dataKey := range sortedKeys {
+			_, _ = secretHasher.Write([]byte(dataKey))
+			_, _ = secretHasher.Write([]byte{0})
+			_, _ = secretHasher.Write(secret.Data[dataKey])
+			_, _ = secretHasher.Write([]byte{0})
+		}
+		_, _ = hasher.Write(secretHasher.Sum(nil))
 	}
 	if !hasSecret {
 		return "", nil
@@ -345,7 +355,9 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 		status.ServiceName = instance.Name
 		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
 		status.SecondoEndpoint = fmt.Sprintf("tcp://%s.%s.svc:%d", instance.Name, instance.Namespace, secondoPort)
-		status.EffectiveImage = instance.Spec.Image
+		if ready || status.EffectiveImage == "" {
+			status.EffectiveImage = instance.Spec.Image
+		}
 
 		if ready {
 			status.Phase = databasev1alpha1.TerzoPhaseReady

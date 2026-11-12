@@ -196,6 +196,12 @@ var _ = Describe("Terzo Controller", func() {
 		})).To(BeEmpty())
 		Expect(reconciler.requestsForSecret(ctx, &corev1.Service{})).To(BeNil())
 
+		By("keeping database.terzo.io/secret-hash deterministic across repeated reconciles")
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]).To(Equal(initialSecretHash))
+
 		By("updating database.terzo.io/secret-hash when a referenced TLS Secret is rotated")
 		tls.Data[corev1.TLSCertKey] = []byte("rotated-certificate")
 		Expect(k8sClient.Update(ctx, tls)).To(Succeed())
@@ -205,6 +211,39 @@ var _ = Describe("Terzo Controller", func() {
 		rotatedSecretHash := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
 		Expect(rotatedSecretHash).To(HaveLen(64))
 		Expect(rotatedSecretHash).NotTo(Equal(initialSecretHash))
+
+		By("updating database.terzo.io/secret-hash when users.txt in the referenced users Secret is rotated")
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: users.Name, Namespace: key.Namespace}, users)).To(Succeed())
+		users.Data["users.txt"] = []byte("alice:rotated-hash")
+		Expect(k8sClient.Update(ctx, users)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		rotatedUsersSecretHash := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
+		Expect(rotatedUsersSecretHash).To(HaveLen(64))
+		Expect(rotatedUsersSecretHash).NotTo(Equal(rotatedSecretHash))
+		Expect(rotatedUsersSecretHash).NotTo(Equal(initialSecretHash))
+
+		By("updating database.terzo.io/secret-hash when an extra mounted key (ca.crt) is added and rotated")
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tls.Name, Namespace: key.Namespace}, tls)).To(Succeed())
+		tls.Data["ca.crt"] = []byte("ca-bundle-v1")
+		Expect(k8sClient.Update(ctx, tls)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		caCertSecretHashV1 := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
+		Expect(caCertSecretHashV1).To(HaveLen(64))
+		Expect(caCertSecretHashV1).NotTo(Equal(rotatedUsersSecretHash))
+
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: tls.Name, Namespace: key.Namespace}, tls)).To(Succeed())
+		tls.Data["ca.crt"] = []byte("ca-bundle-v2")
+		Expect(k8sClient.Update(ctx, tls)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		caCertSecretHashV2 := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
+		Expect(caCertSecretHashV2).To(HaveLen(64))
+		Expect(caCertSecretHashV2).NotTo(Equal(caCertSecretHashV1))
 
 		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, users)).To(Succeed())
@@ -273,6 +312,7 @@ var _ = Describe("Terzo Controller", func() {
 
 		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseProgressing))
+		Expect(current.Status.EffectiveImage).To(Equal(testTerzoImage))
 		available := apimeta.FindStatusCondition(current.Status.Conditions, databasev1alpha1.ConditionAvailable)
 		Expect(available).NotTo(BeNil())
 		Expect(available.Status).To(Equal(metav1.ConditionFalse))
@@ -308,6 +348,7 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(res.RequeueAfter).NotTo(BeZero())
 		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseProgressing))
+		Expect(current.Status.EffectiveImage).To(Equal(testTerzoImageV2))
 
 		statefulSet.Status.CurrentRevision = revV1
 		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())

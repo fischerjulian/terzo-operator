@@ -1,0 +1,121 @@
+summary: >
+  Created the greenfield Terzo Operator SDK/Go project, implemented the
+  v1alpha1 single-instance reconcile path, and installed the DataSmithOS
+  v0.117.0 consumer surfaces.
+changed_artifacts:
+  - api/v1alpha1/
+  - internal/controller/
+  - cmd/
+  - config/
+  - test/
+  - tryout/
+  - .datasmith/
+  - .datasmithos
+  - AGENTS.md
+  - Dockerfile
+  - Makefile
+  - README.md
+  - docs/
+verification_result: >
+  PASS for compile, envtest controller behavior (3 specs, 80.7% controller
+  package coverage), formatting, vet, golangci-lint, gosec, govulncheck,
+  generated artifact consistency, manifest rendering, release dry-run, YAML
+  parsing, DataSmithOS pin integrity, the controller container build, and the
+  disposable Kind install smoke (2 specs). Operand semantic tests were not run
+  because a published Terzo operand image was unavailable.
+verification_command: >-
+  make test && make lint && make security && make vulncheck && make build &&
+  make fmt-check && make verify-generated && make test-e2e
+limitations_or_blockers:
+  - No published digest-pinned Terzo operand image was available; semantic Flight SQL readiness is unproven.
+  - Coverage non-regression has no accepted stored baseline and tolerance yet.
+  - No CI run identity exists until the new repository is pushed and workflows run.
+  - HA, backup/restore, upgrade/rollback, generated credentials, certificate lifecycle, and deletion retention policy are outside this slice.
+lane: local-bootstrap
+source_ref: uncommitted-greenfield-workspace-2026-11-11
+retention_class: workspace-lifetime
+promotion_relevance: merge-only; not release evidence
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-11
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+  - install-smoke
+adversarial_probes:
+  - family: negative-path
+    command: make test-controller
+    observed: A missing users Secret produced Degraded/PrerequisiteMissing and no StatefulSet.
+    result: pass
+  - family: boundary
+    command: make test-controller
+    observed: Authentication and TLS Secrets required non-empty keys and rendered read-only mounts and exact arguments.
+    result: pass
+  - family: status-truthfulness
+    command: make test-controller
+    observed: The CR remained Progressing before StatefulSet readiness and became Ready only after one current ready replica was reported.
+    result: pass
+  - family: cluster-negative-path
+    command: make test-e2e
+    observed: A missing users Secret produced Degraded in Kind and no operand StatefulSet was created.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: SKIPPED
+    skip_reason: No stored per-package baseline and declared tolerance has been accepted yet.
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: SKIPPED
+    skip_reason: No finalizer is used; garbage-collection and PVC retention behavior are not covered by the current Kind smoke and still require a product policy.
+  - gate_id: race-safety
+    verdict: SKIPPED
+    skip_reason: No concurrency-sensitive controller path was introduced; the race suite was not run in this local bootstrap.
+  - gate_id: install-smoke
+    verdict: PASS
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: A published Terzo operand and real Flight SQL client image do not exist yet.
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: go.mod
+    category: weakness
+    description: Operator SDK 1.42.3 scaffolded dependencies with reachable 2026 vulnerabilities.
+    disposition: fixed by upgrading to controller-runtime v0.25.2, Kubernetes v0.37.0, patched transitive modules, and Go 1.26.10.
+  - location: test/utils/utils.go
+    category: security
+    description: Unused scaffold helpers widened command and remote-manifest execution surfaces.
+    disposition: fixed by reducing the helper package to the three functions used by the bounded E2E harness.

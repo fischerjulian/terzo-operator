@@ -1,0 +1,158 @@
+---
+audience: agent
+type: reference + how-to
+owner: product-team-uno / devctl
+maturity: Draft
+applies_to_version: v0.1.0-dev
+applies_to_canon_version: v0.117.0
+last_reviewed: "2026-11-10"
+engagement_mode: greenfield
+autonomy_mode: assisted
+size_budget_bytes: 32768
+---
+
+# Agent guide
+
+## Operating canon
+
+This repository is operated under DataSmithOS v0.117.0. Engagement mode is
+`greenfield`; autonomy mode is `assisted`. Read every file listed below before
+the first task step. This is the neutral instruction core for every runtime.
+
+@.datasmithos/reference-model/core-principles.md
+@.datasmithos/reference-model/glossary.md
+@.datasmithos/product-teams/product-team-uno/README.md
+@.datasmithos/product-teams/product-team-uno/shared/OPERATING_RULES.md
+@.datasmithos/product-teams/product-team-uno/shared/DELIVERY_CONTRACT.md
+@.datasmithos/product-teams/product-team-uno/shared/PRODUCT_CONTEXT.md
+@.datasmithos/product-teams/product-team-uno/shared/REPO_WRITEBACK_POLICY.md
+@.datasmithos/product-teams/product-team-uno/shared/SECURITY_USE_BOUNDARY.md
+@.datasmithos/product-teams/product-team-uno/shared/TEAM_MEMORY_RULES.md
+
+Domain index (pointer, do not import): `.datasmithos/reference-model/README.md`.
+Task map (pointer): `.datasmithos/runtimes/task-load-map.yaml`. State the task
+key, then load only its `entry` and `load` files. A devctl session additionally
+loads the whole devctl role pack and exactly this stack triplet:
+
+- `.datasmithos/cookbooks/operator-sdk-go-v1.md`
+- `.datasmithos/quality/profiles/operator-sdk-go-v1.md`
+- `.datasmithos/quality/gates/operator-sdk-go-v1.md`
+
+The default entry role is `po`; implementation work is handed to `devctl`.
+Registry publication, cluster mutation outside the disposable tryout cluster,
+tag creation, and release publication require human approval per action.
+
+## 1. Repository map
+
+- `api/v1alpha1/`: source CRD types. Edit here, then run `make generate manifests`.
+- `internal/controller/`: reconciliation and its envtest coverage.
+- `cmd/`: controller-manager entry point.
+- `config/`: kustomize install source. `config/crd/bases/` and
+  `config/rbac/role.yaml` are generated; never hand-edit them.
+- `test/e2e/`: isolated Kind install smoke tests.
+- `tryout/`: disposable local sandbox, not a supported production environment.
+- `.datasmith/`: use-case tree, test manifest, and DataSmithOS layout declaration.
+- `docs/`: architecture, API, and test guidance.
+- `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
+- `handoffs/`: schema-conformant `po`/`devctl` role handoffs.
+- `.datasmithos/`: read-only DataSmithOS v0.117.0 git submodule.
+- `dist/`: generated release artifacts; do not hand-edit.
+
+Planning authority is `.datasmith/roadmap.yaml` when that file exists. Flow
+state is not otherwise inferred from TODO comments. The repository is not yet
+registered in `anynines/a8s-ds-bundle`; do not claim registration until a
+confirmed registry commit is recorded.
+
+## 2. Tool-permission contour
+
+Agent-editable paths are `api/`, `internal/`, `cmd/`, `test/`, `tryout/`,
+`docs/`, `.datasmith/`, `Dockerfile`, `Makefile`, `PROJECT`, and `README.md`.
+Generated/read-only paths are `config/crd/bases/`, `config/rbac/role.yaml`,
+`dist/`, `bundle/`, and `go.sum` except through their generators.
+
+Safe unattended commands include `make build`, `make test`, `make lint`,
+`make vet`, `make generate`, `make manifests`, and `make verify-generated`.
+Dependency upgrades, CRD compatibility changes, `make bundle`, and any RBAC or
+network-policy widening require review. Do not push images, create tags,
+publish releases, or mutate a non-tryout cluster without explicit approval.
+
+## 3. Safe vs. unsafe operations
+
+Use the Kubernetes context named by `TRYOUT_CONTEXT` only for sandbox mutation;
+the default is `kind-terzo-operator-tryout`. Inspect the active context before
+every apply or delete. Never delete a CRD from a shared cluster. Never use
+`git clean -fdx`, force-push, rewrite a tag, print Secret data, or log a Terzo
+connection string containing credentials. Regeneration is safe only when its
+source changes are part of the same slice and the generated diff is reviewed.
+
+## 4. Build, test, lint reference
+
+Run the cheapest relevant checks first:
+
+| Activity | Command |
+| --- | --- |
+| Generate code and manifests | `make generate manifests` |
+| Compile | `make build` |
+| Primary test suite | `make test` |
+| Controller envtest | `make test-controller` |
+| Static checks | `make vet lint` |
+| Generated drift | `make verify-generated` |
+| Disposable cluster smoke | `make tryout-up && make tryout-test` |
+| Teardown | `make tryout-down` |
+
+`make test` is the primary interface. See `.datasmith/test-manifest.yaml` and
+`docs/testing.md` for claims, prerequisites, and honest exclusions.
+
+## 5. MCP-endpoint inventory
+
+No MCP endpoint is required. `kubectl` may inspect and mutate only the declared
+disposable Kind context. No registry write or external production cluster is
+exposed to unattended work.
+
+## 6. How-Tos
+
+### Add or change a CRD field
+
+Edit `api/v1alpha1/terzo_types.go`, add validation/default markers, update the
+controller test that proves the rendered resource semantics, run
+`make generate manifests`, then review generated CRD and RBAC diffs. A breaking
+field change needs a version/conversion design before implementation.
+
+### Trace a reconcile problem
+
+Start at the `Terzo` condition reason and Kubernetes event, find that reason in
+`internal/controller/terzo_controller.go`, reproduce it in
+`internal/controller/terzo_controller_test.go`, and fix the failing test path.
+Do not synchronize with `time.Sleep`; assert status or watch state.
+
+### Change the Terzo operand image or arguments
+
+Update the API or desired StatefulSet builder, preserve digest support and the
+restricted security context, assert the exact `Args`, mounts, resources, and
+probes in envtest, then run `make test verify-generated`. A release image must
+be digest-pinned in the rendered install artifact.
+
+## 7. Anti-patterns
+
+- Treating StatefulSet or Pod existence as semantic Terzo readiness.
+- Hand-editing generated CRDs or RBAC.
+- Adding a finalizer for resources Kubernetes garbage collection already owns.
+- Using nondeterministic child names or creating children without owner references.
+- Writing `.status` without `retry.RetryOnConflict`.
+- Returning success while an internal timer is the only future wake-up source.
+- Reading or logging Secret values beyond the prerequisite key check.
+- Claiming HA, backup, restore, authentication generation, or a published Terzo
+  image when the use-case tree says the capability is deferred or partial.
+
+## 8. Try-it sandbox pointer
+
+See `tryout/README.md`. It is disposable, local, single-node, and provides no
+SLA, HA, capacity, production-storage, or release evidence. Recreate it rather
+than migrate it. Only an actual Terzo client operation can establish semantic
+operand readiness; the controller's TCP probe establishes process reachability.
+
+## 9. Freshness metadata
+
+The YAML frontmatter is authoritative. Update `last_reviewed` whenever a
+section or quoted command changes, and change the DataSmithOS prose pin in the
+same commit as the `.datasmithos` gitlink.

@@ -1,0 +1,11 @@
+# More info: https://docs.docker.com/engine/reference/builder/#dockerignore-file
+# Ignore build and test binaries.
+bin/
+dist/
+cover.out
+
+# Development-only repository content is not needed in the manager image.
+.datasmithos/
+.git/
+evidence/
+tryout/

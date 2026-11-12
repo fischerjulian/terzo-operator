@@ -1,0 +1,15 @@
+canon_pin:
+  submodule_path: .datasmithos
+  pin_ref: v0.117.0
+  forbidden_keys:
+    - branch
+instruction_surfaces:
+  agent_facing: AGENTS.md
+  instruction_budget_bytes: 32768
+slice_id: terzo-operator-bootstrap
+handoffs:
+  directory: handoffs/
+  artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml
+evidence:
+  directory: evidence/
+  bundle_path_grammar: evidence/<slice_id>/bundle.yaml

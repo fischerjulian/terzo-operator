@@ -1,0 +1,162 @@
+kind: data_service_use_case_tree
+version: 1
+datasmithos:
+  release_ref: v0.117.0
+  standard_use_case_catalog: use-cases/standard/
+  schema_ref: schemas/canon/data-service-use-case-tree.yaml
+service:
+  repository: github.com/fischerjulian/terzo-operator
+  service_family: terzo
+  product_name: Terzo Operator
+  owning_team: product-team-uno
+  service_class: development
+review_state:
+  last_reviewed_at: "2026-11-11"
+  last_reviewed_by: po
+  review_reason: initial-scope
+  freshness_status: current
+  release_blocking: false
+  last_release_ref_checked: v0.1.0-dev
+use_cases:
+  - id: terzo.create
+    canon_ref:
+      code: UC-CSI
+      path: use-cases/standard/create-service-instance.md
+    title: Create a Terzo service instance
+    applicability: in_scope
+    realization_status: partial
+    meaning: A user requests one durable Terzo server with stable client endpoints.
+    service_design: >
+      A namespaced Terzo CR resolves into owned Services, a single-replica
+      StatefulSet, a PVC template, optional authentication/TLS mounts, and
+      lifecycle conditions. TCP readiness is not claimed as semantic database
+      readiness; a real Flight SQL query remains an unimplemented release gate.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
+    children:
+      - id: terzo.create.prerequisites
+        canon_ref:
+          code: CSI-3
+          parent_code: UC-CSI
+          path: use-cases/standard/create-service-instance.md
+        title: Validate startup Secrets
+        applicability: in_scope
+        realization_status: usable
+        meaning: Missing or malformed authentication and TLS material must block startup visibly.
+        service_design: The controller checks required Secret keys before creating the workload and publishes a Degraded condition.
+      - id: terzo.create.runtime
+        canon_ref:
+          code: CSI-4
+          parent_code: UC-CSI
+          path: use-cases/standard/create-service-instance.md
+        title: Provision runtime resources
+        applicability: in_scope
+        realization_status: usable
+        meaning: Terzo needs persistent storage and stable network endpoints.
+        service_design: Server-side apply creates two Services and a restricted single-replica StatefulSet with one PVC.
+      - id: terzo.create.semantic-readiness
+        canon_ref:
+          code: CSI-7
+          parent_code: UC-CSI
+          path: use-cases/standard/create-service-instance.md
+        title: Verify a real Terzo operation
+        applicability: deferred
+        realization_status: absent
+        meaning: A client query is required before create can be called semantically complete.
+        service_design: Deferred until a published, digest-pinned Terzo operand image is available to the Kind suite.
+  - id: terzo.reconcile
+    canon_ref:
+      code: UC-ORI
+      path: use-cases/standard/observe-reconcile-instance.md
+    title: Observe and reconcile a Terzo instance
+    applicability: in_scope
+    realization_status: usable
+    meaning: Repeated reconciles must converge without duplicate children or stale optimistic status.
+    service_design: >
+      Deterministic names, owner references, server-side apply, owned-resource
+      watches, Secret watches, bounded requeues, and conflict-safe status writes
+      make the level-driven loop re-entrant.
+    implementation_refs:
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
+  - id: terzo.update
+    canon_ref:
+      code: UC-USI
+      path: use-cases/standard/update-service-instance.md
+    title: Update a Terzo instance
+    applicability: in_scope
+    realization_status: partial
+    meaning: Image, resource, port, TLS, and authentication changes should roll out safely.
+    service_design: >
+      Mutable spec fields reconcile into the StatefulSet and Services. Storage
+      configuration is immutable in v1alpha1; upgrade compatibility and
+      post-update semantic verification are deferred.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+  - id: terzo.delete
+    canon_ref:
+      code: UC-DSI
+      path: use-cases/standard/delete-service-instance.md
+    title: Delete a Terzo instance
+    applicability: in_scope
+    realization_status: partial
+    meaning: Kubernetes-owned runtime resources should not remain after deleting a Terzo CR.
+    service_design: >
+      All in-cluster children have owner references and are garbage collected.
+      The dynamically provisioned PVC retention policy and visible deletion
+      progress require an explicit product decision before this becomes usable.
+  - id: terzo.health
+    canon_ref:
+      code: UC-HOB
+      path: use-cases/standard/health-observability-baseline.md
+    title: Surface health and lifecycle state
+    applicability: in_scope
+    realization_status: partial
+    meaning: Operators need actionable progress, available, and degraded signals.
+    service_design: >
+      Conditions, phase, endpoints, observed generation, events, controller
+      metrics, and structured logs are present. Operand metrics and semantic
+      query health are deferred.
+  - id: terzo.transport-security
+    canon_ref:
+      code: UC-TLS
+      path: use-cases/standard/transport-security.md
+    title: Configure Flight SQL transport security
+    applicability: in_scope
+    realization_status: partial
+    meaning: Users may provide TLS material without placing it in the CR.
+    service_design: The controller validates and mounts a Kubernetes TLS Secret; certificate issuance and rotation are external.
+  - id: terzo.backup
+    canon_ref:
+      code: UC-BKP
+      path: use-cases/standard/backup.md
+    title: Back up Terzo data
+    applicability: deferred
+    realization_status: absent
+    meaning: Persistent data needs a recoverable artifact before production use.
+    service_design: No Backup CRD or durable artifact contract exists in v0.1.0-dev.
+  - id: terzo.restore
+    canon_ref:
+      code: UC-RST
+      path: use-cases/standard/restore.md
+    title: Restore Terzo data
+    applicability: deferred
+    realization_status: absent
+    meaning: Restore must prove exact data recovery through a real client.
+    service_design: No Restore CRD or recovery workflow exists in v0.1.0-dev.
+  - id: terzo.ha
+    canon_ref:
+      code: UC-CHA
+      path: use-cases/standard/cluster-management-high-availability.md
+    title: Run Terzo with high availability
+    applicability: unsupported
+    realization_status: absent
+    meaning: A single Terzo process has no demonstrated replication or failover contract.
+    service_design: The operator fixes replicas at one and makes no HA claim.
+notes:
+  - Authentication credential generation and ServiceBinding resources are outside the v0.1.0-dev scope.

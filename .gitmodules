@@ -1,0 +1,3 @@
+[submodule ".datasmithos"]
+	path = .datasmithos
+	url = https://github.com/anynines/DataSmithOS.git

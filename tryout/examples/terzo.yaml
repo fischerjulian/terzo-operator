@@ -1,0 +1,16 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: Terzo
+metadata:
+  name: tryout
+spec:
+  image: TERZO_IMAGE
+  imagePullPolicy: IfNotPresent
+  storage:
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

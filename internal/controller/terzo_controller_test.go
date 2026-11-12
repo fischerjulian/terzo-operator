@@ -79,7 +79,7 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(container.SecurityContext.AllowPrivilegeEscalation).NotTo(BeNil())
 		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
 		Expect(container.SecurityContext.Capabilities.Drop).To(ContainElement(corev1.Capability("ALL")))
-		Expect(container.Args).To(ContainElements("--flight", "0.0.0.0:50051", "--server", "0.0.0.0:1234"))
+		Expect(container.Args).To(ContainElements("--flight", "127.0.0.1:50051", "--server", "127.0.0.1:1234"))
 		Expect(statefulSet.Spec.VolumeClaimTemplates).To(HaveLen(1))
 		Expect(statefulSet.Spec.VolumeClaimTemplates[0].Spec.Resources.Requests.Storage().String()).To(Equal("20Gi"))
 
@@ -159,7 +159,13 @@ var _ = Describe("Terzo Controller", func() {
 		statefulSet := &appsv1.StatefulSet{}
 		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
 		container := statefulSet.Spec.Template.Spec.Containers[0]
-		Expect(container.Args).To(ContainElements("--users", "/etc/terzo/users/users.txt", "--tls-cert", "/etc/terzo/tls/tls.crt", "--tls-key", "/etc/terzo/tls/tls.key"))
+		Expect(container.Args).To(ContainElements(
+			"--flight", "0.0.0.0:50051",
+			"--server", "127.0.0.1:1234",
+			"--users", "/etc/terzo/users/users.txt",
+			"--tls-cert", "/etc/terzo/tls/tls.crt",
+			"--tls-key", "/etc/terzo/tls/tls.key",
+		))
 		usersMount := findVolumeMount(container.VolumeMounts, usersVolumeName)
 		Expect(usersMount).NotTo(BeNil())
 		Expect(usersMount.ReadOnly).To(BeTrue())

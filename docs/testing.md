@@ -33,13 +33,12 @@ An unrun security tool is not a passed gate.
 ## Cluster tests
 
 `make test-e2e` creates a disposable Kind cluster, builds and loads the current
-controller image, installs the primary kustomize path, and checks manager and
-blocked-prerequisite behavior. It requires Docker and Kind. The test makes no
-operand claim.
+controller image and Terzo operand image, installs the primary kustomize path,
+checks manager and blocked-prerequisite behavior, and provisions a Terzo
+instance to `Available=True` before executing a real Terzo query.
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
-requires `TERZO_IMAGE` to exercise workload provisioning; without it, the
-command emits an explicit skip. A real Flight SQL query suite is still
-unrealized and is required before semantic create readiness can be claimed.
+requires `TERZO_IMAGE` to exercise workload provisioning and execute a real
+Terzo query; without it, the command emits an explicit skip.
 
 Always run `make tryout-down`; cleanup outcome is separate from test outcome.

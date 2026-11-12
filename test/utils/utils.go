@@ -48,6 +48,15 @@ func Run(cmd *exec.Cmd) (string, error) {
 func LoadImageToKindClusterWithName(name string) error {
 	cluster := os.Getenv("KIND_CLUSTER")
 	if cluster == "" {
+		ctxOut, err := Run(exec.Command("kubectl", "config", "current-context"))
+		if err == nil {
+			currentCtx := strings.TrimSpace(ctxOut)
+			if k3dCluster, ok := strings.CutPrefix(currentCtx, "k3d-"); ok && k3dCluster != "" {
+				// #nosec G204,G702 -- arguments are bounded to fixed E2E harness values.
+				_, err := Run(exec.Command("k3d", "image", "import", name, "-c", k3dCluster))
+				return err
+			}
+		}
 		return fmt.Errorf("KIND_CLUSTER must identify the disposable test cluster")
 	}
 	// #nosec G204,G702 -- arguments are bounded to fixed E2E harness values.

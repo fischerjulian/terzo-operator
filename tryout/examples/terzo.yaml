@@ -5,6 +5,8 @@ metadata:
 spec:
   image: TERZO_IMAGE
   imagePullPolicy: IfNotPresent
+  usersSecretName: tryout-users
+  tlsSecretName: tryout-tls
   storage:
     size: 1Gi
   resources:

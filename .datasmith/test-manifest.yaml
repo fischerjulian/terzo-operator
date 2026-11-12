@@ -62,8 +62,7 @@ gate_interface:
     - gate_id: install-smoke
       entry_point: make test-e2e
     - gate_id: end-to-end-behavior
-      entry_point: unrealized
-      reason: No published digest-pinned Terzo operand image exists yet.
+      entry_point: make test-e2e
   claimed_gate_workflows:
     - .github/workflows/test.yml
     - .github/workflows/lint.yml
@@ -127,20 +126,21 @@ suites:
       - Kind
     venue: hosted
   - id: tryout-provisioning
-    title: Terzo provisioning smoke
+    title: Terzo provisioning and semantic query smoke
     type: smoke
     layer: L4_lifecycle_cluster
-    purpose: Create an instance from a supplied Terzo image and wait for the workload TCP readiness chain.
-    proves: The supplied image can be provisioned into a ready Pod through the operator in Kind.
-    does_not_prove: Semantic database readiness, HA, backup/restore, upgrade, capacity, or production storage behavior.
-    command: make tryout-test TERZO_IMAGE=<digest-pinned-image>
+    purpose: Create an instance from a supplied Terzo image, wait for Available=True, and execute a real Terzo query.
+    proves: The supplied image can be provisioned into a ready Pod through the operator in Kind and execute a real Terzo query.
+    does_not_prove: HA, backup/restore, upgrade, capacity, or production storage behavior.
+    command: make tryout-test TERZO_IMAGE=ghcr.io/fischerjulian/terzo:latest
     cadence: release
     required_for_claims:
       - terzo.create.runtime
+      - terzo.create.semantic-readiness
     included_in_primary_command: false
-    evidence_output: explicit SKIP until TERZO_IMAGE is supplied; afterward resource status and Kubernetes diagnostics
+    evidence_output: explicit SKIP until TERZO_IMAGE is supplied; afterward resource status, Terzo query output, and Kubernetes diagnostics
     prerequisites:
-      - A published digest-pinned Terzo image
+      - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest)
       - Docker
       - Kind
     venue: hosted
@@ -148,17 +148,19 @@ suites:
     title: Real Terzo client lifecycle
     type: lifecycle_e2e
     layer: L4_lifecycle_cluster
-    purpose: Create an instance and execute a real Flight SQL operation through its Service.
-    proves: Nothing until a real client scenario is implemented.
-    does_not_prove: Semantic readiness or any stronger lifecycle claim today.
-    command: unrealized
-    cadence: release
+    purpose: Create a Terzo instance with authentication and TLS, wait for Available=True, and execute a real Terzo / Flight SQL query.
+    proves: The operator provisions a usable Terzo instance that reaches Available=True and answers a real Terzo query.
+    does_not_prove: HA, backup/restore, upgrade, capacity, or production storage behavior.
+    command: make test-e2e
+    cadence: pre_merge
     required_for_claims:
       - terzo.create.semantic-readiness
     included_in_primary_command: false
-    evidence_output: explicit unrealized record
+    evidence_output: Ginkgo E2E output verifying Available=True and real Terzo query execution
     prerequisites:
-      - A published digest-pinned Terzo image and client image
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Docker
+      - Kind
     venue: hosted
   - id: upgrade-smoke
     title: Stateful Terzo upgrade smoke

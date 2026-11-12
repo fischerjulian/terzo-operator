@@ -24,18 +24,20 @@ use_cases:
       path: use-cases/standard/create-service-instance.md
     title: Create a Terzo service instance
     applicability: in_scope
-    realization_status: partial
+    realization_status: usable
     meaning: A user requests one durable Terzo server with stable client endpoints.
     service_design: >
       A namespaced Terzo CR resolves into owned Services, a single-replica
       StatefulSet, a PVC template, optional authentication/TLS mounts, and
-      lifecycle conditions. TCP readiness is not claimed as semantic database
-      readiness; a real Flight SQL query remains an unimplemented release gate.
+      lifecycle conditions, with semantic database readiness verified by a real
+      Terzo query in test/e2e and tryout.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
     evidence_refs:
       - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
+      - tryout/tryout-test.sh
     children:
       - id: terzo.create.prerequisites
         canon_ref:
@@ -58,15 +60,18 @@ use_cases:
         meaning: Terzo needs persistent storage and stable network endpoints.
         service_design: Server-side apply creates two Services and a restricted single-replica StatefulSet with one PVC.
       - id: terzo.create.semantic-readiness
+        title: Verify a real Terzo operation
+        applicability: in_scope
+        realization_status: usable
         canon_ref:
           code: CSI-7
           parent_code: UC-CSI
           path: use-cases/standard/create-service-instance.md
-        title: Verify a real Terzo operation
-        applicability: deferred
-        realization_status: absent
         meaning: A client query is required before create can be called semantically complete.
-        service_design: Deferred until a published, digest-pinned Terzo operand image is available to the Kind suite.
+        service_design: Verified against a local ghcr.io/fischerjulian/terzo:latest operand image with authentication and TLS in test/e2e and tryout.
+        evidence_refs:
+          - test/e2e/e2e_test.go
+          - tryout/tryout-test.sh
   - id: terzo.reconcile
     canon_ref:
       code: UC-ORI

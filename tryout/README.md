@@ -14,10 +14,9 @@ make tryout-down
 
 The cluster name is `terzo-operator-tryout`, its kubectl context is
 `kind-terzo-operator-tryout`, and the Kubernetes node image is pinned in
-`kind-cluster.yaml`. `tryout-test` performs a provisioning smoke only. It waits
-for the Pod's Flight TCP listener through the operator's `Available` condition;
-it does not execute a Flight SQL query and therefore does not establish
-semantic Terzo readiness.
+`kind-cluster.yaml`. `tryout-test` provisions a Terzo instance with TLS and
+authentication Secrets, waits for the operator's `Available` condition, and
+executes a real Terzo query to establish semantic Terzo readiness.
 
 When `TERZO_IMAGE` is absent, the test reports an explicit skip. The operator
 image is built from the current checkout and loaded directly into Kind; no

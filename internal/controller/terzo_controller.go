@@ -208,8 +208,8 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo) *
 		ImagePullPolicy: pullPolicy(instance),
 		Args: []string{
 			"--db-dir", "/var/lib/terzo",
-			"--flight", fmt.Sprintf("0.0.0.0:%d", flightPort),
-			"--server", fmt.Sprintf("0.0.0.0:%d", secondoPort),
+			"--flight", flightAddress(instance, flightPort),
+			"--server", fmt.Sprintf("127.0.0.1:%d", secondoPort),
 		},
 		Ports: []corev1.ContainerPort{
 			{Name: "flight", ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
@@ -489,6 +489,13 @@ func tcpProbe(port int32, initialDelay, period int32) *corev1.Probe {
 }
 
 func intstrFromInt32(value int32) intstr.IntOrString { return intstr.FromInt32(value) }
+
+func flightAddress(instance *databasev1alpha1.Terzo, flightPort int32) string {
+	if instance.Spec.UsersSecretName != "" && instance.Spec.TLSSecretName != "" {
+		return fmt.Sprintf("0.0.0.0:%d", flightPort)
+	}
+	return fmt.Sprintf("127.0.0.1:%d", flightPort)
+}
 
 func flightScheme(instance *databasev1alpha1.Terzo) string {
 	if instance.Spec.TLSSecretName != "" {

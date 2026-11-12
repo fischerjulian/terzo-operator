@@ -27,7 +27,10 @@ import (
 	"github.com/fischerjulian/terzo-operator/test/utils"
 )
 
-const projectImage = "terzo-operator:e2e"
+const (
+	projectImage = "terzo-operator:e2e"
+	operandImage = "ghcr.io/fischerjulian/terzo:latest"
+)
 
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)
@@ -41,4 +44,7 @@ var _ = BeforeSuite(func() {
 
 	By("loading the controller image into the declared Kind cluster")
 	Expect(utils.LoadImageToKindClusterWithName(projectImage)).To(Succeed())
+
+	By("loading the Terzo operand image into the declared Kind cluster")
+	Expect(utils.LoadImageToKindClusterWithName(operandImage)).To(Succeed())
 })

@@ -35,5 +35,16 @@ slices:
   tag: v0.3.0
   completed_at: '2026-11-12T14:56:19Z'
   barrier_reason: null
+- id: slice-4
+  title: Terzo Operator v0.4.0 Release Readiness (Go 1.26.11 CVE Fix, E2E Backup/Restore,
+    Docs & Evidence Bundle)
+  status: in-flight
+  handoff_id: 004-slice-4-release-readiness-and-e2e
+  depends_on: slice-3
+  workspace_id: wksp-slice-4-54972832
+  change_kind: feature
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

@@ -1,0 +1,95 @@
+schema_version: 3
+handoff_id: 004-slice-4-release-readiness-and-e2e
+from: arch
+to: devctl
+slice_id: slice-4
+title: Terzo Operator v0.4.0 Release Readiness (Go 1.26.11 CVE Fix, E2E Backup/Restore,
+  Docs & Evidence Bundle)
+intent: Bump Go toolchain to go1.26.11 in go.mod and Makefile to remediate GO-2026-6859
+  in make vulncheck, extend test/e2e/e2e_test.go with end-to-end TerzoBackup and TerzoRestore
+  verification, synchronize README.md, docs/architecture.md, and docs/testing.md with
+  the v0.4.0 capability set, and emit a complete DataSmithOS evidence bundle at evidence/terzo-operator-v0.4.0/bundle.yaml.
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'go.mod and Makefile: update go directive / toolchain to go 1.26.11 (and ensure
+  GOTOOLCHAIN=go1.26.11 is used by govulncheck in Makefile) so make vulncheck passes
+  with 0 vulnerabilities (fixing GO-2026-6859).'
+- 'test/e2e/e2e_test.go: add E2E test coverage provisioning a backup PVC, creating
+  a TerzoBackup CR to archive the running Terzo instance, and restoring via TerzoRestore
+  CR.'
+- 'README.md, docs/architecture.md, and docs/testing.md: update product documentation
+  to accurately describe TerzoBackup, TerzoRestore, PVC RetentionPolicy (Retain/Delete),
+  make test-race, make check-coverage, and semantic readiness.'
+- 'evidence/terzo-operator-v0.4.0/bundle.yaml: create the release-readiness DataSmithOS
+  evidence bundle recording PASS across formatting, static-correctness, baseline-lint-quality,
+  source-level-security-scan, dependency-vulnerability-scan, touched-package-functional-tests,
+  broader-package-non-regression, coverage-non-regression, finalizer-and-delete-safety,
+  race-safety, install-smoke, and end-to-end-behavior.'
+constraints_invariants:
+- id: evidence-bundle-v040-present
+  description: Release-readiness evidence bundle must exist at evidence/terzo-operator-v0.4.0/bundle.yaml.
+  linter_check:
+    type: shell_assertion
+    command: test -f evidence/terzo-operator-v0.4.0/bundle.yaml && grep -q 'terzo.backup'
+      evidence/terzo-operator-v0.4.0/bundle.yaml
+    expected_exit_code: 0
+- id: e2e-backup-restore-covered
+  description: E2E test suite must include TerzoBackup and TerzoRestore verification.
+  linter_check:
+    type: shell_assertion
+    command: grep -q 'TerzoBackup' test/e2e/e2e_test.go && grep -q 'TerzoRestore'
+      test/e2e/e2e_test.go
+    expected_exit_code: 0
+- id: all-static-security-and-vuln-gates-green
+  description: All static, lint, gosec, govulncheck, and generated-artifact gates
+    must pass.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet lint security vulncheck verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-quality-gate-suite
+  type: shell_assertion
+  command: make test test-race check-coverage lint security vulncheck fmt-check verify-generated
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- go.mod
+- Makefile
+- test/e2e/e2e_test.go
+- README.md
+- docs/architecture.md
+- docs/testing.md
+- evidence/terzo-operator-bootstrap/bundle.yaml
+notes: Constraint evidence-bundle-v040-present fails immediately on the pre-slice-4
+  repo state, providing a fast Phase A RED check.

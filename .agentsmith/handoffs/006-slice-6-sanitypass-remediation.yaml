@@ -64,7 +64,7 @@ constraints_invariants:
   linter_check:
     type: shell_assertion
     command: grep -q "crypto/hmac" internal/controller/terzo_controller.go && grep
-      -q "--validate=false" Makefile && test -s evidence/slice-6/bundle.yaml
+      -q -- "--validate=false" Makefile && test -s evidence/slice-6/bundle.yaml
     expected_exit_code: 0
 - id: v051-metadata-and-honest-claims
   description: use-case-tree.yaml, test-manifest.yaml, and release-manifest.yaml must

@@ -1,0 +1,90 @@
+schema_version: 3
+handoff_id: 001-slice-1-semantic-readiness
+from: arch
+to: devctl
+slice_id: slice-1
+title: Terzo E2E Semantic Readiness (Local Terzo Image + Flight SQL / SECONDO Verification)
+intent: Fix Terzo controller container startup arguments so the real Terzo binary
+  starts cleanly under its security rules (--server on loopback 127.0.0.1:<secondoPort>,
+  and --flight on 0.0.0.0:<flightPort> when both usersSecretName and tlsSecretName
+  are configured or 127.0.0.1:<flightPort> otherwise), package a local ghcr.io/fischerjulian/terzo:latest
+  operand image from ../terzo, load it into the local cluster, verify Available=True
+  and a real Terzo/Flight SQL query in test/e2e or tryout, and update .datasmith/use-case-tree.yaml
+  and .datasmith/test-manifest.yaml.
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'internal/controller/terzo_controller.go: bind --server to 127.0.0.1:<secondoPort>
+  (Terzo refuses non-loopback --server addresses because SECONDO protocol is unencrypted)
+  and bind --flight to 0.0.0.0:<flightPort> when both spec.usersSecretName and spec.tlsSecretName
+  are set, or 127.0.0.1:<flightPort> when unauthenticated/plaintext.'
+- 'internal/controller/terzo_controller_test.go: update envtest expectations for loopback
+  vs 0.0.0.0 --flight/--server arguments across unauthenticated and authenticated+TLS
+  Terzo instances.'
+- 'tryout/examples/terzo.yaml, tryout/tryout-test.sh, and test/e2e/e2e_test.go: package
+  a local ghcr.io/fischerjulian/terzo:latest operand image from ../terzo, load it
+  into the local cluster, provision a Terzo instance (with valid users.txt and TLS
+  secret for 0.0.0.0:50051 Flight SQL readiness), wait for Available=True, and execute
+  a real Terzo/Flight SQL query verifying semantic readiness.'
+- '.datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml: advance terzo.create.semantic-readiness
+  (CSI-7) and semantic-terzo-e2e / tryout-provisioning to reflect real Terzo query
+  verification.'
+constraints_invariants:
+- id: loopback-secondo-server-arg
+  description: Controller must always pass 127.0.0.1:<secondoPort> to --server because
+    terzo refuses non-loopback SECONDO addresses.
+  linter_check:
+    type: shell_assertion
+    command: grep -q '127.0.0.1:%d' internal/controller/terzo_controller.go
+    expected_exit_code: 0
+- id: semantic-readiness-documented
+  description: Use case tree must mark terzo.create.semantic-readiness as in_scope
+    and usable.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -A6 ''id: terzo.create.semantic-readiness'' .datasmith/use-case-tree.yaml
+      | grep -q ''realization_status: usable'''
+    expected_exit_code: 0
+- id: static-and-generated-clean
+  description: All Go formatting, vet, and generated CRD/RBAC/deepcopy artifacts must
+    remain in sync.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: tryout-and-e2e-semantic-readiness
+  type: shell_assertion
+  command: grep -q 'query ' tryout/tryout-test.sh && grep -q 'Available' test/e2e/e2e_test.go
+  expected_exit_code: 0
+  timeout_seconds: 600
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- internal/controller/terzo_controller.go
+- internal/controller/terzo_controller_test.go
+- test/e2e/e2e_test.go
+- tryout/tryout-test.sh
+- tryout/examples/terzo.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+notes: In DevRunner Phase A (Pre-Flight Red Check), constraint loopback-secondo-server-arg
+  fails immediately on the unimplemented repo state (where --server uses 0.0.0.0:%d),
+  guaranteeing a fast RED pre-flight check before Phase C TDD iterations begin.

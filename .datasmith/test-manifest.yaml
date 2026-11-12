@@ -73,9 +73,9 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, readiness, and generated artifacts against a real API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, readiness, backup/restore Job reconciliation, and generated artifacts against a real API server.
     proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths.
-    does_not_prove: A Terzo binary starts, answers Flight SQL queries, preserves data, upgrades, backs up, or restores.
+    does_not_prove: A Terzo binary starts, answers Flight SQL queries, preserves data, or upgrades.
     command: make test-controller
     cadence: local
     required_for_claims:
@@ -84,6 +84,8 @@ suites:
       - terzo.reconcile
       - terzo.delete
       - terzo.health
+      - terzo.backup
+      - terzo.restore
     included_in_primary_command: true
     evidence_output: cover.out and Go test output
     paths:
@@ -94,6 +96,8 @@ suites:
       - terzo.reconcile
       - terzo.delete
       - terzo.health
+      - terzo.backup
+      - terzo.restore
     quality_gate_refs:
       - envtest-controller-behavior
       - condition-status-truthfulness

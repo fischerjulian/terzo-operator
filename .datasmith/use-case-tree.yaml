@@ -146,19 +146,39 @@ use_cases:
       code: UC-BKP
       path: use-cases/standard/backup.md
     title: Back up Terzo data
-    applicability: deferred
-    realization_status: absent
+    applicability: in_scope
+    realization_status: usable
     meaning: Persistent data needs a recoverable artifact before production use.
-    service_design: No Backup CRD or durable artifact contract exists in v0.1.0-dev.
+    service_design: >
+      A namespaced TerzoBackup CR reconciles an owned restricted batch/v1 Job
+      that mounts the instance PVC (data-<instanceName>-0) at /var/lib/terzo
+      and the backup PVC at /backup, archiving database state to
+      /backup/<backupName>.tar.gz and publishing status phase, conditions,
+      artifactPath, and completedAt.
+    implementation_refs:
+      - api/v1alpha1/terzobackup_types.go
+      - internal/controller/terzobackup_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
   - id: terzo.restore
     canon_ref:
       code: UC-RST
       path: use-cases/standard/restore.md
     title: Restore Terzo data
-    applicability: deferred
-    realization_status: absent
+    applicability: in_scope
+    realization_status: usable
     meaning: Restore must prove exact data recovery through a real client.
-    service_design: No Restore CRD or recovery workflow exists in v0.1.0-dev.
+    service_design: >
+      A namespaced TerzoRestore CR validates the target Terzo instance and a
+      Succeeded TerzoBackup, reconciles an owned restricted batch/v1 Job
+      extracting the backup archive from /backup onto data-<instanceName>-0 at
+      /var/lib/terzo, and publishes status phase, conditions, restoredFrom, and
+      completedAt.
+    implementation_refs:
+      - api/v1alpha1/terzorestore_types.go
+      - internal/controller/terzorestore_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
   - id: terzo.ha
     canon_ref:
       code: UC-CHA

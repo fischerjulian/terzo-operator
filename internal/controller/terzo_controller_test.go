@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -35,7 +36,13 @@ import (
 )
 
 var _ = Describe("Terzo Controller", func() {
-	const testNamespace = "default"
+	const (
+		testNamespace         = "default"
+		testTerzoImage        = "registry.example/terzo:v1"
+		testBackupTargetName  = "backup-target"
+		testRestoreTargetName = "restore-target"
+		testSourceBackupName  = "source-backup"
+	)
 
 	var (
 		ctx        context.Context
@@ -121,7 +128,7 @@ var _ = Describe("Terzo Controller", func() {
 		key := types.NamespacedName{Name: "missing-auth", Namespace: testNamespace}
 		instance := &databasev1alpha1.Terzo{
 			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
-			Spec:       databasev1alpha1.TerzoSpec{Image: "registry.example/terzo:v1", UsersSecretName: "terzo-users"},
+			Spec:       databasev1alpha1.TerzoSpec{Image: testTerzoImage, UsersSecretName: "terzo-users"},
 		}
 		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
 
@@ -152,7 +159,7 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(k8sClient.Create(ctx, tls)).To(Succeed())
 		instance := &databasev1alpha1.Terzo{
 			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
-			Spec:       databasev1alpha1.TerzoSpec{Image: "registry.example/terzo:v1", UsersSecretName: users.Name, TLSSecretName: tls.Name},
+			Spec:       databasev1alpha1.TerzoSpec{Image: testTerzoImage, UsersSecretName: users.Name, TLSSecretName: tls.Name},
 		}
 		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
 
@@ -192,7 +199,7 @@ var _ = Describe("Terzo Controller", func() {
 		instance := &databasev1alpha1.Terzo{
 			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
 			Spec: databasev1alpha1.TerzoSpec{
-				Image: "registry.example/terzo:v1",
+				Image: testTerzoImage,
 				Storage: databasev1alpha1.TerzoStorageSpec{
 					Size:            resource.MustParse("15Gi"),
 					RetentionPolicy: appsv1.DeletePersistentVolumeClaimRetentionPolicyType,
@@ -212,6 +219,283 @@ var _ = Describe("Terzo Controller", func() {
 
 		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
 	})
+
+	It("reconciles TerzoBackup prerequisites, restricted batch/v1 Job creation, and Succeeded/Failed transitions", func() {
+		backupReconciler := &TerzoBackupReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(20),
+		}
+
+		missingRes, err := backupReconciler.Reconcile(ctx, reconcile.Request{
+			NamespacedName: types.NamespacedName{Name: "nonexistent-backup", Namespace: testNamespace},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(missingRes.RequeueAfter).To(BeZero())
+
+		backupKey := types.NamespacedName{Name: "daily-backup", Namespace: testNamespace}
+		backup := &databasev1alpha1.TerzoBackup{
+			ObjectMeta: metav1.ObjectMeta{Name: backupKey.Name, Namespace: backupKey.Namespace},
+			Spec: databasev1alpha1.TerzoBackupSpec{
+				InstanceName:     testBackupTargetName,
+				StorageClaimName: "backup-archive-pvc",
+			},
+		}
+		Expect(k8sClient.Create(ctx, backup)).To(Succeed())
+
+		By("reporting PrerequisiteMissing when the target Terzo instance does not exist")
+		res, err := backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+
+		Expect(k8sClient.Get(ctx, backupKey, backup)).To(Succeed())
+		Expect(backup.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupPhaseFailed))
+		degraded := apimeta.FindStatusCondition(backup.Status.Conditions, databasev1alpha1.ConditionDegraded)
+		Expect(degraded).NotTo(BeNil())
+		Expect(degraded.Status).To(Equal(metav1.ConditionTrue))
+		Expect(degraded.Reason).To(Equal(reasonPrerequisiteMissing))
+		Expect(degraded.Message).To(ContainSubstring("target Terzo instance backup-target is missing"))
+
+		jobKey := types.NamespacedName{Name: backupJobName(backupKey.Name), Namespace: testNamespace}
+		job := &batchv1.Job{}
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, jobKey, job))).To(BeTrue())
+
+		By("creating an owned restricted batch/v1 Job once the Terzo instance exists")
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: testBackupTargetName, Namespace: testNamespace},
+			Spec:       databasev1alpha1.TerzoSpec{Image: testTerzoImage},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		res, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+
+		Expect(k8sClient.Get(ctx, jobKey, job)).To(Succeed())
+		Expect(job.OwnerReferences).To(HaveLen(1))
+		Expect(job.OwnerReferences[0].Name).To(Equal(backup.Name))
+		Expect(job.OwnerReferences[0].Kind).To(Equal("TerzoBackup"))
+
+		podSpec := job.Spec.Template.Spec
+		Expect(podSpec.SecurityContext).NotTo(BeNil())
+		Expect(*podSpec.SecurityContext.RunAsNonRoot).To(BeTrue())
+		Expect(*podSpec.SecurityContext.RunAsUser).To(Equal(int64(65532)))
+		container := podSpec.Containers[0]
+		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
+		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(65532)))
+		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
+		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
+		Expect(container.SecurityContext.Capabilities.Drop).To(ContainElement(corev1.Capability("ALL")))
+		dataMount := findVolumeMount(container.VolumeMounts, dataVolumeName)
+		Expect(dataMount).NotTo(BeNil())
+		Expect(dataMount.MountPath).To(Equal(dataMountPath))
+		Expect(dataMount.ReadOnly).To(BeTrue())
+		backupMount := findVolumeMount(container.VolumeMounts, backupVolumeName)
+		Expect(backupMount).NotTo(BeNil())
+		Expect(backupMount.MountPath).To(Equal(backupMountPath))
+		Expect(findPVCClaimName(podSpec.Volumes, dataVolumeName)).To(Equal("data-backup-target-0"))
+		Expect(findPVCClaimName(podSpec.Volumes, backupVolumeName)).To(Equal("backup-archive-pvc"))
+
+		Expect(k8sClient.Get(ctx, backupKey, backup)).To(Succeed())
+		Expect(backup.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupPhaseRunning))
+
+		By("transitioning TerzoBackup to Succeeded when the Job completes")
+		job.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, job)).To(Succeed())
+
+		res, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		Expect(k8sClient.Get(ctx, backupKey, backup)).To(Succeed())
+		Expect(backup.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupPhaseSucceeded))
+		Expect(backup.Status.ArtifactPath).To(Equal("/backup/daily-backup.tar.gz"))
+		Expect(backup.Status.CompletedAt).NotTo(BeNil())
+		available := apimeta.FindStatusCondition(backup.Status.Conditions, databasev1alpha1.ConditionAvailable)
+		Expect(available).NotTo(BeNil())
+		Expect(available.Status).To(Equal(metav1.ConditionTrue))
+
+		By("reporting Failed when a backup Job fails")
+		failedBackupKey := types.NamespacedName{Name: "failed-backup", Namespace: testNamespace}
+		failedBackup := &databasev1alpha1.TerzoBackup{
+			ObjectMeta: metav1.ObjectMeta{Name: failedBackupKey.Name, Namespace: failedBackupKey.Namespace},
+			Spec: databasev1alpha1.TerzoBackupSpec{
+				InstanceName:     testBackupTargetName,
+				StorageClaimName: "backup-archive-pvc",
+			},
+		}
+		Expect(k8sClient.Create(ctx, failedBackup)).To(Succeed())
+		_, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: failedBackupKey})
+		Expect(err).NotTo(HaveOccurred())
+		failedJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(failedBackupKey.Name), Namespace: testNamespace}, failedJob)).To(Succeed())
+		failedJob.Status.Failed = 1
+		Expect(k8sClient.Status().Update(ctx, failedJob)).To(Succeed())
+		_, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: failedBackupKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, failedBackupKey, failedBackup)).To(Succeed())
+		Expect(failedBackup.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupPhaseFailed))
+
+		Expect(k8sClient.Delete(ctx, failedJob)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, failedBackup)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, job)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, backup)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
+	})
+
+	It("reconciles TerzoRestore prerequisites, owned restricted batch/v1 Job creation, and Succeeded/Failed transitions", func() {
+		backupReconciler := &TerzoBackupReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(20),
+		}
+		restoreReconciler := &TerzoRestoreReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(20),
+		}
+
+		missingRes, err := restoreReconciler.Reconcile(ctx, reconcile.Request{
+			NamespacedName: types.NamespacedName{Name: "nonexistent-restore", Namespace: testNamespace},
+		})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(missingRes.RequeueAfter).To(BeZero())
+
+		restoreKey := types.NamespacedName{Name: "recover-instance", Namespace: testNamespace}
+		restore := &databasev1alpha1.TerzoRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: restoreKey.Name, Namespace: restoreKey.Namespace},
+			Spec: databasev1alpha1.TerzoRestoreSpec{
+				InstanceName: testRestoreTargetName,
+				BackupName:   testSourceBackupName,
+			},
+		}
+		Expect(k8sClient.Create(ctx, restore)).To(Succeed())
+
+		By("reporting PrerequisiteMissing when the target Terzo instance is missing")
+		res, err := restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: restoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+		Expect(k8sClient.Get(ctx, restoreKey, restore)).To(Succeed())
+		Expect(restore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseFailed))
+
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: testRestoreTargetName, Namespace: testNamespace},
+			Spec:       databasev1alpha1.TerzoSpec{Image: testTerzoImage},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		By("reporting PrerequisiteMissing when the referenced TerzoBackup is missing or not Succeeded")
+		res, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: restoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+		Expect(k8sClient.Get(ctx, restoreKey, restore)).To(Succeed())
+		Expect(restore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseFailed))
+
+		backupKey := types.NamespacedName{Name: testSourceBackupName, Namespace: testNamespace}
+		backup := &databasev1alpha1.TerzoBackup{
+			ObjectMeta: metav1.ObjectMeta{Name: backupKey.Name, Namespace: backupKey.Namespace},
+			Spec: databasev1alpha1.TerzoBackupSpec{
+				InstanceName:     testRestoreTargetName,
+				StorageClaimName: "restore-archive-pvc",
+			},
+		}
+		Expect(k8sClient.Create(ctx, backup)).To(Succeed())
+		_, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
+		Expect(err).NotTo(HaveOccurred())
+
+		// Backup is still Running, so Restore must remain blocked.
+		res, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: restoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+		Expect(k8sClient.Get(ctx, restoreKey, restore)).To(Succeed())
+		Expect(restore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseFailed))
+
+		// Complete the backup Job so backup transitions to Succeeded.
+		bJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(backupKey.Name), Namespace: testNamespace}, bJob)).To(Succeed())
+		bJob.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, bJob)).To(Succeed())
+		_, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
+		Expect(err).NotTo(HaveOccurred())
+
+		By("creating an owned restricted batch/v1 restore Job once the source backup has Succeeded")
+		res, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: restoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+
+		rJobKey := types.NamespacedName{Name: restoreJobName(restoreKey.Name), Namespace: testNamespace}
+		rJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, rJobKey, rJob)).To(Succeed())
+		Expect(rJob.OwnerReferences).To(HaveLen(1))
+		Expect(rJob.OwnerReferences[0].Name).To(Equal(restore.Name))
+		Expect(rJob.OwnerReferences[0].Kind).To(Equal("TerzoRestore"))
+
+		podSpec := rJob.Spec.Template.Spec
+		container := podSpec.Containers[0]
+		Expect(*container.SecurityContext.RunAsNonRoot).To(BeTrue())
+		Expect(*container.SecurityContext.RunAsUser).To(Equal(int64(65532)))
+		Expect(*container.SecurityContext.ReadOnlyRootFilesystem).To(BeTrue())
+		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
+		Expect(container.SecurityContext.Capabilities.Drop).To(ContainElement(corev1.Capability("ALL")))
+		dataMount := findVolumeMount(container.VolumeMounts, dataVolumeName)
+		Expect(dataMount).NotTo(BeNil())
+		Expect(dataMount.MountPath).To(Equal(dataMountPath))
+		Expect(dataMount.ReadOnly).To(BeFalse())
+		backupMount := findVolumeMount(container.VolumeMounts, backupVolumeName)
+		Expect(backupMount).NotTo(BeNil())
+		Expect(backupMount.MountPath).To(Equal(backupMountPath))
+		Expect(backupMount.ReadOnly).To(BeTrue())
+		Expect(findPVCClaimName(podSpec.Volumes, dataVolumeName)).To(Equal("data-restore-target-0"))
+		Expect(findPVCClaimName(podSpec.Volumes, backupVolumeName)).To(Equal("restore-archive-pvc"))
+
+		Expect(k8sClient.Get(ctx, restoreKey, restore)).To(Succeed())
+		Expect(restore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseRunning))
+
+		By("transitioning TerzoRestore to Succeeded when the restore Job completes")
+		rJob.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, rJob)).To(Succeed())
+
+		res, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: restoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		Expect(k8sClient.Get(ctx, restoreKey, restore)).To(Succeed())
+		Expect(restore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseSucceeded))
+		Expect(restore.Status.RestoredFrom).To(Equal("/backup/source-backup.tar.gz"))
+		Expect(restore.Status.CompletedAt).NotTo(BeNil())
+		available := apimeta.FindStatusCondition(restore.Status.Conditions, databasev1alpha1.ConditionAvailable)
+		Expect(available).NotTo(BeNil())
+		Expect(available.Status).To(Equal(metav1.ConditionTrue))
+
+		By("reporting Failed when a restore Job fails")
+		failedRestoreKey := types.NamespacedName{Name: "failed-restore", Namespace: testNamespace}
+		failedRestore := &databasev1alpha1.TerzoRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: failedRestoreKey.Name, Namespace: failedRestoreKey.Namespace},
+			Spec: databasev1alpha1.TerzoRestoreSpec{
+				InstanceName: testRestoreTargetName,
+				BackupName:   testSourceBackupName,
+			},
+		}
+		Expect(k8sClient.Create(ctx, failedRestore)).To(Succeed())
+		_, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: failedRestoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		failedRJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: restoreJobName(failedRestoreKey.Name), Namespace: testNamespace}, failedRJob)).To(Succeed())
+		failedRJob.Status.Failed = 1
+		Expect(k8sClient.Status().Update(ctx, failedRJob)).To(Succeed())
+		_, err = restoreReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: failedRestoreKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, failedRestoreKey, failedRestore)).To(Succeed())
+		Expect(failedRestore.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseFailed))
+
+		Expect(k8sClient.Delete(ctx, failedRJob)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, failedRestore)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, rJob)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, restore)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, bJob)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, backup)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {
@@ -221,4 +505,13 @@ func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMou
 		}
 	}
 	return nil
+}
+
+func findPVCClaimName(volumes []corev1.Volume, name string) string {
+	for i := range volumes {
+		if volumes[i].Name == name && volumes[i].PersistentVolumeClaim != nil {
+			return volumes[i].PersistentVolumeClaim.ClaimName
+		}
+	}
+	return ""
 }

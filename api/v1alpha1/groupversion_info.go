@@ -37,7 +37,15 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &Terzo{}, &TerzoList{})
+	scheme.AddKnownTypes(
+		GroupVersion,
+		&Terzo{},
+		&TerzoList{},
+		&TerzoBackup{},
+		&TerzoBackupList{},
+		&TerzoRestore{},
+		&TerzoRestoreList{},
+	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }

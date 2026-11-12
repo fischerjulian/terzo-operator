@@ -14,6 +14,7 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - persistentvolumeclaims
   - secrets
   verbs:
   - get
@@ -44,9 +45,9 @@ rules:
   - update
   - watch
 - apiGroups:
-  - database.terzo.io
+  - batch
   resources:
-  - terzoes
+  - jobs
   verbs:
   - create
   - delete
@@ -58,13 +59,31 @@ rules:
 - apiGroups:
   - database.terzo.io
   resources:
+  - terzobackups
+  - terzoes
+  - terzorestores
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - database.terzo.io
+  resources:
+  - terzobackups/finalizers
   - terzoes/finalizers
+  - terzorestores/finalizers
   verbs:
   - update
 - apiGroups:
   - database.terzo.io
   resources:
+  - terzobackups/status
   - terzoes/status
+  - terzorestores/status
   verbs:
   - get
   - patch

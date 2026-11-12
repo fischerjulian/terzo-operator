@@ -20,4 +20,22 @@ resources:
   kind: Terzo
   path: github.com/fischerjulian/terzo-operator/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: terzo.io
+  group: database
+  kind: TerzoBackup
+  path: github.com/fischerjulian/terzo-operator/api/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  group: database
+  kind: TerzoRestore
+  path: github.com/fischerjulian/terzo-operator/api/v1alpha1
+  version: v1alpha1
+  domain: terzo.io
 version: "3"

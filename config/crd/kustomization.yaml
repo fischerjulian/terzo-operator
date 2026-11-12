@@ -3,6 +3,8 @@
 # It should be run by config/default
 resources:
 - bases/database.terzo.io_terzoes.yaml
+- bases/database.terzo.io_terzobackups.yaml
+- bases/database.terzo.io_terzorestores.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

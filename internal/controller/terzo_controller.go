@@ -254,6 +254,10 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo) *
 			ServiceName: headlessServiceName(instance),
 			Replicas:    &replicas,
 			Selector:    &metav1.LabelSelector{MatchLabels: labels},
+			PersistentVolumeClaimRetentionPolicy: &appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{
+				WhenDeleted: retentionPolicy(instance),
+				WhenScaled:  appsv1.RetainPersistentVolumeClaimRetentionPolicyType,
+			},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
@@ -449,6 +453,13 @@ func storageSize(instance *databasev1alpha1.Terzo) resource.Quantity {
 		return resource.MustParse("10Gi")
 	}
 	return instance.Spec.Storage.Size.DeepCopy()
+}
+
+func retentionPolicy(instance *databasev1alpha1.Terzo) appsv1.PersistentVolumeClaimRetentionPolicyType {
+	if instance.Spec.Storage.RetentionPolicy == "" {
+		return appsv1.RetainPersistentVolumeClaimRetentionPolicyType
+	}
+	return instance.Spec.Storage.RetentionPolicy
 }
 
 func effectiveResources(instance *databasev1alpha1.Terzo) corev1.ResourceRequirements {

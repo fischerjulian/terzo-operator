@@ -57,8 +57,9 @@ gate_interface:
     - gate_id: dependency-vulnerability-scan
       entry_point: make vulncheck
     - gate_id: coverage-non-regression
-      entry_point: unrealized
-      reason: A stored per-package baseline and tolerance have not yet been accepted.
+      entry_point: make check-coverage
+    - gate_id: race-safety
+      entry_point: make test-race
     - gate_id: install-smoke
       entry_point: make test-e2e
     - gate_id: end-to-end-behavior
@@ -81,6 +82,7 @@ suites:
       - terzo.create.prerequisites
       - terzo.create.runtime
       - terzo.reconcile
+      - terzo.delete
       - terzo.health
     included_in_primary_command: true
     evidence_output: cover.out and Go test output
@@ -90,11 +92,15 @@ suites:
       - terzo.create.prerequisites
       - terzo.create.runtime
       - terzo.reconcile
+      - terzo.delete
       - terzo.health
     quality_gate_refs:
       - envtest-controller-behavior
       - condition-status-truthfulness
       - semantic-artifact-validation
+      - finalizer-and-delete-safety
+      - race-safety
+      - coverage-non-regression
   - id: static-and-generated
     title: Static and generated consistency checks
     type: static_analysis

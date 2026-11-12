@@ -82,6 +82,9 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(container.Args).To(ContainElements("--flight", "127.0.0.1:50051", "--server", "127.0.0.1:1234"))
 		Expect(statefulSet.Spec.VolumeClaimTemplates).To(HaveLen(1))
 		Expect(statefulSet.Spec.VolumeClaimTemplates[0].Spec.Resources.Requests.Storage().String()).To(Equal("20Gi"))
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy).NotTo(BeNil())
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted).To(Equal(appsv1.RetainPersistentVolumeClaimRetentionPolicyType))
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled).To(Equal(appsv1.RetainPersistentVolumeClaimRetentionPolicyType))
 
 		clientService := &corev1.Service{}
 		Expect(k8sClient.Get(ctx, key, clientService)).To(Succeed())
@@ -180,6 +183,34 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, users)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, tls)).To(Succeed())
+	})
+
+	It("honors Delete PVC retention policy when configured on TerzoStorageSpec", func() {
+		Expect(retentionPolicy(&databasev1alpha1.Terzo{})).To(Equal(appsv1.RetainPersistentVolumeClaimRetentionPolicyType))
+
+		key := types.NamespacedName{Name: "ephemeral-pvc", Namespace: testNamespace}
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: "registry.example/terzo:v1",
+				Storage: databasev1alpha1.TerzoStorageSpec{
+					Size:            resource.MustParse("15Gi"),
+					RetentionPolicy: appsv1.DeletePersistentVolumeClaimRetentionPolicyType,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		statefulSet := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy).NotTo(BeNil())
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted).To(Equal(appsv1.DeletePersistentVolumeClaimRetentionPolicyType))
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled).To(Equal(appsv1.RetainPersistentVolumeClaimRetentionPolicyType))
+
+		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
 	})
 })
 

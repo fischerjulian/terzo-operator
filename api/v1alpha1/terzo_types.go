@@ -17,6 +17,7 @@ limitations under the License.
 package v1alpha1
 
 import (
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -49,6 +50,12 @@ type TerzoStorageSpec struct {
 	// An explicit empty string disables dynamic provisioning.
 	// +optional
 	StorageClassName *string `json:"storageClassName,omitempty"`
+
+	// RetentionPolicy controls whether the StatefulSet's dynamically provisioned
+	// PersistentVolumeClaim is retained or deleted when the Terzo instance is deleted.
+	// +kubebuilder:validation:Enum=Retain;Delete
+	// +kubebuilder:default:=Retain
+	RetentionPolicy appsv1.PersistentVolumeClaimRetentionPolicyType `json:"retentionPolicy,omitempty"`
 }
 
 // TerzoServiceSpec configures the client-facing Service.

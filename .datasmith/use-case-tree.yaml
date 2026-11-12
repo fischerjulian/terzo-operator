@@ -109,12 +109,17 @@ use_cases:
       path: use-cases/standard/delete-service-instance.md
     title: Delete a Terzo instance
     applicability: in_scope
-    realization_status: partial
+    realization_status: usable
     meaning: Kubernetes-owned runtime resources should not remain after deleting a Terzo CR.
     service_design: >
       All in-cluster children have owner references and are garbage collected.
-      The dynamically provisioned PVC retention policy and visible deletion
-      progress require an explicit product decision before this becomes usable.
+      The StatefulSet PersistentVolumeClaimRetentionPolicy defaults WhenDeleted
+      to Retain and honors Delete when configured on TerzoStorageSpec.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
   - id: terzo.health
     canon_ref:
       code: UC-HOB

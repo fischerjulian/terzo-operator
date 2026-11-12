@@ -155,6 +155,15 @@ spec:
               storage:
                 description: Storage configures the durable database volume.
                 properties:
+                  retentionPolicy:
+                    default: Retain
+                    description: |-
+                      RetentionPolicy controls whether the StatefulSet's dynamically provisioned
+                      PersistentVolumeClaim is retained or deleted when the Terzo instance is deleted.
+                    enum:
+                    - Retain
+                    - Delete
+                    type: string
                   size:
                     anyOf:
                     - type: integer

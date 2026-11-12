@@ -260,8 +260,9 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               effectiveImage:
-                description: EffectiveImage is the image currently requested from
-                  the StatefulSet.
+                description: |-
+                  EffectiveImage reports the converged StatefulSet workload image (or the
+                  initial requested image before first readiness).
                 type: string
               flightEndpoint:
                 description: FlightEndpoint is the in-cluster Arrow Flight SQL endpoint.

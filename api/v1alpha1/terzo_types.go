@@ -138,7 +138,8 @@ type TerzoStatus struct {
 	// SecondoEndpoint is the in-cluster SECONDO protocol endpoint.
 	SecondoEndpoint string `json:"secondoEndpoint,omitempty"`
 
-	// EffectiveImage is the image currently requested from the StatefulSet.
+	// EffectiveImage reports the converged StatefulSet workload image (or the
+	// initial requested image before first readiness).
 	EffectiveImage string `json:"effectiveImage,omitempty"`
 }
 

@@ -279,6 +279,9 @@ var _ = Describe("Terzo Controller", func() {
 		statefulSet.Status.CurrentRevision = revV1
 		statefulSet.Status.UpdateRevision = revV1
 		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+		Expect(isStatefulSetReady(statefulSet, testTerzoImage)).To(BeTrue())
+		Expect(isStatefulSetReady(statefulSet, testTerzoImageV2)).To(BeFalse())
+		Expect(isStatefulSetReady(&appsv1.StatefulSet{}, testTerzoImage)).To(BeFalse())
 
 		res, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
 		Expect(err).NotTo(HaveOccurred())

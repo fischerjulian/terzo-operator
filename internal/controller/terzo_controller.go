@@ -18,13 +18,11 @@ package controller
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -127,7 +125,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("read reconciled StatefulSet: %w", err)
 	}
 
-	ready := isStatefulSetReady(statefulSet)
+	ready := isStatefulSetReady(statefulSet, instance.Spec.Image)
 	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, ready); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -139,8 +137,10 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 }
 
-func isStatefulSetReady(statefulSet *appsv1.StatefulSet) bool {
-	return statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
+func isStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string) bool {
+	return len(statefulSet.Spec.Template.Spec.Containers) > 0 &&
+		statefulSet.Spec.Template.Spec.Containers[0].Image == desiredImage &&
+		statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
 		statefulSet.Status.ReadyReplicas == 1 &&
 		statefulSet.Status.CurrentReplicas == 1 &&
 		(statefulSet.Status.UpdateRevision == "" || statefulSet.Status.CurrentRevision == statefulSet.Status.UpdateRevision)
@@ -155,7 +155,7 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 		{name: instance.Spec.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey}},
 	}
 
-	hasher := hmac.New(sha256.New, []byte(fmt.Sprintf("%s/%s/%s", instance.Namespace, instance.Name, instance.UID)))
+	hasher := sha256.New()
 	hasSecret := false
 	for _, check := range checks {
 		if check.name == "" {
@@ -175,21 +175,10 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 				return "", fmt.Errorf("secret %s must contain non-empty key %s", check.name, requiredKey)
 			}
 		}
-		secretHasher := hmac.New(sha256.New, []byte(fmt.Sprintf("%s/%s/%s/%s", instance.Namespace, instance.Name, instance.UID, secret.UID)))
-		_, _ = secretHasher.Write([]byte(check.name))
-		_, _ = secretHasher.Write([]byte{0})
-		sortedKeys := make([]string, 0, len(secret.Data))
-		for dataKey := range secret.Data {
-			sortedKeys = append(sortedKeys, dataKey)
+		for _, part := range []string{secret.Name, string(secret.UID), secret.ResourceVersion} {
+			_, _ = hasher.Write([]byte(part))
+			_, _ = hasher.Write([]byte{0})
 		}
-		sort.Strings(sortedKeys)
-		for _, dataKey := range sortedKeys {
-			_, _ = secretHasher.Write([]byte(dataKey))
-			_, _ = secretHasher.Write([]byte{0})
-			_, _ = secretHasher.Write(secret.Data[dataKey])
-			_, _ = secretHasher.Write([]byte{0})
-		}
-		_, _ = hasher.Write(secretHasher.Sum(nil))
 	}
 	if !hasSecret {
 		return "", nil

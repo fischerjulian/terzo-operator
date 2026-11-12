@@ -1,0 +1,114 @@
+schema_version: 3
+handoff_id: 006-slice-6-sanitypass-remediation
+from: arch
+to: devctl
+slice_id: slice-6
+title: Terzo Operator v0.5.1 SanityPass Remediation (Keyed Full-Secret HMAC Hash,
+  Rollout EffectiveImage Truthfulness, Hermetic verify-release, Honest Upgrade/Supply-Chain
+  Claims)
+intent: 'Remediate the SanityPass review findings from slice-5 for v0.5.1: (1) in
+  internal/controller/terzo_controller.go, compute database.terzo.io/secret-hash using
+  HMAC-SHA256 keyed with instance/secret UID metadata over all sorted keys in secret.Data
+  (after validating required keys users.txt, tls.crt, tls.key) so rotating any mounted
+  key (such as ca.crt or users.txt) changes the annotation without exposing an unsalted
+  SHA-256 oracle over raw credentials, and preserve status.EffectiveImage during in-progress
+  rollouts (ready == false when status.EffectiveImage is already set) so status.EffectiveImage
+  only advances to instance.Spec.Image once ready == true; (2) in internal/controller/terzo_controller_test.go,
+  add assertions for hash determinism across repeated reconciles, users.txt rotation,
+  ca.crt rotation, and EffectiveImage preservation while Progressing; (3) in Makefile,
+  pass --validate=false to kubectl apply --dry-run=client in verify-release so make
+  verify-release is hermetic without a live cluster; and (4) update .datasmith/use-case-tree.yaml,
+  .datasmith/test-manifest.yaml, release-manifest.yaml, and evidence/slice-6/bundle.yaml
+  for v0.5.1 with accurate does_not_prove boundaries (same-content re-tagged image
+  in E2E, operand rollout vs operator upgrade, and local unsealed supply-chain status).'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'internal/controller/terzo_controller.go: use crypto/hmac with sha256 (keyed by
+  instance/secret UID metadata) over all sorted keys in secret.Data after checking
+  required keys, and in setConvergedStatus only overwrite status.EffectiveImage with
+  instance.Spec.Image when ready is true or status.EffectiveImage is empty.'
+- 'internal/controller/terzo_controller_test.go: test secret-hash determinism on repeated
+  reconcile, users.txt rotation, extra key (ca.crt) rotation, and status.EffectiveImage
+  remaining on the previous image while Phase == Progressing (CurrentRevision != UpdateRevision)
+  before switching to the new image on Ready.'
+- 'Makefile: add --validate=false to $(KUBECTL) apply --dry-run=client in verify-release
+  so offline/sandboxed verification succeeds without an active cluster.'
+- '.datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, release-manifest.yaml,
+  and evidence/slice-6/bundle.yaml: update last_release_ref_checked and release metadata
+  to v0.5.1, state explicitly in does_not_prove and release-manifest.yaml that upgrade-smoke/rollback-smoke
+  exercise operand StatefulSet rollout with a re-tagged local image rather than cross-version
+  binary migration or operator-to-operator upgrade, and record evidence/slice-6/bundle.yaml.'
+constraints_invariants:
+- id: hmac-secret-hash-and-hermetic-verify-release
+  description: Controller must use crypto/hmac and sort all secret.Data keys for database.terzo.io/secret-hash,
+    and Makefile verify-release must use --validate=false.
+  linter_check:
+    type: shell_assertion
+    command: grep -q "crypto/hmac" internal/controller/terzo_controller.go && grep
+      -q "--validate=false" Makefile && test -s evidence/slice-6/bundle.yaml
+    expected_exit_code: 0
+- id: v051-metadata-and-honest-claims
+  description: use-case-tree.yaml, test-manifest.yaml, and release-manifest.yaml must
+    reference v0.5.1 and pass hermetic verify-release.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -q "last_release_ref_checked: v0.5.1" .datasmith/use-case-tree.yaml
+      && grep -q "last_release_ref_checked: v0.5.1" .datasmith/test-manifest.yaml
+      && grep -q "tag: v0.5.1" release-manifest.yaml && KUBECONFIG=/dev/null make
+      verify-release TAG=v0.5.1'
+    expected_exit_code: 0
+- id: static-and-security-gates-green
+  description: Formatting, go vet, golangci-lint, gosec, and verify-generated must
+    pass.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: remediation-assertions-and-gates
+  type: shell_assertion
+  command: grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test
+    test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null
+    make verify-release TAG=v0.5.1
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- internal/controller/terzo_controller.go
+- internal/controller/terzo_controller_test.go
+- Makefile
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- release-manifest.yaml
+- evidence/slice-5/bundle.yaml
+notes: Constraints hmac-secret-hash-and-hermetic-verify-release and v051-metadata-and-honest-claims
+  fail immediately on the pre-slice-6 repo state, providing a fast Phase A RED check.

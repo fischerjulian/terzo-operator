@@ -57,5 +57,17 @@ slices:
   tag: v0.5.0
   completed_at: '2026-11-12T16:04:28Z'
   barrier_reason: null
+- id: slice-6
+  title: Terzo Operator v0.5.1 SanityPass Remediation (Keyed Full-Secret HMAC Hash,
+    Rollout EffectiveImage Truthfulness, Hermetic verify-release, Honest Upgrade/Supply-Chain
+    Claims)
+  status: in-flight
+  handoff_id: 006-slice-6-sanitypass-remediation
+  depends_on: slice-5
+  workspace_id: wksp-slice-6-ed65ed2e
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

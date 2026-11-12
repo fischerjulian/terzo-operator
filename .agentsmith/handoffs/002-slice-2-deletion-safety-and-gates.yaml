@@ -1,0 +1,94 @@
+schema_version: 3
+handoff_id: 002-slice-2-deletion-safety-and-gates
+from: arch
+to: devctl
+slice_id: slice-2
+title: Terzo Deletion Safety & Quality Gates (PVC Retention Policy, Race Suite, Coverage
+  Non-Regression)
+intent: Add explicit StatefulSet PVC retention policy control (Retain default, Delete
+  configurable) to TerzoStorageSpec and TerzoReconciler, realize the race-detector
+  (make test-race) and coverage non-regression (make check-coverage with .datasmith/coverage-baseline.txt)
+  quality gates in Makefile, and update .datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml.
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'api/v1alpha1/terzo_types.go: add RetentionPolicy appsv1.PersistentVolumeClaimRetentionPolicyType
+  (json:"retentionPolicy,omitempty", +kubebuilder:validation:Enum=Retain;Delete, +kubebuilder:default:=Retain)
+  to TerzoStorageSpec and regenerate deepcopy and CRD manifests via make manifests
+  generate.'
+- 'internal/controller/terzo_controller.go: configure PersistentVolumeClaimRetentionPolicy
+  (&appsv1.StatefulSetPersistentVolumeClaimRetentionPolicy{WhenDeleted: retentionPolicy(instance),
+  WhenScaled: appsv1.RetainPersistentVolumeClaimRetentionPolicyType}) on the reconciled
+  StatefulSet in desiredStatefulSet, defaulting WhenDeleted to Retain.'
+- 'internal/controller/terzo_controller_test.go: add Ginkgo envtest assertions verifying
+  StatefulSet PersistentVolumeClaimRetentionPolicy defaults to Retain and honors Delete
+  when configured on TerzoStorageSpec.'
+- 'Makefile, .datasmith/coverage-baseline.txt, .datasmith/use-case-tree.yaml, and
+  .datasmith/test-manifest.yaml: add test-race and check-coverage targets in Makefile;
+  record the baseline percentage in .datasmith/coverage-baseline.txt; mark terzo.delete
+  as realization_status: usable in .datasmith/use-case-tree.yaml; set coverage-non-regression
+  entry_point to make check-coverage in .datasmith/test-manifest.yaml.'
+constraints_invariants:
+- id: pvc-retention-policy-wired
+  description: StatefulSet PVC retention policy must be declared on TerzoStorageSpec
+    and wired in TerzoReconciler.
+  linter_check:
+    type: shell_assertion
+    command: grep -q 'PersistentVolumeClaimRetentionPolicy' internal/controller/terzo_controller.go
+      && grep -q 'RetentionPolicy' api/v1alpha1/terzo_types.go
+    expected_exit_code: 0
+- id: delete-use-case-usable
+  description: 'Use case tree must mark terzo.delete as realization_status: usable.'
+  linter_check:
+    type: shell_assertion
+    command: 'grep -A6 ''id: terzo.delete'' .datasmith/use-case-tree.yaml | grep -q
+      ''realization_status: usable'''
+    expected_exit_code: 0
+- id: coverage-gate-wired
+  description: Test manifest must wire coverage-non-regression gate to make check-coverage.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -A2 ''gate_id: coverage-non-regression'' .datasmith/test-manifest.yaml
+      | grep -q ''make check-coverage'''
+    expected_exit_code: 0
+- id: static-and-generated-clean
+  description: All Go formatting, vet, and generated CRD/RBAC/deepcopy artifacts must
+    remain in sync.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: race-and-coverage-gates
+  type: shell_assertion
+  command: make test-race check-coverage
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- api/v1alpha1/terzo_types.go
+- internal/controller/terzo_controller.go
+- internal/controller/terzo_controller_test.go
+- Makefile
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+notes: Constraint pvc-retention-policy-wired fails immediately on the pre-slice-2
+  repo state, providing a fast Phase A RED check.

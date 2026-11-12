@@ -1,0 +1,111 @@
+schema_version: 3
+handoff_id: 003-slice-3-backup-and-restore-crds
+from: arch
+to: devctl
+slice_id: slice-3
+title: Terzo Backup & Restore CRDs (TerzoBackup / TerzoRestore & Recovery Jobs)
+intent: Introduce TerzoBackup and TerzoRestore v1alpha1 CRDs and controllers managing
+  restricted batch/v1 backup and restore Jobs that archive and recover Terzo database
+  state between the instance data PVC (data-<instance>-0) and a backup PVC, with full
+  envtest verification and updated DataSmithOS use-case-tree and test-manifest records.
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'api/v1alpha1/terzobackup_types.go, api/v1alpha1/terzorestore_types.go, config/crd/kustomization.yaml,
+  and PROJECT: define TerzoBackup (Spec: InstanceName string, StorageClaimName string;
+  Status: ObservedGeneration int64, Phase TerzoBackupPhase [Pending|Running|Succeeded|Failed],
+  Conditions []metav1.Condition, ArtifactPath string, CompletedAt *metav1.Time) and
+  TerzoRestore (Spec: InstanceName string, BackupName string; Status: ObservedGeneration
+  int64, Phase TerzoRestorePhase [Pending|Running|Succeeded|Failed], Conditions []metav1.Condition,
+  RestoredFrom string, CompletedAt *metav1.Time) with +kubebuilder:subresource:status,
+  include the new CRD bases in config/crd/kustomization.yaml, and run make manifests
+  generate.'
+- 'internal/controller/terzobackup_controller.go, internal/controller/terzorestore_controller.go,
+  and cmd/main.go: implement TerzoBackupReconciler and TerzoRestoreReconciler reconciling
+  owned restricted batch/v1 Jobs (RunAsNonRoot=true, RunAsUser=65532, ReadOnlyRootFilesystem=true,
+  AllowPrivilegeEscalation=false, Drop ALL capabilities) mounting data-<instanceName>-0
+  at /var/lib/terzo and <storageClaimName> at /backup, updating .status via r.Status().Update(),
+  and registering both controllers in cmd/main.go.'
+- 'internal/controller/terzo_controller_test.go: add Ginkgo envtest specs testing
+  TerzoBackup and TerzoRestore reconciliation, missing instance/backup prerequisite
+  handling, owned batch/v1 Job creation, and Succeeded status transitions.'
+- '.datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml: mark terzo.backup
+  and terzo.restore as applicability: in_scope and realization_status: usable, and
+  add them to controller-envtest required_for_claims and use_case_tree_node_refs.'
+constraints_invariants:
+- id: backup-and-restore-crds-present
+  description: Generated CRD manifests for TerzoBackup and TerzoRestore must exist
+    under config/crd/bases/.
+  linter_check:
+    type: shell_assertion
+    command: test -f config/crd/bases/database.terzo.io_terzobackups.yaml && test
+      -f config/crd/bases/database.terzo.io_terzorestores.yaml
+    expected_exit_code: 0
+- id: status-subresource-updates
+  description: Backup and Restore controllers must persist status updates via r.Status().Update().
+  linter_check:
+    type: shell_assertion
+    command: grep -q 'Status().Update' internal/controller/terzobackup_controller.go
+      && grep -q 'Status().Update' internal/controller/terzorestore_controller.go
+    expected_exit_code: 0
+- id: backup-restore-use-cases-usable
+  description: 'Use case tree must mark terzo.backup and terzo.restore as realization_status:
+    usable.'
+  linter_check:
+    type: shell_assertion
+    command: 'grep -A6 ''id: terzo.backup'' .datasmith/use-case-tree.yaml | grep -q
+      ''realization_status: usable'' && grep -A6 ''id: terzo.restore'' .datasmith/use-case-tree.yaml
+      | grep -q ''realization_status: usable'''
+    expected_exit_code: 0
+- id: static-and-generated-clean
+  description: All Go formatting, vet, and generated CRD/RBAC/deepcopy artifacts must
+    remain in sync.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-test-and-gates
+  type: shell_assertion
+  command: make test test-race check-coverage
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- api/v1alpha1/terzo_types.go
+- internal/controller/terzo_controller.go
+- internal/controller/terzo_controller_test.go
+- cmd/main.go
+- config/crd/kustomization.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+notes: Constraint backup-and-restore-crds-present fails immediately on the pre-slice-3
+  repo state, providing a fast Phase A RED check.

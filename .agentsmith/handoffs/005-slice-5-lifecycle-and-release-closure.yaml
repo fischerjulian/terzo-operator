@@ -1,0 +1,136 @@
+schema_version: 3
+handoff_id: 005-slice-5-lifecycle-and-release-closure
+from: arch
+to: devctl
+slice_id: slice-5
+title: Terzo Operator v0.5.0 Lifecycle & Release Closure (Update/Rollback, Secret
+  Rotation Hash, Use-Case & Test-Manifest Closure, Release Manifest & Evidence Bundles)
+intent: 'Complete Terzo Operator v0.5.0 lifecycle and release closure: (1) enhance
+  internal/controller/terzo_controller.go with secret-hash pod template annotation
+  (database.terzo.io/secret-hash) for automatic StatefulSet rollout on TLS/users Secret
+  rotation and revision-aware StatefulSet readiness (isStatefulSetReady checking CurrentRevision
+  == UpdateRevision) for truthful Progressing/Ready status across upgrades and rollbacks;
+  (2) add envtest and Kind E2E tests covering in-place upgrade, rollback, Secret rotation
+  hash updates, and Secret watch request mapping; (3) advance terzo.update, terzo.health,
+  and terzo.transport-security to usable in .datasmith/use-case-tree.yaml and realize
+  upgrade-smoke and rollback-smoke in .datasmith/test-manifest.yaml; and (4) emit
+  dist/install.yaml (tracked in git), release-manifest.yaml, and per-slice plus release
+  evidence bundles (evidence/slice-1..5/bundle.yaml and evidence/release-v0.5.0/bundle.yaml)
+  with updated documentation.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'internal/controller/terzo_controller.go: compute a deterministic SHA-256 hex digest
+  annotation (database.terzo.io/secret-hash) on StatefulSet.Spec.Template.ObjectMeta.Annotations
+  when UsersSecretName or TLSSecretName is configured, and add isStatefulSetReady(statefulSet
+  *appsv1.StatefulSet) bool checking ObservedGeneration >= Generation, ReadyReplicas
+  == 1, CurrentReplicas == 1, and (UpdateRevision == empty or CurrentRevision == UpdateRevision)
+  so rolling updates and rollbacks surface Progressing until converged.'
+- 'internal/controller/terzo_controller_test.go: add envtest specs exercising in-place
+  Terzo upgrade and rollback (verifying Progressing when CurrentRevision != UpdateRevision
+  and Ready when CurrentRevision == UpdateRevision), TLS/users Secret rotation hash
+  updates on database.terzo.io/secret-hash, and requestsForSecret enqueue behavior.'
+- 'test/e2e/e2e_suite_test.go and test/e2e/e2e_test.go: tag ghcr.io/fischerjulian/terzo:latest
+  as ghcr.io/fischerjulian/terzo:upgrade-e2e and load it into Kind, then verify stateful
+  upgrade (latest -> upgrade-e2e) and rollback (upgrade-e2e -> latest) while preserving
+  the e2edb database.'
+- '.datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml: advance terzo.update,
+  terzo.health, and terzo.transport-security to realization_status: usable with last_release_ref_checked:
+  v0.5.0, and realize upgrade-smoke and rollback-smoke commands so zero suites remain
+  unrealized.'
+- '.gitignore, dist/install.yaml, release-manifest.yaml, evidence/slice-1..5/bundle.yaml,
+  evidence/release-v0.5.0/bundle.yaml, README.md, docs/architecture.md, and docs/testing.md:
+  allow dist/install.yaml in .gitignore, render dist/install.yaml with digest-pinned
+  manager image passing make verify-release TAG=v0.5.0, emit release-manifest.yaml
+  and all slice/release evidence bundles, and update docs for v0.5.0.'
+constraints_invariants:
+- id: secret-hash-and-revision-readiness-present
+  description: Controller must compute database.terzo.io/secret-hash and check UpdateRevision
+    in isStatefulSetReady.
+  linter_check:
+    type: shell_assertion
+    command: grep -q "database.terzo.io/secret-hash" internal/controller/terzo_controller.go
+      && grep -q "UpdateRevision" internal/controller/terzo_controller.go
+    expected_exit_code: 0
+- id: use-case-and-test-manifest-closure
+  description: All in_scope use cases must be usable and all test-manifest suites
+    must have realized commands for v0.5.0.
+  linter_check:
+    type: shell_assertion
+    command: '! grep -q "realization_status: partial" .datasmith/use-case-tree.yaml
+      && ! grep -q "command: unrealized" .datasmith/test-manifest.yaml && grep -q
+      "last_release_ref_checked: v0.5.0" .datasmith/use-case-tree.yaml && grep -q
+      "last_release_ref_checked: v0.5.0" .datasmith/test-manifest.yaml'
+    expected_exit_code: 0
+- id: release-artifacts-and-evidence-closure
+  description: dist/install.yaml must pass make verify-release TAG=v0.5.0, release-manifest.yaml
+    must exist, and evidence bundles must exist for slice-1..5 and release-v0.5.0.
+  linter_check:
+    type: shell_assertion
+    command: make verify-release TAG=v0.5.0 && test -s release-manifest.yaml && test
+      -s evidence/slice-1/bundle.yaml && test -s evidence/slice-2/bundle.yaml && test
+      -s evidence/slice-3/bundle.yaml && test -s evidence/slice-4/bundle.yaml && test
+      -s evidence/slice-5/bundle.yaml && test -s evidence/release-v0.5.0/bundle.yaml
+    expected_exit_code: 0
+- id: all-static-security-and-vuln-gates-green
+  description: All static, lint, gosec, govulncheck, and generated-artifact gates
+    must pass.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet lint security vulncheck verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-quality-and-release-gate-suite
+  type: shell_assertion
+  command: grep -q "database.terzo.io/secret-hash" internal/controller/terzo_controller_test.go
+    && grep -q "UpdateRevision" internal/controller/terzo_controller_test.go && grep
+    -q "requestsForSecret" internal/controller/terzo_controller_test.go && make test
+    test-race check-coverage lint security vulncheck fmt-check verify-generated &&
+    make verify-release TAG=v0.5.0
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- internal/controller/terzo_controller.go
+- internal/controller/terzo_controller_test.go
+- test/e2e/e2e_suite_test.go
+- test/e2e/e2e_test.go
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- .gitignore
+- Makefile
+- README.md
+- docs/architecture.md
+- docs/testing.md
+- evidence/terzo-operator-v0.4.0/bundle.yaml
+notes: Constraints secret-hash-and-revision-readiness-present, use-case-and-test-manifest-closure,
+  and release-artifacts-and-evidence-closure fail immediately on the pre-slice-5 repo
+  state, providing a fast Phase A RED check.

@@ -46,5 +46,16 @@ slices:
   tag: v0.4.0
   completed_at: '2026-11-12T15:31:41Z'
   barrier_reason: null
+- id: slice-5
+  title: Terzo Operator v0.5.0 Lifecycle & Release Closure (Update/Rollback, Secret
+    Rotation Hash, Use-Case & Test-Manifest Closure, Release Manifest & Evidence Bundles)
+  status: in-flight
+  handoff_id: 005-slice-5-lifecycle-and-release-closure
+  depends_on: slice-4
+  workspace_id: wksp-slice-5-2687df8b
+  change_kind: feature
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

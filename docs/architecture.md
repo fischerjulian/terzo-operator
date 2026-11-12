@@ -35,16 +35,25 @@ always `Retain`).
 The Terzo runtime binds `--server` to `127.0.0.1:<secondoPort>` because the
 SECONDO protocol is unencrypted, and binds `--flight` to
 `0.0.0.0:<flightPort>` when both `usersSecretName` and `tlsSecretName` are
-configured (or `127.0.0.1:<flightPort>` otherwise).
+configured (or `127.0.0.1:<flightPort>` otherwise). When `usersSecretName` or
+`tlsSecretName` is set, `TerzoReconciler` computes a deterministic SHA-256 hex
+digest over the referenced Secret keys and writes it to the Pod template
+annotation `database.terzo.io/secret-hash` so in-place Secret rotations trigger
+an automatic StatefulSet rollout.
 
 The readiness chain is:
 
 1. API validation accepts the CR.
-2. Referenced Secret keys exist.
+2. Referenced Secret keys exist (and their SHA-256 digest is recorded on
+   `database.terzo.io/secret-hash` when configured).
 3. Desired Kubernetes resources apply successfully.
-4. The StatefulSet reports its one replica ready.
-5. Status publishes `Available=True` and in-cluster endpoints.
+4. `isStatefulSetReady` verifies that `observedGeneration >= generation`,
+   `readyReplicas == 1`, `currentReplicas == 1`, and `updateRevision` is either
+   empty or equal to `currentRevision` so rolling upgrades and rollbacks report
+   `Phase=Progressing` until converged.
+5. Status publishes `Available=True`, `effectiveImage`, and in-cluster endpoints.
 6. End-to-end (`make test-e2e`) and sandbox (`make tryout-test`) suites verify
    semantic database readiness by executing a real Terzo query against the
-   provisioned instance, as well as round-trip backup and restore via
-   `TerzoBackup` and `TerzoRestore`.
+   provisioned instance, round-trip backup and restore via `TerzoBackup` and
+   `TerzoRestore`, and stateful in-place upgrade and rollback preserving
+   database state.

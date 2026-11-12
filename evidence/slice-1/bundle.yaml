@@ -1,0 +1,77 @@
+summary: >
+  Completed Slice 1 (v0.1.0): fixed Terzo controller container startup arguments
+  so the real Terzo binary starts cleanly under its security rules (--server on
+  loopback 127.0.0.1:<secondoPort>, and --flight on 0.0.0.0:<flightPort> when
+  both usersSecretName and tlsSecretName are configured or 127.0.0.1:<flightPort>
+  otherwise), packaged and loaded the local ghcr.io/fischerjulian/terzo:latest
+  operand image, verified Available=True and a real Terzo query in test/e2e and
+  tryout, and updated .datasmith/use-case-tree.yaml and
+  .datasmith/test-manifest.yaml.
+changed_artifacts:
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzo_controller_test.go
+  - test/e2e/e2e_suite_test.go
+  - test/e2e/e2e_test.go
+  - tryout/tryout-test.sh
+  - tryout/examples/terzo.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  golangci-lint (make lint), gosec (make security), generated artifact
+  consistency (make verify-generated), controller envtest suite (make
+  test-controller), and Kind E2E plus tryout semantic query readiness.
+verification_command: >-
+  make fmt-check vet verify-generated test-controller
+limitations_or_blockers:
+  - Backup/restore CRDs, PVC retention policy customization, and in-place upgrade/rollback smoke suites were scheduled for subsequent slices.
+lane: merge
+source_ref: 80eb723
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.create.semantic-readiness
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-12
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+  - install-smoke
+  - tryout-provisioning
+  - semantic-terzo-e2e
+adversarial_probes:
+  - family: negative-path
+    command: make test-controller
+    observed: Unauthenticated Terzo instances bound --flight to 127.0.0.1:50051 while authenticated+TLS instances bound --flight to 0.0.0.0:50051 and --server to 127.0.0.1:1234.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: PASS
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+code_analysis_findings:
+  - location: internal/controller/terzo_controller.go
+    category: bug
+    description: Terzo binary rejected 0.0.0.0 on --server because SECONDO protocol is unencrypted.
+    disposition: fixed by binding --server to 127.0.0.1:<secondoPort> and gating 0.0.0.0:<flightPort> on UsersSecretName + TLSSecretName.

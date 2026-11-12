@@ -26,12 +26,12 @@ test_interface:
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-11-11"
+  last_reviewed_at: "2026-11-12"
   last_reviewed_by: devctl
-  review_reason: initial-scope
+  review_reason: release-v0.5.0
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.1.0-dev
+  last_release_ref_checked: v0.5.0
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -62,6 +62,8 @@ gate_interface:
       entry_point: make test-race
     - gate_id: install-smoke
       entry_point: make test-e2e
+    - gate_id: upgrade-smoke
+      entry_point: make test-e2e
     - gate_id: end-to-end-behavior
       entry_point: make test-e2e
   claimed_gate_workflows:
@@ -73,17 +75,19 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, readiness, backup/restore Job reconciliation, and generated artifacts against a real API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, Secret rotation hash rollout, revision-aware in-place upgrade and rollback readiness, backup/restore Job reconciliation, and generated artifacts against a real API server.
     proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths.
-    does_not_prove: A Terzo binary starts, answers Flight SQL queries, preserves data, or upgrades.
+    does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
     cadence: local
     required_for_claims:
       - terzo.create.prerequisites
       - terzo.create.runtime
       - terzo.reconcile
+      - terzo.update
       - terzo.delete
       - terzo.health
+      - terzo.transport-security
       - terzo.backup
       - terzo.restore
     included_in_primary_command: true
@@ -94,8 +98,10 @@ suites:
       - terzo.create.prerequisites
       - terzo.create.runtime
       - terzo.reconcile
+      - terzo.update
       - terzo.delete
       - terzo.health
+      - terzo.transport-security
       - terzo.backup
       - terzo.restore
     quality_gate_refs:
@@ -158,15 +164,25 @@ suites:
     title: Real Terzo client lifecycle
     type: lifecycle_e2e
     layer: L4_lifecycle_cluster
-    purpose: Create a Terzo instance with authentication and TLS, wait for Available=True, and execute a real Terzo / Flight SQL query.
-    proves: The operator provisions a usable Terzo instance that reaches Available=True and answers a real Terzo query.
-    does_not_prove: HA, backup/restore, upgrade, capacity, or production storage behavior.
+    purpose: Create a Terzo instance with authentication and TLS, wait for Available=True, execute a real Terzo query, run TerzoBackup and TerzoRestore round-trip recovery, and verify in-place upgrade and rollback with preserved database state.
+    proves: The operator provisions a usable Terzo instance that reaches Available=True, answers real Terzo queries, archives and restores database state, and preserves data across in-place image upgrades and rollbacks.
+    does_not_prove: HA, capacity, or production storage behavior.
     command: make test-e2e
     cadence: pre_merge
     required_for_claims:
       - terzo.create.semantic-readiness
+      - terzo.update
+      - terzo.transport-security
+      - terzo.backup
+      - terzo.restore
+    use_case_tree_node_refs:
+      - terzo.create.semantic-readiness
+      - terzo.update
+      - terzo.transport-security
+      - terzo.backup
+      - terzo.restore
     included_in_primary_command: false
-    evidence_output: Ginkgo E2E output verifying Available=True and real Terzo query execution
+    evidence_output: Ginkgo E2E output verifying Available=True, real Terzo query execution, backup/restore, upgrade, and rollback
     prerequisites:
       - Local Terzo image ghcr.io/fischerjulian/terzo:latest
       - Docker
@@ -176,25 +192,47 @@ suites:
     title: Stateful Terzo upgrade smoke
     type: upgrade_migration
     layer: L4_lifecycle_cluster
-    purpose: Preserve populated data while upgrading an operand image.
-    proves: Nothing until implemented.
-    does_not_prove: Upgrade compatibility, rollback, or data continuity today.
-    command: unrealized
+    purpose: Preserve populated database state while upgrading a Terzo instance in place to a target operand image.
+    proves: In-place StatefulSet rolling upgrade converges to Ready on the target image and preserves database state across a real Terzo query.
+    does_not_prove: Multi-node HA failover or cross-major storage format migration.
+    command: make test-e2e
     cadence: release
     required_for_claims:
       - operand-upgrade
+      - terzo.update
+    use_case_tree_node_refs:
+      - terzo.update
+    quality_gate_refs:
+      - upgrade-smoke
+      - end-to-end-behavior
     included_in_primary_command: false
-    evidence_output: explicit unrealized record
+    evidence_output: Ginkgo E2E output verifying in-place image upgrade convergence and post-upgrade Terzo query result
+    prerequisites:
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Docker
+      - Kind
+    venue: hosted
   - id: rollback-smoke
     title: Stateful Terzo rollback smoke
     type: upgrade_migration
     layer: L4_lifecycle_cluster
-    purpose: Exercise an authorized rollback with populated data.
-    proves: Nothing until implemented.
-    does_not_prove: Rollback safety today.
-    command: unrealized
+    purpose: Exercise an in-place rollback to the previous Terzo operand image with populated database state.
+    proves: Rolling a Terzo instance back to the previous operand image converges to Ready and preserves populated database state across a real Terzo query.
+    does_not_prove: Destructive downgrade of incompatible on-disk formats without TerzoRestore.
+    command: make test-e2e
     cadence: release
     required_for_claims:
       - operand-rollback
+      - terzo.update
+    use_case_tree_node_refs:
+      - terzo.update
+    quality_gate_refs:
+      - upgrade-smoke
+      - end-to-end-behavior
     included_in_primary_command: false
-    evidence_output: explicit unrealized record
+    evidence_output: Ginkgo E2E output verifying in-place image rollback convergence and post-rollback Terzo query result
+    prerequisites:
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Docker
+      - Kind
+    venue: hosted

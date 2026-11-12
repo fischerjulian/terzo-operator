@@ -186,10 +186,140 @@ var _ = Describe("Terzo Controller", func() {
 		current := &databasev1alpha1.Terzo{}
 		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 		Expect(current.Status.FlightEndpoint).To(Equal("grpc+tls://secure.default.svc:50051"))
+		initialSecretHash := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
+		Expect(initialSecretHash).To(HaveLen(64))
+
+		Expect(reconciler.requestsForSecret(ctx, users)).To(Equal([]reconcile.Request{{NamespacedName: key}}))
+		Expect(reconciler.requestsForSecret(ctx, tls)).To(Equal([]reconcile.Request{{NamespacedName: key}}))
+		Expect(reconciler.requestsForSecret(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "unrelated-secret", Namespace: key.Namespace},
+		})).To(BeEmpty())
+		Expect(reconciler.requestsForSecret(ctx, &corev1.Service{})).To(BeNil())
+
+		By("updating database.terzo.io/secret-hash when a referenced TLS Secret is rotated")
+		tls.Data[corev1.TLSCertKey] = []byte("rotated-certificate")
+		Expect(k8sClient.Update(ctx, tls)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		rotatedSecretHash := statefulSet.Spec.Template.Annotations["database.terzo.io/secret-hash"]
+		Expect(rotatedSecretHash).To(HaveLen(64))
+		Expect(rotatedSecretHash).NotTo(Equal(initialSecretHash))
 
 		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, users)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, tls)).To(Succeed())
+	})
+
+	It("reconciles in-place Terzo upgrades and rollbacks with revision-aware readiness", func() {
+		const (
+			revV1            = "upgradeable-rev1"
+			revV2            = "upgradeable-rev2"
+			testTerzoImageV2 = "registry.example/terzo:v2"
+		)
+		key := types.NamespacedName{Name: "upgradeable", Namespace: testNamespace}
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		statefulSet := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Template.Annotations).NotTo(HaveKey("database.terzo.io/secret-hash"))
+
+		statefulSet.Status.ObservedGeneration = statefulSet.Generation
+		statefulSet.Status.Replicas = 1
+		statefulSet.Status.ReadyReplicas = 1
+		statefulSet.Status.CurrentReplicas = 1
+		statefulSet.Status.CurrentRevision = revV1
+		statefulSet.Status.UpdateRevision = revV1
+		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+
+		res, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		current := &databasev1alpha1.Terzo{}
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseReady))
+		Expect(current.Status.EffectiveImage).To(Equal(testTerzoImage))
+
+		By("surfacing Progressing while an in-place upgrade rollout has CurrentRevision != UpdateRevision")
+		current.Spec.Image = testTerzoImageV2
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Template.Spec.Containers[0].Image).To(Equal(testTerzoImageV2))
+		statefulSet.Status.ObservedGeneration = statefulSet.Generation
+		statefulSet.Status.Replicas = 1
+		statefulSet.Status.ReadyReplicas = 1
+		statefulSet.Status.CurrentReplicas = 1
+		statefulSet.Status.CurrentRevision = revV1
+		statefulSet.Status.UpdateRevision = revV2
+		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+
+		res, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseProgressing))
+		available := apimeta.FindStatusCondition(current.Status.Conditions, databasev1alpha1.ConditionAvailable)
+		Expect(available).NotTo(BeNil())
+		Expect(available.Status).To(Equal(metav1.ConditionFalse))
+
+		By("transitioning to Ready once CurrentRevision converges to UpdateRevision")
+		statefulSet.Status.CurrentRevision = revV2
+		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+
+		res, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseReady))
+		Expect(current.Status.EffectiveImage).To(Equal(testTerzoImageV2))
+
+		By("surfacing Progressing during rollback and Ready once rolled back to the previous revision")
+		current.Spec.Image = testTerzoImage
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Template.Spec.Containers[0].Image).To(Equal(testTerzoImage))
+		statefulSet.Status.ObservedGeneration = statefulSet.Generation
+		statefulSet.Status.CurrentRevision = revV2
+		statefulSet.Status.UpdateRevision = revV1
+		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+
+		res, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).NotTo(BeZero())
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseProgressing))
+
+		statefulSet.Status.CurrentRevision = revV1
+		Expect(k8sClient.Status().Update(ctx, statefulSet)).To(Succeed())
+
+		res, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseReady))
+		Expect(current.Status.EffectiveImage).To(Equal(testTerzoImage))
+
+		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 	})
 
 	It("honors Delete PVC retention policy when configured on TerzoStorageSpec", func() {

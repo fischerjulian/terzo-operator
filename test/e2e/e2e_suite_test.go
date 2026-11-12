@@ -28,8 +28,9 @@ import (
 )
 
 const (
-	projectImage = "terzo-operator:e2e"
-	operandImage = "ghcr.io/fischerjulian/terzo:latest"
+	projectImage        = "terzo-operator:e2e"
+	operandImage        = "ghcr.io/fischerjulian/terzo:latest"
+	operandUpgradeImage = "ghcr.io/fischerjulian/terzo:upgrade-e2e"
 )
 
 func TestE2E(t *testing.T) {
@@ -47,4 +48,9 @@ var _ = BeforeSuite(func() {
 
 	By("loading the Terzo operand image into the declared Kind cluster")
 	Expect(utils.LoadImageToKindClusterWithName(operandImage)).To(Succeed())
+
+	By("tagging and loading the Terzo upgrade operand image into the declared Kind cluster")
+	_, err = utils.Run(exec.Command("docker", "tag", operandImage, operandUpgradeImage))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(utils.LoadImageToKindClusterWithName(operandUpgradeImage)).To(Succeed())
 })

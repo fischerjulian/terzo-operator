@@ -1,0 +1,69 @@
+summary: >
+  Completed Slice 2 (v0.2.0): added explicit StatefulSet PVC retention policy
+  control (Retain default, Delete configurable) to TerzoStorageSpec and
+  TerzoReconciler, realized the race-detector (make test-race) and coverage
+  non-regression (make check-coverage with .datasmith/coverage-baseline.txt)
+  quality gates in Makefile, and advanced terzo.delete to usable in
+  .datasmith/use-case-tree.yaml.
+changed_artifacts:
+  - api/v1alpha1/terzo_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/bases/database.terzo.io_terzoes.yaml
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzo_controller_test.go
+  - Makefile
+  - .datasmith/coverage-baseline.txt
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  generated artifact consistency (make verify-generated), controller envtest
+  suite (make test-controller), race detector suite (make test-race), and
+  coverage non-regression gate (make check-coverage against 75.0% baseline).
+verification_command: >-
+  make fmt-check vet verify-generated test-controller test-race check-coverage
+limitations_or_blockers:
+  - Backup and restore CRDs (TerzoBackup / TerzoRestore) were scheduled for Slice 3.
+lane: merge
+source_ref: 1518486
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.delete
+  - terzo.reconcile
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-12
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: boundary
+    command: make test-controller
+    observed: StatefulSet PersistentVolumeClaimRetentionPolicy defaulted WhenDeleted to Retain and honored Delete when configured on TerzoStorageSpec while keeping WhenScaled at Retain.
+    result: pass
+  - family: concurrency
+    command: make test-race
+    observed: Non-E2E test suite passed under the Go race detector with zero data races.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+code_analysis_findings: []

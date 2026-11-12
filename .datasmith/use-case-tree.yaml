@@ -11,12 +11,12 @@ service:
   owning_team: product-team-uno
   service_class: development
 review_state:
-  last_reviewed_at: "2026-11-11"
+  last_reviewed_at: "2026-11-12"
   last_reviewed_by: po
-  review_reason: initial-scope
+  review_reason: release-v0.5.0
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.1.0-dev
+  last_release_ref_checked: v0.5.0
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -94,15 +94,23 @@ use_cases:
       path: use-cases/standard/update-service-instance.md
     title: Update a Terzo instance
     applicability: in_scope
-    realization_status: partial
+    realization_status: usable
     meaning: Image, resource, port, TLS, and authentication changes should roll out safely.
     service_design: >
-      Mutable spec fields reconcile into the StatefulSet and Services. Storage
-      configuration is immutable in v1alpha1; upgrade compatibility and
-      post-update semantic verification are deferred.
+      Mutable spec fields (image, resources, ports, Service type, and
+      authentication/TLS Secret references) reconcile into the StatefulSet and
+      Services. Referenced Secret content hashes (database.terzo.io/secret-hash)
+      trigger automatic StatefulSet rollouts on Secret rotation, and
+      revision-aware StatefulSet readiness (currentRevision == updateRevision)
+      reports Progressing until upgrades and rollbacks converge. Stateful
+      in-place upgrade and rollback preserving database contents are verified in
+      envtest and Kind E2E. Storage configuration remains immutable in v1alpha1.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
   - id: terzo.delete
     canon_ref:
       code: UC-DSI
@@ -126,21 +134,42 @@ use_cases:
       path: use-cases/standard/health-observability-baseline.md
     title: Surface health and lifecycle state
     applicability: in_scope
-    realization_status: partial
+    realization_status: usable
     meaning: Operators need actionable progress, available, and degraded signals.
     service_design: >
-      Conditions, phase, endpoints, observed generation, events, controller
-      metrics, and structured logs are present. Operand metrics and semantic
-      query health are deferred.
+      Conditions (Available, Progressing, Degraded), phase, endpoints,
+      effectiveImage, observedGeneration, revision-aware rollout status,
+      Kubernetes Events, controller metrics, and structured logs are published
+      and verified across create, blocked-prerequisite, upgrade, rollback,
+      backup, and restore paths.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+      - internal/controller/terzobackup_controller.go
+      - internal/controller/terzorestore_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
   - id: terzo.transport-security
     canon_ref:
       code: UC-TLS
       path: use-cases/standard/transport-security.md
     title: Configure Flight SQL transport security
     applicability: in_scope
-    realization_status: partial
+    realization_status: usable
     meaning: Users may provide TLS material without placing it in the CR.
-    service_design: The controller validates and mounts a Kubernetes TLS Secret; certificate issuance and rotation are external.
+    service_design: >
+      The controller validates and mounts Kubernetes TLS and users Secrets
+      read-only, publishes grpc+tls Flight SQL endpoints, watches referenced
+      Secrets, and annotates the Pod template with a deterministic SHA-256
+      digest (database.terzo.io/secret-hash) so certificate or credential
+      updates roll out automatically. Certificate issuance remains external.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
   - id: terzo.backup
     canon_ref:
       code: UC-BKP
@@ -160,6 +189,7 @@ use_cases:
       - internal/controller/terzobackup_controller.go
     evidence_refs:
       - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
   - id: terzo.restore
     canon_ref:
       code: UC-RST
@@ -179,6 +209,7 @@ use_cases:
       - internal/controller/terzorestore_controller.go
     evidence_refs:
       - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
   - id: terzo.ha
     canon_ref:
       code: UC-CHA
@@ -189,4 +220,4 @@ use_cases:
     meaning: A single Terzo process has no demonstrated replication or failover contract.
     service_design: The operator fixes replicas at one and makes no HA claim.
 notes:
-  - Authentication credential generation and ServiceBinding resources are outside the v0.1.0-dev scope.
+  - Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.0 scope.

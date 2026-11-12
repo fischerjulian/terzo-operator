@@ -1,0 +1,76 @@
+summary: >
+  Completed Slice 3 (v0.3.0): introduced TerzoBackup and TerzoRestore v1alpha1
+  CRDs and controllers managing restricted batch/v1 backup and restore Jobs
+  that archive and recover Terzo database state between the instance data PVC
+  (data-<instance>-0) and a backup PVC, with full envtest verification and
+  updated DataSmithOS use-case-tree and test-manifest records.
+changed_artifacts:
+  - api/v1alpha1/terzobackup_types.go
+  - api/v1alpha1/terzorestore_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/bases/database.terzo.io_terzobackups.yaml
+  - config/crd/bases/database.terzo.io_terzorestores.yaml
+  - config/crd/kustomization.yaml
+  - config/rbac/role.yaml
+  - PROJECT
+  - cmd/main.go
+  - internal/controller/terzobackup_controller.go
+  - internal/controller/terzorestore_controller.go
+  - internal/controller/terzo_controller_test.go
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  generated artifact consistency (make verify-generated), controller envtest
+  suite (make test-controller), broader package tests (make test), race
+  detector suite (make test-race), and coverage non-regression gate (make
+  check-coverage).
+verification_command: >-
+  make fmt-check vet verify-generated test test-race check-coverage
+limitations_or_blockers:
+  - Kind E2E backup/restore round-trip verification and Go 1.26.11 standard-library CVE remediation were scheduled for Slice 4.
+lane: merge
+source_ref: 626de27
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-12
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: negative-path
+    command: make test-controller
+    observed: Missing target Terzo instance and missing or incomplete TerzoBackup transitioned TerzoBackup/TerzoRestore to Failed (PrerequisiteMissing) without creating batch/v1 Jobs.
+    result: pass
+  - family: boundary
+    command: make test-controller
+    observed: Backup and restore batch/v1 Jobs enforced UID/GID 65532, ReadOnlyRootFilesystem, dropped ALL capabilities, and mounted source volumes read-only.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+code_analysis_findings: []

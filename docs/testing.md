@@ -9,7 +9,10 @@ the human entry point.
 starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
 Controller tests (`make test-controller`) verify the exact StatefulSet, Service,
 and restricted `batch/v1` Job shape across `Terzo`, `TerzoBackup`, and
-`TerzoRestore`, Secret and backup preconditions, PVC `RetentionPolicy`
+`TerzoRestore`, Secret and backup preconditions, Secret watch mapping
+(`requestsForSecret`), automatic Pod template hash updates on Secret rotation
+(`database.terzo.io/secret-hash`), revision-aware in-place upgrade and rollback
+readiness (`currentRevision == updateRevision`), PVC `RetentionPolicy`
 (`Retain` default and `Delete` override), restricted container posture,
 condition semantics, and lifecycle transitions.
 
@@ -18,10 +21,10 @@ condition semantics, and lifecycle transitions.
 does not regress below `.datasmith/coverage-baseline.txt`.
 
 The envtest suite proves controller behavior against Kubernetes APIs. Semantic
-operand readiness and backup/restore round-trip execution are verified by the
-cluster suites below.
+operand readiness, backup/restore round-trip execution, and stateful upgrade and
+rollback are verified by the cluster suites below.
 
-## Static, coverage, and security checks
+## Static, coverage, security, and release checks
 
 ```sh
 make fmt-check
@@ -32,21 +35,28 @@ make check-coverage
 make verify-generated
 make security
 make vulncheck
+make verify-release TAG=v0.5.0
 ```
 
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests. `security` and `vulncheck` install pinned Go tools into `bin/`
-(running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). An unrun security tool is
-not a passed gate.
+(running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` checks
+that `dist/install.yaml` is non-empty, pins the controller manager image by
+`sha256` digest, and passes `kubectl apply --dry-run=client`. An unrun security
+tool is not a passed gate.
 
 ## Cluster tests
 
 `make test-e2e` creates a disposable Kind cluster, builds and loads the current
-controller image and Terzo operand image, installs the primary kustomize path,
-checks manager and blocked-prerequisite behavior, provisions a `Terzo` instance
-to `Available=True`, executes a real Terzo query to establish semantic
+controller image and Terzo operand images (`ghcr.io/fischerjulian/terzo:latest`
+and `ghcr.io/fischerjulian/terzo:upgrade-e2e`), installs the primary kustomize
+path, checks manager and blocked-prerequisite behavior, provisions a `Terzo`
+instance to `Available=True`, executes a real Terzo query to establish semantic
 readiness, archives the instance to a backup PVC via `TerzoBackup`, restores it
-via `TerzoRestore`, and re-verifies the restored database with a Terzo query.
+via `TerzoRestore`, re-verifies the restored database with a Terzo query, and
+exercises stateful in-place upgrade (`latest -> upgrade-e2e`) and rollback
+(`upgrade-e2e -> latest`) while verifying that `e2edb` data is preserved across
+both transitions (`upgrade-smoke` and `rollback-smoke`).
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
 requires `TERZO_IMAGE` to exercise workload provisioning and execute a real

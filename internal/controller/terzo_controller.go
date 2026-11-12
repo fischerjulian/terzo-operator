@@ -18,6 +18,8 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -47,13 +49,14 @@ import (
 )
 
 const (
-	fieldOwner               = "terzo-operator"
-	dataVolumeName           = "data"
-	tmpVolumeName            = "tmp"
-	usersVolumeName          = "users"
-	tlsVolumeName            = "tls"
-	defaultFlightPort  int32 = 50051
-	defaultSecondoPort int32 = 1234
+	fieldOwner                 = "terzo-operator"
+	secretHashAnnotation       = "database.terzo.io/secret-hash"
+	dataVolumeName             = "data"
+	tmpVolumeName              = "tmp"
+	usersVolumeName            = "users"
+	tlsVolumeName              = "tls"
+	defaultFlightPort    int32 = 50051
+	defaultSecondoPort   int32 = 1234
 )
 
 // TerzoReconciler reconciles a Terzo object.
@@ -87,7 +90,8 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	if err := r.validateReferencedSecrets(ctx, instance); err != nil {
+	secretHash, err := r.validateReferencedSecrets(ctx, instance)
+	if err != nil {
 		log.Info("reconciliation blocked by invalid prerequisite", "reason", err.Error())
 		r.event(instance, corev1.EventTypeWarning, "PrerequisiteMissing", err.Error())
 		statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, err.Error())
@@ -100,7 +104,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	resources := []client.Object{
 		r.desiredHeadlessService(instance),
 		r.desiredClientService(instance),
-		r.desiredStatefulSet(instance),
+		r.desiredStatefulSet(instance, secretHash),
 	}
 	for _, object := range resources {
 		if err := controllerutil.SetControllerReference(instance, object, r.Scheme); err != nil {
@@ -121,8 +125,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("read reconciled StatefulSet: %w", err)
 	}
 
-	ready := statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
-		statefulSet.Status.ReadyReplicas == 1 && statefulSet.Status.CurrentReplicas == 1
+	ready := isStatefulSetReady(statefulSet)
 	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, ready); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -134,7 +137,14 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
 }
 
-func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instance *databasev1alpha1.Terzo) error {
+func isStatefulSetReady(statefulSet *appsv1.StatefulSet) bool {
+	return statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
+		statefulSet.Status.ReadyReplicas == 1 &&
+		statefulSet.Status.CurrentReplicas == 1 &&
+		(statefulSet.Status.UpdateRevision == "" || statefulSet.Status.CurrentRevision == statefulSet.Status.UpdateRevision)
+}
+
+func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instance *databasev1alpha1.Terzo) (string, error) {
 	checks := []struct {
 		name string
 		keys []string
@@ -143,25 +153,38 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 		{name: instance.Spec.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey}},
 	}
 
+	hasher := sha256.New()
+	hasSecret := false
 	for _, check := range checks {
 		if check.name == "" {
 			continue
 		}
+		hasSecret = true
 		secret := &corev1.Secret{}
 		key := types.NamespacedName{Namespace: instance.Namespace, Name: check.name}
 		if err := r.Get(ctx, key, secret); err != nil {
 			if apierrors.IsNotFound(err) {
-				return fmt.Errorf("secret %s is missing", check.name)
+				return "", fmt.Errorf("secret %s is missing", check.name)
 			}
-			return fmt.Errorf("read Secret %s: %w", check.name, err)
+			return "", fmt.Errorf("read Secret %s: %w", check.name, err)
 		}
+		_, _ = hasher.Write([]byte(check.name))
+		_, _ = hasher.Write([]byte{0})
 		for _, requiredKey := range check.keys {
-			if len(secret.Data[requiredKey]) == 0 {
-				return fmt.Errorf("secret %s must contain non-empty key %s", check.name, requiredKey)
+			value := secret.Data[requiredKey]
+			if len(value) == 0 {
+				return "", fmt.Errorf("secret %s must contain non-empty key %s", check.name, requiredKey)
 			}
+			_, _ = hasher.Write([]byte(requiredKey))
+			_, _ = hasher.Write([]byte{0})
+			_, _ = hasher.Write(value)
+			_, _ = hasher.Write([]byte{0})
 		}
 	}
-	return nil
+	if !hasSecret {
+		return "", nil
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 func (r *TerzoReconciler) desiredHeadlessService(instance *databasev1alpha1.Terzo) *corev1.Service {
@@ -190,8 +213,14 @@ func (r *TerzoReconciler) desiredClientService(instance *databasev1alpha1.Terzo)
 	}
 }
 
-func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo) *appsv1.StatefulSet {
+func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.StatefulSet {
 	labels := labelsFor(instance)
+	var podAnnotations map[string]string
+	if secretHash != "" {
+		podAnnotations = map[string]string{
+			secretHashAnnotation: secretHash,
+		}
+	}
 	replicas := int32(1)
 	nonRootUser := int64(65532)
 	readOnlyRoot := true
@@ -259,7 +288,7 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo) *
 				WhenScaled:  appsv1.RetainPersistentVolumeClaimRetentionPolicyType,
 			},
 			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: podAnnotations},
 				Spec: corev1.PodSpec{
 					AutomountServiceAccountToken: &automountToken,
 					SecurityContext: &corev1.PodSecurityContext{

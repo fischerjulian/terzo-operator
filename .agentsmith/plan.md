@@ -27,10 +27,10 @@ slices:
   barrier_reason: null
 - id: slice-3
   title: Terzo Backup & Restore CRDs (TerzoBackup / TerzoRestore & Recovery Jobs)
-  status: pending
+  status: in-flight
   handoff_id: 003-slice-3-backup-and-restore-crds
   depends_on: slice-2
-  workspace_id: null
+  workspace_id: wksp-slice-3-29cf2ac1
   change_kind: feature
   tag: null
   completed_at: null

@@ -1,0 +1,11 @@
+{
+  "guard-b-handoff-validator": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/Users/jfischer/localwork/a9s-hub/agysmith/.venv/bin/python -m agysmith.mcp_server --hook stop-validate-handoffs",
+        "timeout": 15
+      }
+    ]
+  }
+}

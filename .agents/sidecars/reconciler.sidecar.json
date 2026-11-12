@@ -1,0 +1,12 @@
+{
+  "name": "agysmith-reconciler",
+  "description": "30-second deterministic Mission Reconciler loop (ADR-014)",
+  "command": "/Users/jfischer/localwork/a9s-hub/agysmith/.venv/bin/python",
+  "args": [
+    "-m",
+    "agysmith.mcp_server",
+    "--reconcile-daemon",
+    "--interval",
+    "30"
+  ]
+}

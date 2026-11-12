@@ -1,29 +1,50 @@
 # Architecture
 
-One controller reconciles one namespaced `Terzo` kind. A resource owns a client
-Service, a headless Service, and a single-replica StatefulSet. The StatefulSet
-owns its PVC through `volumeClaimTemplates`.
+Three controllers reconcile three namespaced custom resource kinds in the
+`database.terzo.io/v1alpha1` group:
 
-Reconciliation is level-driven and uses deterministic child names plus
-server-side apply under the `terzo-operator` field manager. The controller
-watches the CR, owned Services/StatefulSets, and Secrets referenced by a CR.
-Missing Secret prerequisites produce a Degraded condition and a bounded
-requeue; they do not create a predictably failing workload.
+1. `TerzoReconciler` reconciles a `Terzo` instance, which owns a client Service,
+   a headless Service, and a single-replica StatefulSet. The StatefulSet owns
+   its PVC (`data-<name>-0`) through `volumeClaimTemplates`.
+2. `TerzoBackupReconciler` reconciles a `TerzoBackup`, validating that the
+   target `Terzo` instance exists and creating an owned restricted `batch/v1`
+   Job (`terzobackup-<name>`) that mounts `data-<instanceName>-0` read-only at
+   `/var/lib/terzo` and `spec.storageClaimName` at `/backup`, archiving database
+   state to `/backup/<backupName>.tar.gz`.
+3. `TerzoRestoreReconciler` reconciles a `TerzoRestore`, validating that both
+   the target `Terzo` instance and a `Succeeded` `TerzoBackup` exist before
+   creating an owned restricted `batch/v1` Job (`terzorestore-<name>`) that
+   extracts `/backup/<backupName>.tar.gz` onto `data-<instanceName>-0` at
+   `/var/lib/terzo`.
+
+Reconciliation is level-driven and uses deterministic child names, owner
+references, and conflict-safe status updates (`retry.RetryOnConflict`).
+`TerzoReconciler` uses server-side apply under the `terzo-operator` field
+manager and watches the CR, owned Services/StatefulSets, and Secrets referenced
+by a CR. Missing Secret, instance, or backup prerequisites produce a
+`Degraded`/`Failed` status with reason `PrerequisiteMissing` and a bounded
+requeue; they do not create a predictably failing workload or Job.
 
 No finalizer is used because every managed resource in this version is inside
-Kubernetes and carries an owner reference. This is deliberate: a finalizer
-would add a failure mode without guarding an external cleanup action. PVC
-retention semantics still need an explicit product decision before deletion is
-called complete.
+Kubernetes and carries an owner reference. PVC retention semantics on deletion
+are explicitly controlled via `spec.storage.retentionPolicy` (`Retain` by
+default, or `Delete` when configured), which maps to the StatefulSet
+`persistentVolumeClaimRetentionPolicy.whenDeleted` setting (`whenScaled` is
+always `Retain`).
 
-The current readiness chain is:
+The Terzo runtime binds `--server` to `127.0.0.1:<secondoPort>` because the
+SECONDO protocol is unencrypted, and binds `--flight` to
+`0.0.0.0:<flightPort>` when both `usersSecretName` and `tlsSecretName` are
+configured (or `127.0.0.1:<flightPort>` otherwise).
+
+The readiness chain is:
 
 1. API validation accepts the CR.
 2. Referenced Secret keys exist.
 3. Desired Kubernetes resources apply successfully.
 4. The StatefulSet reports its one replica ready.
 5. Status publishes `Available=True` and in-cluster endpoints.
-
-Step 4 is process reachability, not semantic database readiness. A release-grade
-create flow must add a real Terzo client query as step 5 and only then publish
-semantic availability.
+6. End-to-end (`make test-e2e`) and sandbox (`make tryout-test`) suites verify
+   semantic database readiness by executing a real Terzo query against the
+   provisioned instance, as well as round-trip backup and restore via
+   `TerzoBackup` and `TerzoRestore`.

@@ -2,21 +2,26 @@
 
 `terzo-operator` is a Kubernetes operator for running one durable
 [Terzo](https://github.com/fischerjulian/terzo) spatio-temporal database server
-per `Terzo` custom resource. It is built with Operator SDK and Go and follows
-the DataSmithOS operator stack pinned at `v0.117.0`.
+per `Terzo` custom resource, with declarative PVC-backed backup and restore via
+`TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
+follows the DataSmithOS operator stack pinned at `v0.117.0`.
 
-The current `v1alpha1` scope creates:
+The current `v1alpha1` scope (`v0.4.0`) creates:
 
-- a single-replica StatefulSet with a persistent volume;
+- a single-replica StatefulSet with a persistent volume and configurable PVC
+  retention policy (`Retain` default, `Delete` optional);
 - an internal headless Service and a client-facing Service;
 - Arrow Flight SQL and SECONDO-compatible endpoints;
 - optional user authentication and Flight SQL TLS from existing Secrets;
+- restricted `batch/v1` Jobs for archiving (`TerzoBackup`) and recovering
+  (`TerzoRestore`) database state on persistent volumes;
 - progress, availability, and degraded conditions with Kubernetes Events.
 
-This is an early development release. It does **not** claim HA, backup,
-restore, generated credentials, automatic certificate management, or semantic
-database readiness. See [the use-case tree](.datasmith/use-case-tree.yaml) for
-the precise capability boundary.
+This development release (`v0.4.0`) does **not** claim HA, automated
+upgrade/rollback, generated credentials, or automatic certificate management.
+Semantic database readiness is verified by executing a real Terzo query in
+`test/e2e` and `tryout`. See [the use-case tree](.datasmith/use-case-tree.yaml)
+for the precise capability boundary.
 
 ## Install
 
@@ -54,6 +59,7 @@ spec:
   image: ghcr.io/example/terzo@sha256:<digest>
   storage:
     size: 20Gi
+    retentionPolicy: Retain
   resources:
     requests:
       cpu: 250m
@@ -75,9 +81,47 @@ The in-cluster endpoints are:
 - `grpc://city-mobility.databases.svc:50051` for Arrow Flight SQL;
 - `tcp://city-mobility.databases.svc:1234` for the SECONDO protocol.
 
-The `Available=True` condition currently means that Kubernetes reports one
-ready Pod. The Pod readiness probe checks the Flight TCP listener; it is not a
-substitute for a real Flight SQL query.
+The `Available=True` condition means that Kubernetes reports one ready Pod. The
+Pod readiness probe checks the Flight TCP listener; semantic database readiness
+is verified in `make test-e2e` and `make tryout-test` by executing a real Terzo
+query against the running workload.
+
+## Backup and restore
+
+`TerzoBackup` archives the instance data PVC (`data-<instanceName>-0`) to a
+target backup PersistentVolumeClaim using an owned restricted `batch/v1` Job:
+
+```yaml
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBackup
+metadata:
+  name: city-mobility-daily
+  namespace: databases
+spec:
+  instanceName: city-mobility
+  storageClaimName: city-mobility-backups
+```
+
+When the backup Job completes, `TerzoBackup` reports `status.phase: Succeeded`,
+`status.artifactPath: /backup/city-mobility-daily.tar.gz`, and
+`status.completedAt`.
+
+`TerzoRestore` recovers a `Terzo` instance from a `Succeeded` `TerzoBackup` in
+the same namespace via an owned restricted `batch/v1` Job:
+
+```yaml
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoRestore
+metadata:
+  name: city-mobility-restore
+  namespace: databases
+spec:
+  instanceName: city-mobility
+  backupName: city-mobility-daily
+```
+
+When the restore Job completes, `TerzoRestore` reports `status.phase: Succeeded`,
+`status.restoredFrom`, and `status.completedAt`.
 
 ## Authentication and TLS
 
@@ -97,24 +141,38 @@ issuance and rotation remain external responsibilities.
 
 ## API behavior
 
-- The resource is namespaced and owns all generated Services and the StatefulSet.
+- `Terzo`, `TerzoBackup`, and `TerzoRestore` are namespaced and own all generated
+  Services, StatefulSets, and `batch/v1` Jobs.
 - Storage settings are immutable in `v1alpha1`; create a new instance to change them.
+- `spec.storage.retentionPolicy` controls the StatefulSet
+  `persistentVolumeClaimRetentionPolicy.whenDeleted` behavior (`Retain` by
+  default, or `Delete` when explicitly configured; `whenScaled` is always
+  `Retain`).
 - Image, resource, port, authentication, TLS, and Service-type changes reconcile in place.
 - Default storage is `10Gi`; default ports are `50051` and `1234`.
+- `--server` always binds to `127.0.0.1:<secondoPort>` (because SECONDO is
+  unencrypted); `--flight` binds to `0.0.0.0:<flightPort>` when both
+  `usersSecretName` and `tlsSecretName` are configured, and `127.0.0.1:<flightPort>`
+  otherwise.
 - Default resource requests are `100m` CPU and `256Mi` memory; limits are `1`
   CPU and `1Gi` memory. Values supplied in the CR override these defaults.
-- The Terzo container runs as UID/GID `65532`, with a read-only root filesystem,
-  all Linux capabilities dropped, and no service-account token.
+- The Terzo workload and backup/restore Job containers run as UID/GID `65532`,
+  with a read-only root filesystem, all Linux capabilities dropped, and no
+  service-account token.
 
 ## Development
 
-Requirements are Go 1.26.10+, Docker for image/cluster tests, Kind for the
+Requirements are Go 1.26.11+, Docker for image/cluster tests, Kind for the
 disposable sandbox, and kubectl/kustomize.
 
 ```sh
 make generate manifests
 make test
+make test-race
+make check-coverage
 make lint
+make security
+make vulncheck
 make verify-generated
 ```
 

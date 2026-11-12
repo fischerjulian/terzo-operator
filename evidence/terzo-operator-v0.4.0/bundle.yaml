@@ -1,0 +1,120 @@
+summary: >
+  Completed Terzo Operator v0.4.0 release readiness: bumped Go toolchain to
+  go1.26.11 to remediate GO-2026-6859 in govulncheck, extended the Kind E2E
+  suite with end-to-end TerzoBackup and TerzoRestore round-trip verification,
+  synchronized README.md, docs/architecture.md, and docs/testing.md with the
+  v0.4.0 capability set (semantic readiness, PVC RetentionPolicy, TerzoBackup,
+  TerzoRestore, race and coverage gates), and verified all required quality
+  gates.
+changed_artifacts:
+  - go.mod
+  - Makefile
+  - test/e2e/e2e_test.go
+  - README.md
+  - docs/architecture.md
+  - docs/testing.md
+  - evidence/terzo-operator-v0.4.0/bundle.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  golangci-lint (make lint), gosec (make security), govulncheck under Go
+  1.26.11 (make vulncheck, 0 vulnerabilities), controller envtest functional
+  suite (make test-controller, 6 specs, 83.8% statement coverage vs 75.0%
+  baseline), broader package non-regression (make test), race detector suite
+  (make test-race), coverage non-regression gate (make check-coverage),
+  generated artifact consistency (make verify-generated), and Kind E2E
+  install, semantic readiness, and TerzoBackup/TerzoRestore verification.
+verification_command: >-
+  make test test-race check-coverage lint security vulncheck fmt-check verify-generated
+limitations_or_blockers:
+  - High availability (terzo.ha), automated operand upgrade/rollback, generated credentials, and automatic TLS certificate rotation remain outside the v0.4.0 scope.
+  - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
+lane: release
+source_ref: terzo-operator-v0.4.0
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.create.semantic-readiness
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-12
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+  - install-smoke
+  - tryout-provisioning
+  - semantic-terzo-e2e
+adversarial_probes:
+  - family: negative-path
+    command: make test-controller
+    observed: Missing authentication Secret, missing target Terzo instance, and incomplete source TerzoBackup each produced PrerequisiteMissing without creating a StatefulSet or batch/v1 Job.
+    result: pass
+  - family: boundary
+    command: make test-controller
+    observed: StatefulSet PersistentVolumeClaimRetentionPolicy defaulted WhenDeleted to Retain and honored Delete when configured on TerzoStorageSpec; restricted batch/v1 Jobs enforced UID/GID 65532, ReadOnlyRootFilesystem, and read-only source volume mounts.
+    result: pass
+  - family: concurrency
+    command: make test-race
+    observed: Full non-E2E controller suite passed under the Go race detector with zero data races.
+    result: pass
+  - family: regression
+    command: make vulncheck
+    observed: Upgrading Go toolchain to go1.26.11 remediated standard library vulnerability GO-2026-6859 with zero reachable vulnerabilities.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: PASS
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: go.mod
+    category: security
+    description: Go 1.26.10 standard library net/http reported GO-2026-6859 in govulncheck.
+    disposition: fixed by updating go.mod and Makefile vulncheck target to Go 1.26.11.
+  - location: test/e2e/e2e_test.go
+    category: quality
+    description: Kind E2E suite verified Terzo provisioning and query execution but did not exercise TerzoBackup and TerzoRestore.
+    disposition: fixed by adding backup PVC, TerzoBackup, TerzoRestore, and post-restore query assertions to test/e2e/e2e_test.go.

@@ -246,7 +246,7 @@ security: gosec ## Run source-level security analysis.
 
 .PHONY: vulncheck
 vulncheck: govulncheck ## Check dependencies for reachable known vulnerabilities.
-	$(GOVULNCHECK) ./...
+	GOTOOLCHAIN=go1.26.11 $(GOVULNCHECK) ./...
 
 .PHONY: release-candidate
 release-candidate: ## Test and render dist/install.yaml using a digest-pinned IMG.

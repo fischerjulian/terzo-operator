@@ -17,13 +17,13 @@ slices:
 - id: slice-2
   title: Terzo Deletion Safety & Quality Gates (PVC Retention Policy, Race Suite,
     Coverage Non-Regression)
-  status: in-flight
+  status: done
   handoff_id: 002-slice-2-deletion-safety-and-gates
   depends_on: slice-1
   workspace_id: wksp-slice-2-e0305199
   change_kind: feature
-  tag: null
-  completed_at: null
+  tag: v0.2.0
+  completed_at: '2026-11-12T14:43:32Z'
   barrier_reason: null
 - id: slice-3
   title: Terzo Backup & Restore CRDs (TerzoBackup / TerzoRestore & Recovery Jobs)

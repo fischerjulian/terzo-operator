@@ -71,13 +71,13 @@ slices:
   barrier_reason: null
 - id: slice-7
   title: Terzo Operator v0.5.2 Secret Metadata Hash & Cache-Safe EffectiveImage Readiness
-  status: in-flight
+  status: done
   handoff_id: 007-slice-7-secret-metadata-hash-and-cache-safe-readiness
   depends_on: slice-6
   workspace_id: wksp-slice-7-b9df9de3
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.5.2
+  completed_at: '2026-11-12T21:29:20Z'
   barrier_reason: null
 ---
 # Mission Plan

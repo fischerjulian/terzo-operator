@@ -82,12 +82,12 @@ slices:
 - id: slice-8
   title: Terzo Operator v0.5.3 Hermetic Dockerfile, Clean verify-release, Honest Release
     Manifest & Full Evidence Closure
-  status: in-flight
+  status: needs-review
   handoff_id: 008-slice-8-evidence-and-dockerfile-closure
   depends_on: slice-7
   workspace_id: wksp-slice-8-95f6526d
   change_kind: bugfix
-  tag: null
+  tag: v0.5.3
   completed_at: null
   barrier_reason: null
 ---

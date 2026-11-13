@@ -112,5 +112,16 @@ slices:
   tag: v0.5.5
   completed_at: '2026-11-13T10:30:27Z'
   barrier_reason: null
+- id: slice-11
+  title: Terzo Operator v0.5.6 Evidence Bundle Gate-Verdict Alignment & Host Container
+    Build Disclosure (slice-6..11)
+  status: in-flight
+  handoff_id: 011-slice-11-evidence-gate-verdict-alignment
+  depends_on: slice-10
+  workspace_id: wksp-slice-11-1559bfa3
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

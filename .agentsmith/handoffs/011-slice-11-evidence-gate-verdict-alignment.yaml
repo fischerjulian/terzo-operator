@@ -1,0 +1,108 @@
+schema_version: 3
+handoff_id: 011-slice-11-evidence-gate-verdict-alignment
+from: arch
+to: devctl
+slice_id: slice-11
+title: Terzo Operator v0.5.6 Evidence Bundle Gate-Verdict Alignment & Host Container
+  Build Disclosure (slice-6..11)
+intent: 'Resolve the 4 SanityPass audit findings from slice-10 and complete evidence
+  closure through slice-11: (1) in evidence/slice-9/bundle.yaml, change broader-package-non-regression
+  from PASS to SKIPPED (with skip_reason explaining that verification_command ran
+  make test-controller rather than make test, and that make test was verified in slice-10
+  and slice-11); (2) in evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml,
+  change module-integrity and buildability (plus dependency-vulnerability-scan in
+  evidence/slice-6/bundle.yaml) from PASS to SKIPPED (with skip_reason explaining
+  that go mod verify and make build were not in those slices verification_command
+  and were verified in slice-10 and slice-11); (3) in evidence/slice-7/bundle.yaml,
+  change dependency-vulnerability-scan, module-integrity, and buildability from PASS
+  to SKIPPED (and update verification_result text accordingly) since make vulncheck,
+  go mod verify, and make build were not in slice-7 verification_command; (4) in release-manifest.yaml,
+  evidence/slice-10/bundle.yaml, and evidence/slice-11/bundle.yaml, explicitly disclose
+  in known_limitations / limitations_or_blockers that container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+  is a host-side Docker build attestation that cannot be independently rebuilt or
+  inspected from inside a sandboxed environment where the Docker daemon is inaccessible;
+  and (5) create evidence/slice-11/bundle.yaml with 1-to-1 gate verdict alignment
+  against its verification_command.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'evidence/slice-6/bundle.yaml, evidence/slice-7/bundle.yaml, evidence/slice-8/bundle.yaml,
+  and evidence/slice-9/bundle.yaml: align every PASS entry in quality_gate_results
+  and verification_result prose strictly with the commands present in each bundle
+  verification_command (marking module-integrity and buildability SKIPPED in slice-6/7/8,
+  dependency-vulnerability-scan SKIPPED in slice-6/7, and broader-package-non-regression
+  SKIPPED in slice-9).'
+- 'release-manifest.yaml, evidence/slice-10/bundle.yaml, and evidence/slice-11/bundle.yaml:
+  state explicitly in known_limitations / limitations_or_blockers that image digest
+  sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was produced
+  on the host via docker build and is not independently verifiable inside a Docker-blocked
+  sandbox; create evidence/slice-11/bundle.yaml with strict 1-to-1 verification_command
+  gate alignment.'
+constraints_invariants:
+- id: slice-6-to-11-gate-verdict-alignment
+  description: slice-6/7/8/9 bundles must mark unexecuted gates as SKIPPED, and evidence/slice-11/bundle.yaml
+    must exist with host-build sandbox disclosure.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -A1 "gate_id: broader-package-non-regression" evidence/slice-9/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: module-integrity" evidence/slice-7/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: buildability" evidence/slice-7/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: module-integrity" evidence/slice-8/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: buildability" evidence/slice-8/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: module-integrity" evidence/slice-6/bundle.yaml
+      | grep -q "SKIPPED" && grep -A1 "gate_id: buildability" evidence/slice-6/bundle.yaml
+      | grep -q "SKIPPED" && test -s evidence/slice-11/bundle.yaml && grep -q "sandbox"
+      release-manifest.yaml'
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-non-e2e-and-release-verification
+  type: shell_assertion
+  command: go mod verify && make build test test-race check-coverage lint security
+    fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.6
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+- evidence/slice-7/bundle.yaml
+- evidence/slice-8/bundle.yaml
+- evidence/slice-9/bundle.yaml
+- evidence/slice-10/bundle.yaml
+notes: Constraint slice-6-to-11-gate-verdict-alignment fails immediately on the pre-slice-11
+  repo state, providing a fast Phase A RED check.

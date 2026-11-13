@@ -4,26 +4,18 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.5.1
-  version: 0.5.1
-  source_ref: c663b260b86a863656eb41cd78956499bcb1d176
-  built_at: "2026-11-12T18:50:00Z"
+  tag: v0.5.3
+  version: 0.5.3
+  source_ref: 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f
+  built_at: "2026-11-13T08:52:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
-    digest: sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
-    signature:
-      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.1
-      issuer: https://token.actions.githubusercontent.com
-      bundle_ref: ghcr.io/fischerjulian/terzo-operator@sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
+    digest: sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
   - kind: install-manifest
     ref: dist/install.yaml
-    digest: sha256:bde5b5481b0dcf270ca1c20df668ac537db439eade7ede8bee0022c795385e96
-    signature:
-      identity: https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.5.1
-      issuer: https://token.actions.githubusercontent.com
-      bundle_ref: dist/install.yaml.sigstore.json
+    digest: sha256:0c78319f567c99e22788a86035ee973f2f530e829b0e5b2df657c995d82478ff
 components:
   - name: terzo
     version: latest
@@ -43,13 +35,9 @@ supported:
     - linux/amd64
     - linux/arm64
 upgrade:
-  from:
-    - v0.5.0
-  tested_paths:
-    - from: v0.5.0
-      to: v0.5.1
-      evidence_ref: evidence/slice-6/bundle.yaml
-  rollback_tested: true
+  from: []
+  tested_paths: []
+  rollback_tested: false
   instance_disruption: declared
 support_window:
   policy: latest-two-minors
@@ -78,8 +66,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.5.1
-evidence_ref: evidence/slice-6/bundle.yaml
+verify_command: make verify-release TAG=v0.5.3
+evidence_ref: evidence/slice-8/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -91,8 +79,9 @@ pipeline_stages:
   disclose: manual
 known_limitations:
   - Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim.
-  - upgrade-smoke and rollback-smoke exercise operand StatefulSet rollout with a re-tagged local image (same binary content) rather than cross-version binary migration or operator-to-operator upgrade across release versions.
-  - High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.1.
-  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in local environment).
+  - upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions.
+  - release.source_ref records the existing main HEAD commit 99f9e4d (99f9e4d74ba4fc8950b20b9cc7be21a00769b20f) prior to slice-8 commit; terminal_gitops commits slice-8 and tags v0.5.3 after verification, and image digest sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf is the local E2E manager build rather than a post-tag registry build.
+  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment).
+  - High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.3.
 notes:
-  - make verify-release TAG=v0.5.1 validates the rendered dist/install.yaml image digest pin and hermetic client-side dry-run (--validate=false) without requiring a live Kubernetes cluster or remote cosign signature bundles.
+  - make verify-release TAG=v0.5.3 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image, and runs kubectl apply --dry-run=client when a cluster is reachable.

@@ -258,17 +258,18 @@ verify-release: kustomize ## Verify a rendered release artifact; requires TAG=vX
 	@case "$(TAG)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "TAG must look like vX.Y.Z"; exit 1 ;; esac
 	@test -s dist/install.yaml
 	@grep -Eq 'image: .+@sha256:[a-f0-9]{64}' dist/install.yaml || { echo "dist/install.yaml has no digest-pinned manager image"; exit 1; }
-	@tmp_cache="$$(mktemp -d)"; \
-	trap 'rm -rf "$$tmp_cache"' EXIT; \
-	disc="$$tmp_cache/discovery/localhost_8080"; \
-	mkdir -p "$$disc/v1" "$$disc/apps/v1" "$$disc/rbac.authorization.k8s.io/v1" "$$disc/apiextensions.k8s.io/v1"; \
-	printf '%s\n' '{"kind":"APIGroupList","apiVersion":"v1","groups":[{"name":"","versions":[{"groupVersion":"v1","version":"v1"}],"preferredVersion":{"groupVersion":"v1","version":"v1"}},{"name":"apps","versions":[{"groupVersion":"apps/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apps/v1","version":"v1"}},{"name":"rbac.authorization.k8s.io","versions":[{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}],"preferredVersion":{"groupVersion":"rbac.authorization.k8s.io/v1","version":"v1"}},{"name":"apiextensions.k8s.io","versions":[{"groupVersion":"apiextensions.k8s.io/v1","version":"v1"}],"preferredVersion":{"groupVersion":"apiextensions.k8s.io/v1","version":"v1"}}]}' > "$$disc/servergroups.json"; \
-	printf '%s\n' '{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"v1","resources":[{"name":"namespaces","singularName":"namespace","namespaced":false,"kind":"Namespace","verbs":["create","delete","get","list","patch","update","watch"]},{"name":"serviceaccounts","singularName":"serviceaccount","namespaced":true,"kind":"ServiceAccount","verbs":["create","delete","get","list","patch","update","watch"]},{"name":"services","singularName":"service","namespaced":true,"kind":"Service","verbs":["create","delete","get","list","patch","update","watch"]}]}' > "$$disc/v1/serverresources.json"; \
-	printf '%s\n' '{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"apps/v1","resources":[{"name":"deployments","singularName":"deployment","namespaced":true,"kind":"Deployment","verbs":["create","delete","get","list","patch","update","watch"]}]}' > "$$disc/apps/v1/serverresources.json"; \
-	printf '%s\n' '{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"rbac.authorization.k8s.io/v1","resources":[{"name":"roles","singularName":"role","namespaced":true,"kind":"Role","verbs":["create","delete","get","list","patch","update","watch"]},{"name":"clusterroles","singularName":"clusterrole","namespaced":false,"kind":"ClusterRole","verbs":["create","delete","get","list","patch","update","watch"]},{"name":"rolebindings","singularName":"rolebinding","namespaced":true,"kind":"RoleBinding","verbs":["create","delete","get","list","patch","update","watch"]},{"name":"clusterrolebindings","singularName":"clusterrolebinding","namespaced":false,"kind":"ClusterRoleBinding","verbs":["create","delete","get","list","patch","update","watch"]}]}' > "$$disc/rbac.authorization.k8s.io/v1/serverresources.json"; \
-	printf '%s\n' '{"kind":"APIResourceList","apiVersion":"v1","groupVersion":"apiextensions.k8s.io/v1","resources":[{"name":"customresourcedefinitions","singularName":"customresourcedefinition","namespaced":false,"kind":"CustomResourceDefinition","verbs":["create","delete","get","list","patch","update","watch"]}]}' > "$$disc/apiextensions.k8s.io/v1/serverresources.json"; \
-	KUBECONFIG=/dev/null $(KUBECTL) apply --dry-run=client --validate=false --cache-dir="$$tmp_cache" -f dist/install.yaml >/dev/null 2>&1 || \
-		KUBECONFIG=/dev/null $(KUBECTL) create --dry-run=client --validate=false --cache-dir="$$tmp_cache" -f dist/install.yaml >/dev/null
+	@pinned_img="$$(awk '/image: .+@sha256:[a-f0-9]{64}/ {print $$2; exit}' dist/install.yaml)"; \
+	tmp_dir="$$(mktemp -d)"; \
+	trap 'rm -rf "$$tmp_dir"' EXIT; \
+	cp -R config "$$tmp_dir/config"; \
+	cd "$$tmp_dir/config/manager"; \
+	$(KUSTOMIZE) edit set image controller="$$pinned_img"; \
+	cd - >/dev/null; \
+	$(KUSTOMIZE) build "$$tmp_dir/config/default" > "$$tmp_dir/install.yaml"; \
+	diff -u "$$tmp_dir/install.yaml" dist/install.yaml; \
+	if $(KUBECTL) version --request-timeout=2s >/dev/null 2>&1; then \
+		$(KUBECTL) apply --dry-run=client -f dist/install.yaml >/dev/null; \
+	fi
 
 .PHONY: tryout-up
 tryout-up: ## Create the disposable Kind sandbox and install the current operator.

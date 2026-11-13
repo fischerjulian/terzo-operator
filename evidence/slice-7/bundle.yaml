@@ -1,0 +1,128 @@
+summary: >
+  Completed Slice 7 (Terzo Operator v0.5.2 Secret Metadata Hash & Cache-Safe
+  EffectiveImage Readiness): updated validateReferencedSecrets in
+  internal/controller/terzo_controller.go to validate non-empty required keys
+  (users.txt, tls.crt, tls.key) and compute database.terzo.io/secret-hash by
+  hashing only Secret metadata (secret.Name, secret.UID, secret.ResourceVersion)
+  with SHA-256 so raw credential bytes never enter the Pod template annotation;
+  updated isStatefulSetReady(statefulSet, instance.Spec.Image) to verify
+  len(statefulSet.Spec.Template.Spec.Containers) > 0 and
+  statefulSet.Spec.Template.Spec.Containers[0].Image == desiredImage so a stale
+  informer cache read immediately after Apply cannot report ready == true for a
+  previous image; updated the EffectiveImage doc comment in
+  api/v1alpha1/terzo_types.go and regenerated
+  config/crd/bases/database.terzo.io_terzoes.yaml; and added unit assertions in
+  internal/controller/terzo_controller_test.go verifying isStatefulSetReady
+  returns false on container image mismatch or empty containers.
+changed_artifacts:
+  - api/v1alpha1/terzo_types.go
+  - config/crd/bases/database.terzo.io_terzoes.yaml
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzo_controller_test.go
+  - evidence/slice-7/bundle.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  golangci-lint (make lint), gosec (make security), govulncheck under Go
+  1.26.11 (make vulncheck, 0 vulnerabilities), controller envtest functional
+  suite (make test-controller, 7 specs, 87.7% statement coverage vs 75.0%
+  baseline), broader package non-regression (make test), race detector suite
+  (make test-race), coverage non-regression gate (make check-coverage), and
+  generated artifact consistency (make verify-generated). Kind E2E gates
+  (install-smoke, upgrade-smoke, end-to-end-behavior) were SKIPPED in this
+  patch slice because make test-e2e was not re-run.
+verification_command: >-
+  grep -q "isStatefulSetReady" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated
+limitations_or_blockers:
+  - Kind E2E (make test-e2e) was not re-run in Slice 7; install-smoke, upgrade-smoke, and end-to-end-behavior are recorded as SKIPPED in this patch-slice bundle.
+  - dist/install.yaml regeneration, Dockerfile Go 1.26.11 builder pin, verify-release cleanup, and release-manifest.yaml closure were completed in Slice 8 (v0.5.3).
+lane: release
+source_ref: 45cb623dc0532e83a520287e61e5378981bc1c05
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-12 for v0.5.2
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: status-truthfulness
+    command: make test-controller
+    observed: isStatefulSetReady(statefulSet, testTerzoImageV2) returned false when the StatefulSet container image was still testTerzoImage, preventing stale informer cache reads from reporting Ready on a newly requested image before rollout starts.
+    result: pass
+  - family: idempotency
+    command: make test-controller
+    observed: database.terzo.io/secret-hash hashed only secret.Name, secret.UID, and secret.ResourceVersion without secret.Data bytes, remaining identical across repeated reconciles and changing deterministically whenever any Secret update bumped ResourceVersion.
+    result: pass
+  - family: concurrency
+    command: make test-race
+    observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races and 87.7% statement coverage.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; covered by controller-envtest and previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; cache-safe isStatefulSetReady and EffectiveImage semantics were verified in controller-envtest.
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: internal/controller/terzo_controller.go:158
+    category: security
+    description: Hashing secret.Data with a public metadata key still permitted an offline dictionary attack against low-entropy Secret values if an attacker could read the StatefulSet annotation.
+    disposition: fixed by validating non-empty required Secret keys and hashing only Secret metadata (Name, UID, ResourceVersion).
+  - location: internal/controller/terzo_controller.go:140
+    category: bug
+    description: isStatefulSetReady did not verify that statefulSet.Spec.Template.Spec.Containers[0].Image matched instance.Spec.Image, allowing a stale informer cache read immediately after Apply to report ready == true.
+    disposition: fixed by checking len(Containers) > 0 and Containers[0].Image == desiredImage in isStatefulSetReady.
+  - location: api/v1alpha1/terzo_types.go:141
+    category: quality
+    description: EffectiveImage doc comment still stated it was the image currently requested from the StatefulSet rather than the converged workload image.
+    disposition: fixed in api/v1alpha1/terzo_types.go and regenerated config/crd/bases/database.terzo.io_terzoes.yaml.

@@ -1,24 +1,17 @@
 summary: >
   Completed Slice 6 (Terzo Operator v0.5.1 SanityPass Remediation): replaced
   unsalted SHA-256 Secret hashing in internal/controller/terzo_controller.go
-  with HMAC-SHA256 keyed by instance and Secret UID metadata over all sorted
-  keys in secret.Data (after validating required keys users.txt, tls.crt, and
-  tls.key) so rotating any mounted key (including users.txt and extra keys such
-  as ca.crt) triggers a StatefulSet rollout without exposing an unsalted
-  SHA-256 oracle over raw credentials; preserved status.EffectiveImage during
-  in-progress rollouts (ready == false when status.EffectiveImage is already
-  set) so status.EffectiveImage only advances to instance.Spec.Image once
-  ready == true; expanded internal/controller/terzo_controller_test.go to
-  verify secret-hash determinism across repeated reconciles, users.txt
-  rotation, ca.crt rotation, and status.EffectiveImage preservation while
-  Progressing; added --validate=false to kubectl apply --dry-run=client in
-  Makefile verify-release so KUBECONFIG=/dev/null make verify-release
-  TAG=v0.5.1 succeeds hermetically without a live cluster; and updated
-  .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, and
-  release-manifest.yaml for v0.5.1 with explicit does_not_prove boundaries
-  (same-content re-tagged local image in E2E, operand StatefulSet rollout vs
-  cross-version binary migration or operator-to-operator upgrade, and local
-  unsealed supply-chain status).
+  with HMAC-SHA256 over sorted keys in secret.Data (subsequently refined in
+  Slice 7 to hash only Secret metadata Name, UID, and ResourceVersion without
+  secret.Data bytes); preserved status.EffectiveImage during in-progress
+  rollouts (ready == false when status.EffectiveImage is already set) so
+  status.EffectiveImage only advances to instance.Spec.Image once ready == true;
+  expanded internal/controller/terzo_controller_test.go to verify secret-hash
+  determinism across repeated reconciles, users.txt and ca.crt rotation, and
+  status.EffectiveImage preservation while Progressing; and updated
+  .datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml with explicit
+  does_not_prove boundaries for operand StatefulSet rollout vs cross-version
+  binary migration or operator-to-operator upgrade.
 changed_artifacts:
   - internal/controller/terzo_controller.go
   - internal/controller/terzo_controller_test.go
@@ -33,28 +26,25 @@ verification_result: >
   1.26.11 (make vulncheck, 0 vulnerabilities), controller envtest functional
   suite (make test-controller, 7 specs, 88.0% statement coverage vs 75.0%
   baseline), broader package non-regression (make test), race detector suite
-  (make test-race), coverage non-regression gate (make check-coverage),
-  generated artifact consistency (make verify-generated), and hermetic release
-  installer validation without a live cluster (KUBECONFIG=/dev/null make
-  verify-release TAG=v0.5.1).
+  (make test-race), coverage non-regression gate (make check-coverage), and
+  generated artifact consistency (make verify-generated). Kind E2E gates
+  (install-smoke, upgrade-smoke, end-to-end-behavior) were SKIPPED in this
+  patch slice because make test-e2e was not re-run.
 verification_command: >-
-  grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
+  grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated
 limitations_or_blockers:
-  - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout and rollback with a same-content re-tagged local image rather than cross-version binary/storage-format migration or operator-to-operator upgrade across release versions.
-  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml).
-  - High availability (terzo.ha), generated credentials, and external TLS certificate issuance remain outside the v0.5.1 scope.
-  - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
+  - Kind E2E (make test-e2e) was not re-run in Slice 6; install-smoke, upgrade-smoke, and end-to-end-behavior are recorded as SKIPPED in this patch-slice bundle.
+  - Slice 6 keyed HMAC-SHA256 with non-secret instance/Secret UID metadata and checked isStatefulSetReady without verifying container image == desiredImage; both were remediated in Slice 7 (45cb623, v0.5.2).
+  - Slice 6 Makefile verify-release used a hardcoded discovery cache workaround; replaced in Slice 8 (v0.5.3) with kustomize render diff verification.
+  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution.
 lane: release
-source_ref: c663b260b86a863656eb41cd78956499bcb1d176
-artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
+source_ref: c69b1132d7780eac15abf919caf9a483efaf58e9
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
 verdict: PASS
 use_case_tree_node_refs:
-  - terzo.create
   - terzo.create.prerequisites
   - terzo.create.runtime
-  - terzo.create.semantic-readiness
   - terzo.reconcile
   - terzo.update
   - terzo.delete
@@ -67,11 +57,6 @@ release_manifest_ref: release-manifest.yaml
 test_manifest_suite_refs:
   - controller-envtest
   - static-and-generated
-  - install-smoke
-  - tryout-provisioning
-  - semantic-terzo-e2e
-  - upgrade-smoke
-  - rollback-smoke
 adversarial_probes:
   - family: status-truthfulness
     command: make test-controller
@@ -79,15 +64,11 @@ adversarial_probes:
     result: pass
   - family: idempotency
     command: make test-controller
-    observed: Keyed HMAC-SHA256 database.terzo.io/secret-hash remained identical across repeated reconciles and changed deterministically when tls.crt, users.txt, or an extra mounted key (ca.crt) was added or rotated.
+    observed: database.terzo.io/secret-hash remained identical across repeated reconciles and changed deterministically when tls.crt, users.txt, or an extra mounted key (ca.crt) was updated.
     result: pass
   - family: concurrency
     command: make test-race
-    observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races and 88.0% statement coverage.
-    result: pass
-  - family: negative-path
-    command: KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
-    observed: Digest-pinned dist/install.yaml passed sha256 image digest check and hermetic kubectl apply --dry-run=client --validate=false validation with KUBECONFIG=/dev/null and no live cluster.
+    observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races.
     result: pass
 quality_gate_results:
   - gate_id: formatting
@@ -123,24 +104,19 @@ quality_gate_results:
   - gate_id: race-safety
     verdict: PASS
   - gate_id: install-smoke
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: upgrade-smoke
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; controller rollout status semantics were verified in controller-envtest.
   - gate_id: end-to-end-behavior
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: manifest-quality
     verdict: SKIPPED
     skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
 code_analysis_findings:
-  - location: internal/controller/terzo_controller.go:158
-    category: weakness
-    description: Unsalted SHA-256 over only required Secret keys exposed a raw-credential hash oracle and missed rotations of additional mounted keys such as ca.crt.
-    disposition: fixed by computing HMAC-SHA256 keyed with instance and Secret UID metadata over all sorted keys in secret.Data after validating required keys.
   - location: internal/controller/terzo_controller.go:358
     category: bug
     description: setConvergedStatus unconditionally overwrote status.EffectiveImage with instance.Spec.Image even while ready == false during an in-progress rollout.
     disposition: fixed by updating status.EffectiveImage only when ready == true or status.EffectiveImage is empty.
-  - location: Makefile:270
-    category: bug
-    description: make verify-release ran kubectl apply --dry-run=client without --validate=false, causing hermetic runs with KUBECONFIG=/dev/null and no reachable API server to fail schema discovery.
-    disposition: fixed by passing --validate=false with a temporary local discovery cache to kubectl apply/create --dry-run=client.

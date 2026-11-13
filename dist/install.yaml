@@ -427,8 +427,9 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               effectiveImage:
-                description: EffectiveImage is the image currently requested from
-                  the StatefulSet.
+                description: |-
+                  EffectiveImage reports the converged StatefulSet workload image (or the
+                  initial requested image before first readiness).
                 type: string
               flightEndpoint:
                 description: FlightEndpoint is the in-cluster Arrow Flight SQL endpoint.
@@ -955,7 +956,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:04602fdfba029bd28e1a97669a99e8eb3055462390cac9e05a298dd42e44a52f
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
         livenessProbe:
           httpGet:
             path: /healthz

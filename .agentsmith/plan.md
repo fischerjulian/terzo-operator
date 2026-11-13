@@ -104,13 +104,13 @@ slices:
 - id: slice-10
   title: Terzo Operator v0.5.5 Verified Go 1.26.11 Image Digest, Release Manifest
     Sync & Evidence Closure (slice-9..10)
-  status: needs-review
+  status: done
   handoff_id: 010-slice-10-verified-image-digest-and-evidence-closure
   depends_on: slice-9
   workspace_id: wksp-slice-10-68d24e4e
   change_kind: bugfix
   tag: v0.5.5
-  completed_at: null
+  completed_at: '2026-11-13T10:30:27Z'
   barrier_reason: null
 ---
 # Mission Plan

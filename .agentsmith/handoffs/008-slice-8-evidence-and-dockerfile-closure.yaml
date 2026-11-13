@@ -1,0 +1,114 @@
+schema_version: 3
+handoff_id: 008-slice-8-evidence-and-dockerfile-closure
+from: arch
+to: devctl
+slice_id: slice-8
+title: Terzo Operator v0.5.3 Hermetic Dockerfile, Clean verify-release, Honest Release
+  Manifest & Full Evidence Closure
+intent: 'Complete v0.5.3 release and evidence hygiene: (1) in Dockerfile, pin FROM
+  golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93
+  AS builder and remove ENV GOTOOLCHAIN=auto so container builds use Go 1.26.11 hermetically
+  without runtime toolchain downloads; (2) in Makefile, replace the hardcoded discovery-cache
+  workaround in verify-release with a clean check that verifies dist/install.yaml
+  is non-empty, contains a @sha256: digest-pinned manager image, matches the rendered
+  kustomize build when the pinned image is substituted, and runs kubectl apply --dry-run=client
+  when a cluster is reachable; (3) regenerate dist/install.yaml via make build-installer
+  IMG=ghcr.io/fischerjulian/terzo-operator@sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
+  so dist/install.yaml includes the updated EffectiveImage CRD schema description
+  from slice-7; (4) in release-manifest.yaml, set upgrade.from: [], upgrade.tested_paths:
+  [], and upgrade.rollback_tested: false (since only operand StatefulSet rollout/rollback
+  is tested, not operator-to-operator upgrade), remove unsealed sigstore/SBOM file
+  claims from artifacts, update the dist/install.yaml sha256 digest, and set release.source_ref
+  to the existing HEAD commit 99f9e4d; and (5) update evidence/slice-6/bundle.yaml
+  and create evidence/slice-7/bundle.yaml and evidence/slice-8/bundle.yaml with truthful
+  gate verdicts (marking install-smoke and end-to-end-behavior as SKIPPED in patch
+  slices where make test-e2e was not re-run).'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'Dockerfile: update builder image to golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93
+  and remove ENV GOTOOLCHAIN=auto.'
+- 'Makefile and dist/install.yaml: remove the hardcoded serverresources.json discovery
+  cache in verify-release, instead verifying that dist/install.yaml is non-empty,
+  has a @sha256: image digest, and matches a fresh kustomize build of config/default
+  with that image (plus kubectl apply --dry-run=client when kubectl can reach a cluster);
+  regenerate dist/install.yaml so it contains the slice-7 EffectiveImage CRD description.'
+- 'release-manifest.yaml: set upgrade.from: [], upgrade.tested_paths: [], upgrade.rollback_tested:
+  false, remove non-existent sbom.spdx.json and dist/install.yaml.sigstore.json references
+  from artifacts, record the actual sha256 of dist/install.yaml, and set source_ref
+  to the existing HEAD commit 99f9e4d (noting in known_limitations that terminal_gitops
+  tags v0.5.3 after verification).'
+- 'evidence/slice-6/bundle.yaml, evidence/slice-7/bundle.yaml, and evidence/slice-8/bundle.yaml:
+  ensure all done slices have evidence bundles and that patch-slice bundles mark install-smoke
+  and end-to-end-behavior as SKIPPED rather than PASS when make test-e2e is not part
+  of verification_command.'
+constraints_invariants:
+- id: dockerfile-go12611-and-no-gotoolchain-auto
+  description: Dockerfile must pin golang:1.26.11 and must not set ENV GOTOOLCHAIN=auto.
+  linter_check:
+    type: shell_assertion
+    command: grep -q "golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93"
+      Dockerfile && ! grep -q "GOTOOLCHAIN=auto" Dockerfile
+    expected_exit_code: 0
+- id: install-yaml-and-evidence-closure
+  description: dist/install.yaml must include the converged StatefulSet workload description,
+    verify-release must pass without hardcoded serverresources.json, and evidence/slice-1..8/bundle.yaml
+    must exist.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -q "converged StatefulSet workload" dist/install.yaml && ! grep
+      -q "serverresources.json" Makefile && ! grep -q "sbom.spdx.json" release-manifest.yaml
+      && grep -q "rollback_tested: false" release-manifest.yaml && KUBECONFIG=/dev/null
+      make verify-release TAG=v0.5.3 && test -s evidence/slice-7/bundle.yaml && test
+      -s evidence/slice-8/bundle.yaml'
+    expected_exit_code: 0
+- id: static-and-security-gates-green
+  description: All static, lint, security, and generated-artifact gates must pass.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-non-e2e-quality-and-release-gates
+  type: shell_assertion
+  command: make test test-race check-coverage lint security fmt-check verify-generated
+    && KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- Dockerfile
+- Makefile
+- dist/install.yaml
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+notes: Constraints dockerfile-go12611-and-no-gotoolchain-auto and install-yaml-and-evidence-closure
+  fail immediately on the pre-slice-8 repo state, providing a fast Phase A RED check.

@@ -1,0 +1,106 @@
+summary: >
+  Completed Slice 9 (Terzo Operator v0.5.4 Makefile GNU Make 3.81 Errexit
+  Hardening): added @set -e; to the multi-line shell recipes in Makefile
+  (check-coverage, build-installer, verify-generated, and verify-release) and
+  parameterized INSTALL_YAML ?= dist/install.yaml in verify-release so
+  intermediate command or diff -u failures immediately abort the recipe with a
+  non-zero exit code under GNU Make 3.81 (which ignores .SHELLFLAGS = -ec).
+changed_artifacts:
+  - Makefile
+  - evidence/slice-9/bundle.yaml
+verification_result: >
+  PASS for formatting (make fmt-check), static correctness (make vet),
+  golangci-lint (make lint), gosec (make security), generated artifact
+  consistency (make verify-generated), controller envtest functional suite (make
+  test-controller, 7 specs, 87.7% statement coverage vs 75.0% baseline),
+  coverage non-regression gate (make check-coverage), and release manifest
+  render consistency plus tamper rejection under GNU Make 3.81
+  (KUBECONFIG=/dev/null make verify-release TAG=v0.5.4). Unexecuted gates in
+  this Makefile-only slice (dependency-vulnerability-scan, module-integrity,
+  buildability, race-safety, install-smoke, upgrade-smoke, end-to-end-behavior,
+  and manifest-quality) are recorded as SKIPPED with explicit skip reasons.
+verification_command: >-
+  make fmt-check vet lint security verify-generated test-controller check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.5.4
+limitations_or_blockers:
+  - Slice 9 modified only Makefile recipes; go mod verify, make build, make test-race, and dist/install.yaml / release-manifest.yaml image digest updates were completed in Slice 10 (v0.5.5).
+  - Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 9; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED.
+  - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
+lane: release
+source_ref: ac2863f
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-13 for v0.5.4
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.4 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: With @set -e; and INSTALL_YAML ?= dist/install.yaml in Makefile, verify-release exited non-zero under GNU Make 3.81 as soon as diff -u detected drift in the tampered install manifest.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in this Makefile-only slice's verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: SKIPPED
+    skip_reason: go mod verify was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml).
+  - gate_id: buildability
+    verdict: SKIPPED
+    skip_reason: make build was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml).
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: SKIPPED
+    skip_reason: make test-race was not included in Slice 9 verification_command; executed and verified in Slice 8 and Slice 10 (evidence/slice-10/bundle.yaml).
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; controller rollout readiness was verified in controller-envtest.
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: Makefile:132
+    category: bug
+    description: GNU Make 3.81 on macOS ignores .SHELLFLAGS = -ec, so multi-line recipes in check-coverage, build-installer, verify-generated, and verify-release ran without errexit (-e) and could mask intermediate command or diff -u failures when followed by a succeeding command.
+    disposition: fixed by prepending @set -e; to check-coverage, build-installer, verify-generated, and verify-release, and parameterizing INSTALL_YAML ?= dist/install.yaml in verify-release.

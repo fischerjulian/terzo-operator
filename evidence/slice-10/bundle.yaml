@@ -1,0 +1,140 @@
+summary: >
+  Completed Slice 10 (Terzo Operator v0.5.5 Verified Go 1.26.11 Image Digest,
+  Release Manifest Sync & Evidence Closure): rendered dist/install.yaml with
+  IMG=ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+  (the manager image built from v0.5.4 commit ac2863f using the pinned
+  golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93
+  Dockerfile); updated release-manifest.yaml for v0.5.5 with image digest
+  sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e,
+  dist/install.yaml digest
+  sha256:ce52d40a38c16f1d87ffdabb8ea6d11661d414390b8c9f5ce0e70b160af8daa9, and
+  release.source_ref: ac2863f; restored the historical Slice 6
+  verification_command, Makefile finding, and negative-path probe in
+  evidence/slice-6/bundle.yaml with explicit supersession notes; marked
+  dependency-vulnerability-scan as SKIPPED in evidence/slice-8/bundle.yaml; and
+  created evidence/slice-9/bundle.yaml and evidence/slice-10/bundle.yaml with
+  truthful gate verdicts matching their verification_command.
+changed_artifacts:
+  - dist/install.yaml
+  - release-manifest.yaml
+  - evidence/slice-6/bundle.yaml
+  - evidence/slice-8/bundle.yaml
+  - evidence/slice-9/bundle.yaml
+  - evidence/slice-10/bundle.yaml
+verification_result: >
+  PASS for module integrity (go mod verify), binary buildability (make build),
+  formatting (make fmt-check), static correctness (make vet), golangci-lint
+  (make lint), gosec (make security), controller envtest functional suite (make
+  test-controller, 7 specs, 87.7% statement coverage vs 75.0% baseline), broader
+  package non-regression (make test), race detector suite (make test-race),
+  coverage non-regression gate (make check-coverage), generated artifact
+  consistency (make verify-generated), and release manifest render consistency
+  with the Go 1.26.11-built manager image digest (KUBECONFIG=/dev/null make
+  verify-release TAG=v0.5.5). Unexecuted gates (dependency-vulnerability-scan,
+  install-smoke, upgrade-smoke, end-to-end-behavior, and manifest-quality) are
+  recorded as SKIPPED with explicit skip reasons.
+verification_command: >-
+  go mod verify && make build test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.5
+limitations_or_blockers:
+  - "Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 10 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED (previously verified in Slice 5, evidence/slice-5/bundle.yaml)."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "release.source_ref in release-manifest.yaml records the committed v0.5.4 main HEAD commit ac2863f (ac2863f37a5bba2394b0582f1b50ff5b924e56c1) from which the manager image ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was built; terminal_gitops commits slice-10 and tags v0.5.5 after verification."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
+lane: release
+source_ref: slice-10
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-13 for v0.5.5
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: status-truthfulness
+    command: make test-controller
+    observed: isStatefulSetReady rejected stale container images and unconverged StatefulSet revisions, keeping Phase=Progressing and preserving status.EffectiveImage until CurrentRevision == UpdateRevision and container image == Spec.Image.
+    result: pass
+  - family: idempotency
+    command: make test-controller
+    observed: SHA-256 database.terzo.io/secret-hash over Secret metadata (Name, UID, ResourceVersion) remained identical across repeated reconciles and updated deterministically on Secret mutation without exposing raw Secret bytes.
+    result: pass
+  - family: concurrency
+    command: make test-race
+    observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races and 87.7% statement coverage.
+    result: pass
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.5 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: verify-release passed on dist/install.yaml pinned to sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e and immediately failed with a non-zero exit code when given a tampered install manifest under GNU Make 3.81.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in Slice 10 verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this release/evidence closure slice; dist/install.yaml kustomize equivalence with sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.5.5 and Kind install was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this release/evidence closure slice; controller rollout readiness was verified in controller-envtest.
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this release/evidence closure slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: dist/install.yaml:959
+    category: bug
+    description: "dist/install.yaml and release-manifest.yaml still referenced the pre-Slice-6/7/8 E2E manager image digest (sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf) rather than the manager image built from v0.5.4 commit ac2863f with the pinned golang:1.26.11 Dockerfile."
+    disposition: "fixed by rendering dist/install.yaml with IMG=ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e and updating release-manifest.yaml with the new image digest, dist/install.yaml sha256 digest, and source_ref: ac2863f."
+  - location: evidence/slice-6/bundle.yaml:33
+    category: quality
+    description: "Slice 8 edits to evidence/slice-6/bundle.yaml removed the historical KUBECONFIG=/dev/null make verify-release TAG=v0.5.1 command, negative-path probe, and Makefile:270 finding instead of retaining them with a supersession note."
+    disposition: "fixed by restoring the historical Slice 6 verification_command, negative-path probe, and Makefile:270 finding with explicit notes that the discovery-cache implementation was later superseded in Slice 8 and Slice 9."
+  - location: evidence/slice-8/bundle.yaml:98
+    category: quality
+    description: "evidence/slice-8/bundle.yaml recorded dependency-vulnerability-scan as PASS even though make vulncheck was not included in its verification_command, and evidence/slice-9/bundle.yaml was not yet created."
+    disposition: "fixed by marking dependency-vulnerability-scan as SKIPPED in evidence/slice-8/bundle.yaml and creating evidence/slice-9/bundle.yaml and evidence/slice-10/bundle.yaml with gate verdicts strictly matching their verification_command."

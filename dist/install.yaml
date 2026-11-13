@@ -956,7 +956,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
         livenessProbe:
           httpGet:
             path: /healthz

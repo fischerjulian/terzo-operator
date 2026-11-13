@@ -8,7 +8,11 @@ summary: >
   status.EffectiveImage only advances to instance.Spec.Image once ready == true;
   expanded internal/controller/terzo_controller_test.go to verify secret-hash
   determinism across repeated reconciles, users.txt and ca.crt rotation, and
-  status.EffectiveImage preservation while Progressing; and updated
+  status.EffectiveImage preservation while Progressing; added --validate=false
+  with a temporary local discovery cache to kubectl apply --dry-run=client in
+  Makefile verify-release so KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
+  ran without a live cluster (subsequently superseded in Slice 8 and Slice 9 by
+  kustomize render-diff verification with @set -e;); and updated
   .datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml with explicit
   does_not_prove boundaries for operand StatefulSet rollout vs cross-version
   binary migration or operator-to-operator upgrade.
@@ -22,21 +26,22 @@ changed_artifacts:
   - evidence/slice-6/bundle.yaml
 verification_result: >
   PASS for formatting (make fmt-check), static correctness (make vet),
-  golangci-lint (make lint), gosec (make security), govulncheck under Go
-  1.26.11 (make vulncheck, 0 vulnerabilities), controller envtest functional
-  suite (make test-controller, 7 specs, 88.0% statement coverage vs 75.0%
-  baseline), broader package non-regression (make test), race detector suite
-  (make test-race), coverage non-regression gate (make check-coverage), and
-  generated artifact consistency (make verify-generated). Kind E2E gates
-  (install-smoke, upgrade-smoke, end-to-end-behavior) were SKIPPED in this
-  patch slice because make test-e2e was not re-run.
+  golangci-lint (make lint), gosec (make security), controller envtest
+  functional suite (make test-controller, 7 specs, 88.0% statement coverage vs
+  75.0% baseline), broader package non-regression (make test), race detector
+  suite (make test-race), coverage non-regression gate (make check-coverage),
+  generated artifact consistency (make verify-generated), and offline release
+  installer check (KUBECONFIG=/dev/null make verify-release TAG=v0.5.1).
+  dependency-vulnerability-scan and Kind E2E gates (install-smoke,
+  upgrade-smoke, end-to-end-behavior) were SKIPPED in this patch slice because
+  make vulncheck and make test-e2e were not part of verification_command.
 verification_command: >-
-  grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated
+  grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
 limitations_or_blockers:
-  - Kind E2E (make test-e2e) was not re-run in Slice 6; install-smoke, upgrade-smoke, and end-to-end-behavior are recorded as SKIPPED in this patch-slice bundle.
-  - Slice 6 keyed HMAC-SHA256 with non-secret instance/Secret UID metadata and checked isStatefulSetReady without verifying container image == desiredImage; both were remediated in Slice 7 (45cb623, v0.5.2).
-  - Slice 6 Makefile verify-release used a hardcoded discovery cache workaround; replaced in Slice 8 (v0.5.3) with kustomize render diff verification.
-  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution.
+  - "Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 6 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED in this patch-slice bundle."
+  - "Slice 6 keyed HMAC-SHA256 with non-secret instance/Secret UID metadata and checked isStatefulSetReady without verifying container image == desiredImage; both were remediated in Slice 7 (45cb623, v0.5.2)."
+  - "Slice 6 Makefile verify-release used a hardcoded discovery-cache workaround; superseded in Slice 8 (v0.5.3) and Slice 9 (v0.5.4) by kustomize render-diff verification with @set -e;."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution."
 lane: release
 source_ref: c69b1132d7780eac15abf919caf9a483efaf58e9
 retention_class: release-lifetime
@@ -70,6 +75,10 @@ adversarial_probes:
     command: make test-race
     observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races.
     result: pass
+  - family: negative-path
+    command: KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
+    observed: "Digest-pinned dist/install.yaml passed sha256 image digest check and offline kubectl apply --dry-run=client --validate=false validation with KUBECONFIG=/dev/null and no live cluster (note: the temporary discovery-cache implementation in verify-release was later superseded in Slice 8 and Slice 9 by kustomize render-diff verification with @set -e;)."
+    result: pass
 quality_gate_results:
   - gate_id: formatting
     verdict: PASS
@@ -80,7 +89,8 @@ quality_gate_results:
   - gate_id: source-level-security-scan
     verdict: PASS
   - gate_id: dependency-vulnerability-scan
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in this patch slice's verification_command; verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: touched-package-functional-tests
     verdict: PASS
   - gate_id: broader-package-non-regression
@@ -116,7 +126,15 @@ quality_gate_results:
     verdict: SKIPPED
     skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
 code_analysis_findings:
+  - location: internal/controller/terzo_controller.go:158
+    category: weakness
+    description: Unsalted SHA-256 over only required Secret keys exposed a raw-credential hash oracle and missed rotations of additional mounted keys such as ca.crt.
+    disposition: fixed in Slice 6 by computing HMAC-SHA256 over all sorted keys in secret.Data after validating required keys (subsequently superseded in Slice 7 by Secret metadata-only SHA-256 over Name, UID, and ResourceVersion).
   - location: internal/controller/terzo_controller.go:358
     category: bug
     description: setConvergedStatus unconditionally overwrote status.EffectiveImage with instance.Spec.Image even while ready == false during an in-progress rollout.
     disposition: fixed by updating status.EffectiveImage only when ready == true or status.EffectiveImage is empty.
+  - location: Makefile:270
+    category: bug
+    description: make verify-release ran kubectl apply --dry-run=client without --validate=false, causing hermetic runs with KUBECONFIG=/dev/null and no reachable API server to fail schema discovery.
+    disposition: fixed in Slice 6 by passing --validate=false with a temporary local discovery cache to kubectl apply/create --dry-run=client (subsequently superseded in Slice 8 and Slice 9 by kustomize render-diff verification with @set -e;).

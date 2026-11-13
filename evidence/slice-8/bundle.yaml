@@ -18,8 +18,9 @@ summary: >
   commit 99f9e4d (99f9e4d74ba4fc8950b20b9cc7be21a00769b20f); and updated
   evidence/slice-6/bundle.yaml and created evidence/slice-7/bundle.yaml and
   evidence/slice-8/bundle.yaml with truthful gate verdicts (marking
-  install-smoke, upgrade-smoke, and end-to-end-behavior as SKIPPED in patch
-  slices where make test-e2e was not re-run).
+  dependency-vulnerability-scan, install-smoke, upgrade-smoke, and
+  end-to-end-behavior as SKIPPED in patch slices where make vulncheck and make
+  test-e2e were not re-run).
 changed_artifacts:
   - Dockerfile
   - Makefile
@@ -30,24 +31,23 @@ changed_artifacts:
   - evidence/slice-8/bundle.yaml
 verification_result: >
   PASS for formatting (make fmt-check), static correctness (make vet),
-  golangci-lint (make lint), gosec (make security), govulncheck under Go
-  1.26.11 (make vulncheck, 0 vulnerabilities), controller envtest functional
-  suite (make test-controller, 7 specs, 87.7% statement coverage vs 75.0%
-  baseline), broader package non-regression (make test), race detector suite
-  (make test-race), coverage non-regression gate (make check-coverage),
+  golangci-lint (make lint), gosec (make security), controller envtest
+  functional suite (make test-controller, 7 specs, 87.7% statement coverage vs
+  75.0% baseline), broader package non-regression (make test), race detector
+  suite (make test-race), coverage non-regression gate (make check-coverage),
   generated artifact consistency (make verify-generated), and release manifest
   render consistency check (KUBECONFIG=/dev/null make verify-release
-  TAG=v0.5.3). Kind E2E gates (install-smoke, upgrade-smoke,
-  end-to-end-behavior) were SKIPPED in this patch slice because make test-e2e
-  was not re-run.
+  TAG=v0.5.3). dependency-vulnerability-scan and Kind E2E gates (install-smoke,
+  upgrade-smoke, end-to-end-behavior) were SKIPPED in this patch slice because
+  make vulncheck and make test-e2e were not part of verification_command.
 verification_command: >-
   make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
 limitations_or_blockers:
-  - Kind E2E (make test-e2e) was not re-run in Slice 8; install-smoke, upgrade-smoke, and end-to-end-behavior are recorded as SKIPPED in this patch-slice bundle (previously verified in Slice 5, evidence/slice-5/bundle.yaml).
-  - Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false.
-  - Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml).
-  - source_ref 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f records the existing main HEAD commit prior to slice-8 commit; terminal_gitops commits slice-8 and tags v0.5.3 after verification.
-  - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
+  - "Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 8 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED in this patch-slice bundle (previously verified in Slice 5, evidence/slice-5/bundle.yaml)."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "source_ref 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f records the existing main HEAD commit prior to slice-8 commit; terminal_gitops commits slice-8 and tags v0.5.3 after verification (subsequently hardened for GNU Make 3.81 errexit in Slice 9 and rebuilt with a fresh Go 1.26.11 manager image digest in Slice 10)."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
 lane: release
 source_ref: 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f
 artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
@@ -84,7 +84,7 @@ adversarial_probes:
     result: pass
   - family: negative-path
     command: KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
-    observed: verify-release confirmed dist/install.yaml is non-empty, has a @sha256: digest-pinned manager image, and matches a fresh kustomize build of config/default with that pinned image without relying on a hardcoded discovery cache.
+    observed: "verify-release confirmed dist/install.yaml is non-empty, has a @sha256: digest-pinned manager image, and matches a fresh kustomize build of config/default with that pinned image without relying on a hardcoded discovery cache (later hardened with @set -e; for GNU Make 3.81 in Slice 9)."
     result: pass
 quality_gate_results:
   - gate_id: formatting
@@ -96,7 +96,8 @@ quality_gate_results:
   - gate_id: source-level-security-scan
     verdict: PASS
   - gate_id: dependency-vulnerability-scan
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in this patch slice's verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: touched-package-functional-tests
     verdict: PASS
   - gate_id: broader-package-non-regression
@@ -139,12 +140,12 @@ code_analysis_findings:
   - location: Makefile:257
     category: quality
     description: verify-release relied on a brittle hardcoded serverresources.json discovery cache and forced KUBECONFIG=/dev/null.
-    disposition: fixed by verifying that dist/install.yaml has a @sha256: image digest, matches a fresh kustomize build of config/default with that image, and runs kubectl apply --dry-run=client when a cluster is reachable.
+    disposition: "fixed by verifying that dist/install.yaml has a @sha256: image digest, matches a fresh kustomize build of config/default with that image, and runs kubectl apply --dry-run=client when a cluster is reachable (subsequently hardened with @set -e; for GNU Make 3.81 in Slice 9)."
   - location: dist/install.yaml:430
     category: bug
     description: dist/install.yaml had not been regenerated after Slice 7 updated the EffectiveImage CRD description in config/crd/bases/database.terzo.io_terzoes.yaml.
     disposition: fixed by regenerating dist/install.yaml via make build-installer.
   - location: release-manifest.yaml:12
     category: bug
-    description: release-manifest.yaml claimed tested operator upgrade paths, rollback_tested: true, and a local dist/install.yaml.sigstore.json signature bundle despite supply-chain-seal: gap and operand-only rollout E2E tests.
-    disposition: fixed by setting upgrade.from: [], upgrade.tested_paths: [], upgrade.rollback_tested: false, removing unsealed signature/SBOM claims from artifacts[], and recording the updated dist/install.yaml sha256 digest.
+    description: "release-manifest.yaml claimed tested operator upgrade paths, rollback_tested: true, and a local dist/install.yaml.sigstore.json signature bundle despite supply-chain-seal: gap and operand-only rollout E2E tests."
+    disposition: "fixed by setting upgrade.from: [], upgrade.tested_paths: [], upgrade.rollback_tested: false, removing unsealed signature/SBOM claims from artifacts[], and recording the updated dist/install.yaml sha256 digest."

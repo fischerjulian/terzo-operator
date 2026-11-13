@@ -16,13 +16,14 @@ verification_result: >
   coverage non-regression gate (make check-coverage), and release manifest
   render consistency plus tamper rejection under GNU Make 3.81
   (KUBECONFIG=/dev/null make verify-release TAG=v0.5.4). Unexecuted gates in
-  this Makefile-only slice (dependency-vulnerability-scan, module-integrity,
-  buildability, race-safety, install-smoke, upgrade-smoke, end-to-end-behavior,
-  and manifest-quality) are recorded as SKIPPED with explicit skip reasons.
+  this Makefile-only slice (dependency-vulnerability-scan,
+  broader-package-non-regression, module-integrity, buildability, race-safety,
+  install-smoke, upgrade-smoke, end-to-end-behavior, and manifest-quality) are
+  recorded as SKIPPED with explicit skip reasons.
 verification_command: >-
   make fmt-check vet lint security verify-generated test-controller check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.5.4
 limitations_or_blockers:
-  - Slice 9 modified only Makefile recipes; go mod verify, make build, make test-race, and dist/install.yaml / release-manifest.yaml image digest updates were completed in Slice 10 (v0.5.5).
+  - Slice 9 modified only Makefile recipes; go mod verify, make build, make test, make test-race, and dist/install.yaml / release-manifest.yaml image digest updates were completed in Slice 10 (v0.5.5) and verified in Slice 11 (v0.5.6).
   - Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 9; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED.
   - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
 lane: release
@@ -65,15 +66,16 @@ quality_gate_results:
   - gate_id: touched-package-functional-tests
     verdict: PASS
   - gate_id: broader-package-non-regression
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: verification_command ran make test-controller rather than make test; broader package non-regression (make test) was executed and verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
   - gate_id: coverage-non-regression
     verdict: PASS
   - gate_id: module-integrity
     verdict: SKIPPED
-    skip_reason: go mod verify was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml).
+    skip_reason: go mod verify was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
   - gate_id: buildability
     verdict: SKIPPED
-    skip_reason: make build was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml).
+    skip_reason: make build was not included in Slice 9 verification_command; executed and verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
   - gate_id: generated-artifact-consistency
     verdict: PASS
   - gate_id: envtest-controller-behavior

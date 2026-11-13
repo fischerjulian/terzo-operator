@@ -1,0 +1,152 @@
+summary: >
+  Completed Slice 11 (Terzo Operator v0.5.6 Evidence Bundle Gate-Verdict
+  Alignment & Host Container Build Disclosure): resolved the 4 SanityPass audit
+  findings from Slice 10 by (1) changing broader-package-non-regression from
+  PASS to SKIPPED in evidence/slice-9/bundle.yaml (since Slice 9
+  verification_command ran make test-controller rather than make test); (2)
+  changing module-integrity and buildability from PASS to SKIPPED in
+  evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml (with
+  dependency-vulnerability-scan also SKIPPED in both) since go mod verify and
+  make build were not in those slices' verification_command and were executed
+  in Slice 10 and Slice 11; (3) changing dependency-vulnerability-scan,
+  module-integrity, and buildability from PASS to SKIPPED in
+  evidence/slice-7/bundle.yaml and updating its verification_result and
+  limitations_or_blockers prose; (4) explicitly disclosing in
+  release-manifest.yaml, evidence/slice-10/bundle.yaml, and
+  evidence/slice-11/bundle.yaml that container image digest
+  sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was
+  produced on the host via docker build and is a host-side Docker build
+  attestation that cannot be independently rebuilt or inspected from inside a
+  sandboxed environment where the Docker daemon is inaccessible; and (5)
+  recording evidence/slice-11/bundle.yaml with strict 1-to-1 gate verdict
+  alignment against its verification_command.
+changed_artifacts:
+  - release-manifest.yaml
+  - evidence/slice-6/bundle.yaml
+  - evidence/slice-7/bundle.yaml
+  - evidence/slice-8/bundle.yaml
+  - evidence/slice-9/bundle.yaml
+  - evidence/slice-10/bundle.yaml
+  - evidence/slice-11/bundle.yaml
+verification_result: >
+  PASS for module integrity (go mod verify), binary buildability (make build),
+  formatting (make fmt-check), static correctness (make vet), golangci-lint
+  (make lint), gosec (make security), controller envtest functional suite (make
+  test-controller, 7 specs, 87.7% statement coverage vs 75.0% baseline), broader
+  package non-regression (make test), race detector suite (make test-race),
+  coverage non-regression gate (make check-coverage), generated artifact
+  consistency (make verify-generated), and release manifest render consistency
+  (KUBECONFIG=/dev/null make verify-release TAG=v0.5.6). Unexecuted gates
+  (dependency-vulnerability-scan, install-smoke, upgrade-smoke,
+  end-to-end-behavior, and manifest-quality) are recorded as SKIPPED with
+  explicit skip reasons.
+verification_command: >-
+  go mod verify && make build test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.6
+limitations_or_blockers:
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
+  - "Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 11 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED (previously verified in Slice 5, evidence/slice-5/bundle.yaml)."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "source_ref 5b57be263244ddc988881be47329c4a25905c0d4 records the committed v0.5.5 release commit on main (whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ inputs are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a); terminal_gitops commits slice-11 and tags v0.5.6 after verification."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
+lane: release
+source_ref: 5b57be263244ddc988881be47329c4a25905c0d4
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-13 for v0.5.6
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-envtest
+  - static-and-generated
+adversarial_probes:
+  - family: status-truthfulness
+    command: make test-controller
+    observed: isStatefulSetReady rejected stale container images and unconverged StatefulSet revisions, keeping Phase=Progressing and preserving status.EffectiveImage until CurrentRevision == UpdateRevision and container image == Spec.Image.
+    result: pass
+  - family: idempotency
+    command: make test-controller
+    observed: SHA-256 database.terzo.io/secret-hash over Secret metadata (Name, UID, ResourceVersion) remained identical across repeated reconciles and updated deterministically on Secret mutation without exposing raw Secret bytes.
+    result: pass
+  - family: concurrency
+    command: make test-race
+    observed: Full non-E2E controller suite (7 specs) passed under the Go race detector with zero data races and 87.7% statement coverage.
+    result: pass
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.6 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: verify-release passed on dist/install.yaml pinned to sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e and exited non-zero under GNU Make 3.81 as soon as diff -u detected drift in a tampered install manifest.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in Slice 11 verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this evidence/release closure slice; dist/install.yaml kustomize equivalence with sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.5.6 and Kind install was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this evidence/release closure slice; controller rollout readiness was verified in controller-envtest.
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this evidence/release closure slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: evidence/slice-9/bundle.yaml:68
+    category: quality
+    description: "evidence/slice-9/bundle.yaml marked broader-package-non-regression as PASS even though its verification_command ran make test-controller rather than make test."
+    disposition: "fixed by changing broader-package-non-regression to SKIPPED in evidence/slice-9/bundle.yaml with skip_reason noting that make test was executed in Slice 10 and Slice 11."
+  - location: evidence/slice-6/bundle.yaml:100
+    category: quality
+    description: "evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml marked module-integrity and buildability as PASS even though go mod verify and make build were not included in those slices' verification_command."
+    disposition: "fixed by changing module-integrity and buildability to SKIPPED in evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml with skip_reason noting verification in Slice 10 and Slice 11."
+  - location: evidence/slice-7/bundle.yaml:81
+    category: quality
+    description: "evidence/slice-7/bundle.yaml marked dependency-vulnerability-scan, module-integrity, and buildability as PASS even though make vulncheck, go mod verify, and make build were not in Slice 7 verification_command."
+    disposition: "fixed by changing dependency-vulnerability-scan, module-integrity, and buildability to SKIPPED in evidence/slice-7/bundle.yaml and updating verification_result and limitations_or_blockers."
+  - location: release-manifest.yaml:83
+    category: quality
+    description: "release-manifest.yaml and evidence/slice-10/bundle.yaml did not explicitly disclose that container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e is a host-side Docker build attestation that cannot be independently rebuilt or inspected inside a Docker-blocked sandbox."
+    disposition: "fixed by adding explicit host-side Docker build and sandbox non-verifiability disclosures to release-manifest.yaml, evidence/slice-10/bundle.yaml, and evidence/slice-11/bundle.yaml."

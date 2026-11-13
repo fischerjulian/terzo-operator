@@ -1,0 +1,97 @@
+schema_version: 3
+handoff_id: 010-slice-10-verified-image-digest-and-evidence-closure
+from: arch
+to: devctl
+slice_id: slice-10
+title: Terzo Operator v0.5.5 Verified Go 1.26.11 Image Digest, Release Manifest Sync
+  & Evidence Closure (slice-9..10)
+intent: 'Close the remaining SanityPass audit items from slice-8 and complete evidence
+  closure through slice-10: (1) render dist/install.yaml with make build-installer
+  IMG=ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+  (the manager image built from v0.5.4 commit ac2863f using the pinned golang:1.26.11@sha256:957952ae...
+  Dockerfile); (2) update release-manifest.yaml to reference image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e,
+  the updated sha256 of dist/install.yaml, and release.source_ref: ac2863f (the committed
+  v0.5.4 HEAD); (3) in evidence/slice-6/bundle.yaml, restore the historical slice-6
+  verification_command (including KUBECONFIG=/dev/null make verify-release TAG=v0.5.1),
+  Makefile finding, and negative-path probe with an explicit note that the discovery-cache
+  implementation was later superseded in slice-8/slice-9; (4) in evidence/slice-8/bundle.yaml,
+  mark dependency-vulnerability-scan as SKIPPED (since govulncheck was not in slice-8
+  verification_command) and run go mod verify + make build in slice-10; and (5) create
+  evidence/slice-9/bundle.yaml and evidence/slice-10/bundle.yaml with truthful gate
+  verdicts matching their verification_command.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'dist/install.yaml and release-manifest.yaml: render dist/install.yaml with IMG=ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+  and update release-manifest.yaml with that image digest, the new dist/install.yaml
+  sha256 digest, and source_ref: ac2863f.'
+- 'evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml: restore slice-6
+  historical verification_command and Makefile finding with a supersession note, and
+  set dependency-vulnerability-scan to SKIPPED in evidence/slice-8/bundle.yaml.'
+- 'evidence/slice-9/bundle.yaml and evidence/slice-10/bundle.yaml: create evidence
+  bundles for slice-9 (source_ref: ac2863f) and slice-10 (source_ref: slice-10) where
+  every PASS gate in quality_gate_results is directly executed by verification_command
+  (and unexecuted gates such as dependency-vulnerability-scan, install-smoke, and
+  end-to-end-behavior are marked SKIPPED with a clear skip_reason).'
+constraints_invariants:
+- id: fresh-image-digest-and-evidence-closure
+  description: dist/install.yaml and release-manifest.yaml must use sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e,
+    and evidence/slice-1..10/bundle.yaml must all exist.
+  linter_check:
+    type: shell_assertion
+    command: grep -q "sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e"
+      dist/install.yaml && grep -q "sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e"
+      release-manifest.yaml && test -s evidence/slice-9/bundle.yaml && test -s evidence/slice-10/bundle.yaml
+      && KUBECONFIG=/dev/null make verify-release TAG=v0.5.5
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: full-non-e2e-and-release-verification
+  type: shell_assertion
+  command: go mod verify && make build test test-race check-coverage lint security
+    fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.5
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- dist/install.yaml
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+- evidence/slice-7/bundle.yaml
+- evidence/slice-8/bundle.yaml
+notes: Constraint fresh-image-digest-and-evidence-closure fails immediately on the
+  pre-slice-10 repo state, providing a fast Phase A RED check.

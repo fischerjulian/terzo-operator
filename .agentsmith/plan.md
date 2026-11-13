@@ -93,13 +93,13 @@ slices:
 - id: slice-9
   title: Terzo Operator v0.5.4 Makefile GNU Make 3.81 Errexit Hardening (check-coverage,
     build-installer, verify-generated, verify-release)
-  status: in-flight
+  status: done
   handoff_id: 009-slice-9-makefile-errexit-hardening
   depends_on: slice-8
   workspace_id: wksp-slice-9-3969833a
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.5.4
+  completed_at: '2026-11-13T08:17:05Z'
   barrier_reason: null
 ---
 # Mission Plan

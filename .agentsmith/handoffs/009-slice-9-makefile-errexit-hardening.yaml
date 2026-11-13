@@ -1,0 +1,81 @@
+schema_version: 3
+handoff_id: 009-slice-9-makefile-errexit-hardening
+from: arch
+to: devctl
+slice_id: slice-9
+title: Terzo Operator v0.5.4 Makefile GNU Make 3.81 Errexit Hardening (check-coverage,
+  build-installer, verify-generated, verify-release)
+intent: 'Fix the GNU Make 3.81 .SHELLFLAGS bug identified by SanityPass in slice-8:
+  because GNU Make 3.81 ignores .SHELLFLAGS = -ec, multi-line recipes in Makefile
+  (check-coverage, build-installer, verify-generated, and verify-release) run without
+  errexit (-e) unless set -e; is explicitly placed at the start of each multi-line
+  shell recipe. Add @set -e; to check-coverage, build-installer, verify-generated,
+  and verify-release, and parameterize INSTALL_YAML ?= dist/install.yaml in verify-release
+  so drift detection in diff -u fails immediately with a non-zero exit status even
+  under GNU Make 3.81.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'Makefile: add INSTALL_YAML ?= dist/install.yaml and prepend @set -e; to the multi-line
+  shell recipes in check-coverage, build-installer, verify-generated, and verify-release
+  so intermediate command or diff -u failures immediately abort the recipe with a
+  non-zero exit code on GNU Make 3.81.'
+constraints_invariants:
+- id: makefile-set-e-and-tamper-rejection
+  description: verify-release must use set -e and INSTALL_YAML ?= dist/install.yaml,
+    pass on dist/install.yaml, and exit non-zero when given a tampered install manifest
+    under KUBECONFIG=/dev/null.
+  linter_check:
+    type: shell_assertion
+    command: grep -q "INSTALL_YAML ?= dist/install.yaml" Makefile && KUBECONFIG=/dev/null
+      make verify-release TAG=v0.5.4 && tmp_bad="$(mktemp)" && sed "s/converged StatefulSet
+      workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null
+      make verify-release TAG=v0.5.4 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?;
+      rm -f "$tmp_bad"; test $rc -eq 0
+    expected_exit_code: 0
+- id: static-and-generated-gates-green
+  description: make fmt-check vet lint security verify-generated must pass.
+  linter_check:
+    type: shell_assertion
+    command: make fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-envtest-suite
+  type: go_test
+  command: make test-controller
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: ginkgo
+    ginkgo_focus_pattern: ''
+- name: verify-release-and-coverage-gates
+  type: shell_assertion
+  command: make check-coverage verify-generated && KUBECONFIG=/dev/null make verify-release
+    TAG=v0.5.4
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- Makefile
+notes: Constraint makefile-set-e-and-tamper-rejection fails immediately on the pre-slice-9
+  repo state, providing a fast Phase A RED check.

@@ -129,7 +129,8 @@ test-race: manifests generate setup-envtest ## Run tests with the Go race detect
 .PHONY: check-coverage
 check-coverage: ## Verify controller statement coverage does not regress below .datasmith/coverage-baseline.txt.
 	@test -f cover.out || $(MAKE) test-controller
-	@tmp_cov="$$(mktemp)"; \
+	@set -e; \
+	tmp_cov="$$(mktemp)"; \
 	trap 'rm -f "$$tmp_cov"' EXIT; \
 	awk 'NR==1 || /\/internal\/controller\//' cover.out > "$$tmp_cov"; \
 	actual="$$(go tool cover -func="$$tmp_cov" | awk '/^total:/ {gsub(/%/, "", $$3); print $$3}')"; \
@@ -220,7 +221,8 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 .PHONY: build-installer
 build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
-	@tmp_dir="$$(mktemp -d)"; \
+	@set -e; \
+	tmp_dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$tmp_dir"' EXIT; \
 	cp -R config "$$tmp_dir/config"; \
 	cd "$$tmp_dir/config/manager"; \
@@ -230,7 +232,8 @@ build-installer: manifests generate kustomize ## Generate a consolidated YAML wi
 
 .PHONY: verify-generated
 verify-generated: ## Fail when generated Go, CRDs, or RBAC differ from checked-in artifacts.
-	@tmp_dir="$$(mktemp -d)"; \
+	@set -e; \
+	tmp_dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$tmp_dir"' EXIT; \
 	cp api/v1alpha1/zz_generated.deepcopy.go "$$tmp_dir/deepcopy.go"; \
 	cp -R config/crd/bases "$$tmp_dir/crd-bases"; \
@@ -253,12 +256,15 @@ release-candidate: ## Test and render dist/install.yaml using a digest-pinned IM
 	@case "$(IMG)" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) echo "IMG must be pinned by sha256 digest"; exit 1 ;; esac
 	$(MAKE) test lint security vulncheck verify-generated build-installer IMG=$(IMG)
 
+INSTALL_YAML ?= dist/install.yaml
+
 .PHONY: verify-release
 verify-release: kustomize ## Verify a rendered release artifact; requires TAG=vX.Y.Z.
 	@case "$(TAG)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "TAG must look like vX.Y.Z"; exit 1 ;; esac
-	@test -s dist/install.yaml
-	@grep -Eq 'image: .+@sha256:[a-f0-9]{64}' dist/install.yaml || { echo "dist/install.yaml has no digest-pinned manager image"; exit 1; }
-	@pinned_img="$$(awk '/image: .+@sha256:[a-f0-9]{64}/ {print $$2; exit}' dist/install.yaml)"; \
+	@test -s "$(INSTALL_YAML)"
+	@grep -Eq 'image: .+@sha256:[a-f0-9]{64}' "$(INSTALL_YAML)" || { echo "$(INSTALL_YAML) has no digest-pinned manager image"; exit 1; }
+	@set -e; \
+	pinned_img="$$(awk '/image: .+@sha256:[a-f0-9]{64}/ {print $$2; exit}' "$(INSTALL_YAML)")"; \
 	tmp_dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$tmp_dir"' EXIT; \
 	cp -R config "$$tmp_dir/config"; \
@@ -266,9 +272,9 @@ verify-release: kustomize ## Verify a rendered release artifact; requires TAG=vX
 	$(KUSTOMIZE) edit set image controller="$$pinned_img"; \
 	cd - >/dev/null; \
 	$(KUSTOMIZE) build "$$tmp_dir/config/default" > "$$tmp_dir/install.yaml"; \
-	diff -u "$$tmp_dir/install.yaml" dist/install.yaml; \
+	diff -u "$$tmp_dir/install.yaml" "$(INSTALL_YAML)"; \
 	if $(KUBECTL) version --request-timeout=2s >/dev/null 2>&1; then \
-		$(KUBECTL) apply --dry-run=client -f dist/install.yaml >/dev/null; \
+		$(KUBECTL) apply --dry-run=client -f "$(INSTALL_YAML)" >/dev/null; \
 	fi
 
 .PHONY: tryout-up

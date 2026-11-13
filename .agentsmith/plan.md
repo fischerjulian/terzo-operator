@@ -115,12 +115,12 @@ slices:
 - id: slice-11
   title: Terzo Operator v0.5.6 Evidence Bundle Gate-Verdict Alignment & Host Container
     Build Disclosure (slice-6..11)
-  status: in-flight
+  status: needs-review
   handoff_id: 011-slice-11-evidence-gate-verdict-alignment
   depends_on: slice-10
   workspace_id: wksp-slice-11-1559bfa3
   change_kind: bugfix
-  tag: null
+  tag: v0.5.6
   completed_at: null
   barrier_reason: null
 ---

@@ -1,0 +1,114 @@
+schema_version: 3
+handoff_id: 014-slice-14-source-ref-input-comparison-and-line-ref-closure
+from: arch
+to: devctl
+slice_id: slice-14
+title: Terzo Operator v0.5.9 Source-Ref Input Comparison & Evidence Line-Reference
+  Closure (slice-12..14)
+intent: 'Resolve both SanityPass audit findings from slice-13 (v0.5.8) and close release
+  and evidence metadata for v0.5.9 (slice-14) with 100% sandbox-verifiable checks:
+  (1) in release-manifest.yaml known_limitations, evidence/slice-12/bundle.yaml limitations_or_blockers,
+  evidence/slice-13/bundle.yaml limitations_or_blockers, and evidence/slice-14/bundle.yaml
+  limitations_or_blockers, state accurately that `Dockerfile, go.mod, go.sum, cmd/,
+  api/, internal/, and config/` are byte-for-byte identical to v0.5.4 commit `ac2863f
+  / 8263e5a` (from which the host Docker build produced `sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e`
+  at `2026-11-13T10:12:00Z`), while `dist/install.yaml` is byte-for-byte identical
+  to v0.5.5 commit `5b57be2` (when `dist/install.yaml` was rendered with that image
+  digest); (2) in evidence/slice-13/bundle.yaml code_analysis_findings[2].location,
+  update `evidence/slice-6/bundle.yaml:48` to `evidence/slice-6/bundle.yaml:49` (the
+  exact line of `source_ref: slice-6`); and (3) advance `release-manifest.yaml` to
+  `v0.5.9` (`release.source_ref: 3566147`, `release.built_at: "2026-11-13T10:12:00Z"`,
+  `verify_command: make verify-release TAG=v0.5.9`, `evidence_ref: evidence/slice-14/bundle.yaml`)
+  and create `evidence/slice-14/bundle.yaml` with exact line numbers in `code_analysis_findings`
+  and strict probe-command and skip-reason alignment.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'release-manifest.yaml, evidence/slice-12/bundle.yaml, evidence/slice-13/bundle.yaml,
+  and evidence/slice-14/bundle.yaml: distinguish `Dockerfile, go.mod, go.sum, cmd/,
+  api/, internal/, and config/` (byte-for-byte identical to v0.5.4 commit ac2863f
+  / 8263e5a) from `dist/install.yaml` (byte-for-byte identical since v0.5.5 commit
+  5b57be2 when sha256:72593c6f... was rendered).'
+- 'evidence/slice-13/bundle.yaml: fix code_analysis_findings[2].location from `evidence/slice-6/bundle.yaml:48`
+  to `evidence/slice-6/bundle.yaml:49`.'
+- 'release-manifest.yaml and evidence/slice-14/bundle.yaml: advance release.tag to
+  v0.5.9, release.version to 0.5.9, release.source_ref to 3566147, verify_command
+  to make verify-release TAG=v0.5.9, and evidence_ref to evidence/slice-14/bundle.yaml
+  while keeping release.built_at at "2026-11-13T10:12:00Z" and ensuring every code_analysis_findings[].location
+  in evidence/slice-14/bundle.yaml matches the exact 1-based line number in the target
+  file.'
+constraints_invariants:
+- id: accurate-input-comparison-and-line-ref
+  description: release-manifest.yaml and slice-12..14 bundles must not claim dist/install.yaml
+    is identical to v0.5.4 ac2863f, slice-13 finding[2] must reference evidence/slice-6/bundle.yaml:49,
+    and evidence/slice-14/bundle.yaml must exist for v0.5.9.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import yaml\nfor p in (\"release-manifest.yaml\", \"evidence/slice-12/bundle.yaml\"\
+      , \"evidence/slice-13/bundle.yaml\", \"evidence/slice-14/bundle.yaml\"):\n \
+      \   txt = open(p).read()\n    assert \"config/, and dist/install.yaml inputs\
+      \ are byte-for-byte identical\" not in txt, f\"{p} still groups dist/install.yaml\
+      \ with v0.5.4 comparison\"\ns13 = yaml.safe_load(open(\"evidence/slice-13/bundle.yaml\"\
+      ))\nassert s13[\"code_analysis_findings\"][2][\"location\"] == \"evidence/slice-6/bundle.yaml:49\"\
+      \nrm = yaml.safe_load(open(\"release-manifest.yaml\"))\nassert rm[\"release\"\
+      ][\"tag\"] == \"v0.5.9\" and rm[\"evidence_ref\"] == \"evidence/slice-14/bundle.yaml\"\
+      \n'"
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass without envtest etcd.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: sandbox-verifiable-static-build-release-and-tamper-probe
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    && KUBECONFIG=/dev/null make verify-release TAG=v0.5.9 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.9 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+- name: evidence-bundles-strict-command-skip-reason-and-line-audit
+  type: shell_assertion
+  command: "python3 -c 'import yaml\nfor i in range(6, 15):\n    p = f\"evidence/slice-{i}/bundle.yaml\"\
+    \n    d = yaml.safe_load(open(p))\n    vc = d[\"verification_command\"]\n    for\
+    \ pr in d[\"adversarial_probes\"]:\n        assert pr[\"command\"] in vc, p\n\
+    \    for g in d[\"quality_gate_results\"]:\n        if g[\"gate_id\"] in (\"install-smoke\"\
+    , \"upgrade-smoke\", \"end-to-end-behavior\"):\n            assert g[\"verdict\"\
+    ] == \"SKIPPED\" and \"Slice 5 (evidence/slice-5/bundle.yaml)\" in g[\"skip_reason\"\
+    ], (p, g[\"gate_id\"])\n'"
+  expected_exit_code: 0
+  timeout_seconds: 120
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+- evidence/slice-12/bundle.yaml
+- evidence/slice-13/bundle.yaml
+notes: Constraint accurate-input-comparison-and-line-ref fails immediately on the
+  pre-slice-14 repo state (Phase A RED check), and every constraint and acceptance
+  test runs cleanly inside the SanityPass sandbox without envtest etcd.

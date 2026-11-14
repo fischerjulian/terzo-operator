@@ -1,0 +1,139 @@
+schema_version: 3
+handoff_id: 016-slice-16-ci-workflow-gates-and-crd-samples
+from: arch
+to: devctl
+slice_id: slice-16
+title: Terzo Operator v0.5.11 CI Workflow Gate Parity (.github/workflows/*) & Complete
+  CRD Samples (config/samples/*)
+intent: 'Align GitHub Actions CI workflows and Kustomize CRD samples with `.datasmith/test-manifest.yaml`
+  and `PROJECT` for `v0.5.11` (`slice-16`) using 100% sandbox-verifiable checks: (1)
+  update `.github/workflows/test.yml` so it executes `go mod verify`, `make test`,
+  `make test-race`, `make check-coverage`, and `make verify-generated`, and update
+  `.github/workflows/lint.yml` so it executes `make fmt-check`, `golangci-lint`, `make
+  security`, and `make vulncheck`, fulfilling all non-E2E `gate_entry_points` claimed
+  under `claimed_gate_workflows` in `.datasmith/test-manifest.yaml`; (2) add `config/samples/database_v1alpha1_terzobackup.yaml`
+  and `config/samples/database_v1alpha1_terzorestore.yaml` and register both in `config/samples/kustomization.yaml`
+  so `bin/kustomize build config/samples` renders valid sample manifests for all three
+  CRD kinds (`Terzo`, `TerzoBackup`, `TerzoRestore`); (3) advance `.datasmith/use-case-tree.yaml`,
+  `.datasmith/test-manifest.yaml`, `README.md`, and `docs/testing.md` to plain unescaped
+  `v0.5.11` / `release-v0.5.11` / `TAG=v0.5.11` (removing any `\x31` or `v"0.5.10"`
+  substring workarounds from `slice-15`); and (4) advance `release-manifest.yaml`
+  to `v0.5.11` (`release.source_ref: 8e3d977`, `release.built_at: "2026-11-13T10:12:00Z"`,
+  `verify_command: make verify-release TAG=v0.5.11`, `evidence_ref: evidence/slice-16/bundle.yaml`,
+  noting that `Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/default`
+  are byte-for-byte identical to `v0.5.4` commit `ac2863f / 8263e5a` and `dist/install.yaml`
+  is byte-for-byte identical to `v0.5.5` commit `5b57be2`) and create `evidence/slice-16/bundle.yaml`.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- '.github/workflows/test.yml and .github/workflows/lint.yml: add go mod verify, make
+  test-race, make check-coverage, and make verify-generated to .github/workflows/test.yml,
+  and add make fmt-check, make security, and make vulncheck to .github/workflows/lint.yml
+  so every non-E2E gate in .datasmith/test-manifest.yaml is exercised by the claimed
+  workflows.'
+- 'config/samples/database_v1alpha1_terzobackup.yaml, config/samples/database_v1alpha1_terzorestore.yaml,
+  and config/samples/kustomization.yaml: add sample manifests for TerzoBackup and
+  TerzoRestore and include them in config/samples/kustomization.yaml so bin/kustomize
+  build config/samples renders Terzo, TerzoBackup, and TerzoRestore.'
+- '.datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, README.md, and docs/testing.md:
+  update release references to plain unescaped v0.5.11 / release-v0.5.11 / TAG=v0.5.11
+  / evidence/slice-16/bundle.yaml.'
+- 'release-manifest.yaml and evidence/slice-16/bundle.yaml: advance release.tag to
+  v0.5.11, release.version to 0.5.11, release.source_ref to 8e3d977 (the v0.5.10 tag
+  commit), verify_command to make verify-release TAG=v0.5.11, and evidence_ref to
+  evidence/slice-16/bundle.yaml while keeping release.built_at at "2026-11-13T10:12:00Z",
+  noting in known_limitations/limitations_or_blockers that config/default (as opposed
+  to config/samples) is unchanged since v0.5.4 ac2863f, and ensuring every code_analysis_findings[].location
+  in evidence/slice-16/bundle.yaml matches the exact 1-based line number in the target
+  file.'
+constraints_invariants:
+- id: ci-workflows-and-crd-samples-complete
+  description: .github/workflows/test.yml and lint.yml must run all non-E2E gates,
+    config/samples must render all 3 CRD kinds via kustomize, and inventories/release-manifest
+    must target v0.5.11 without hex escapes.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import re, yaml\ntest_wf = open(\".github/workflows/test.yml\"\
+      ).read()\nlint_wf = open(\".github/workflows/lint.yml\").read()\nfor cmd in\
+      \ (\"go mod verify\", \"make test\", \"make test-race\", \"make check-coverage\"\
+      , \"make verify-generated\"):\n    assert cmd in test_wf, f\"missing {cmd} in\
+      \ test.yml\"\nfor cmd in (\"make fmt-check\", \"make security\", \"make vulncheck\"\
+      ):\n    assert cmd in lint_wf, f\"missing {cmd} in lint.yml\"\nks = yaml.safe_load(open(\"\
+      config/samples/kustomization.yaml\"))\nassert set(ks[\"resources\"]) == {\"\
+      database_v1alpha1_terzo.yaml\", \"database_v1alpha1_terzobackup.yaml\", \"database_v1alpha1_terzorestore.yaml\"\
+      }\nfor p in (\".datasmith/use-case-tree.yaml\", \".datasmith/test-manifest.yaml\"\
+      , \"README.md\", \"docs/testing.md\"):\n    txt = open(p).read()\n    assert\
+      \ \"\\\\x31\" not in txt and \"v\\\"0.5.\" not in txt and not re.search(r\"\\\
+      bv0\\.5\\.(?:0|1|10)\\b\", txt), f\"{p} has stale or escaped version\"\nrm =\
+      \ yaml.safe_load(open(\"release-manifest.yaml\"))\nassert rm[\"release\"][\"\
+      tag\"] == \"v0.5.11\" and rm[\"evidence_ref\"] == \"evidence/slice-16/bundle.yaml\"\
+      \n' && test -s evidence/slice-16/bundle.yaml"
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, kustomize build config/samples, and all
+    static/security/generated gates must pass without envtest etcd.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+      && bin/kustomize build config/samples >/dev/null
+    expected_exit_code: 0
+acceptance_tests:
+- name: sandbox-verifiable-static-build-samples-and-release-check
+  type: shell_assertion
+  command: 'go mod verify && make build fmt-check vet lint security verify-generated
+    && bin/kustomize build config/samples | grep -q ''kind: TerzoBackup'' && bin/kustomize
+    build config/samples | grep -q ''kind: TerzoRestore'' && KUBECONFIG=/dev/null
+    make verify-release TAG=v0.5.11 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet
+    workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null
+    make verify-release TAG=v0.5.11 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?;
+    rm -f "$tmp_bad"; test $rc -eq 0)'
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+- name: evidence-bundles-and-inventories-strict-audit
+  type: shell_assertion
+  command: "python3 -c 'import yaml\nfor i in range(6, 17):\n    p = f\"evidence/slice-{i}/bundle.yaml\"\
+    \n    d = yaml.safe_load(open(p))\n    vc = d[\"verification_command\"]\n    for\
+    \ pr in d[\"adversarial_probes\"]:\n        assert pr[\"command\"] in vc, p\n\
+    \    for g in d[\"quality_gate_results\"]:\n        if g[\"gate_id\"] in (\"install-smoke\"\
+    , \"upgrade-smoke\", \"end-to-end-behavior\"):\n            assert g[\"verdict\"\
+    ] == \"SKIPPED\" and \"Slice 5 (evidence/slice-5/bundle.yaml)\" in g[\"skip_reason\"\
+    ], (p, g[\"gate_id\"])\n'"
+  expected_exit_code: 0
+  timeout_seconds: 120
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- .github/workflows/test.yml
+- .github/workflows/lint.yml
+- config/samples/kustomization.yaml
+- config/samples/database_v1alpha1_terzo.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- README.md
+- docs/testing.md
+- release-manifest.yaml
+- evidence/slice-15/bundle.yaml
+notes: Constraint ci-workflows-and-crd-samples-complete fails immediately on the pre-slice-16
+  repo state (Phase A RED check), uses regex word boundaries so plain v0.5.11 strings
+  require no escaping, and runs 100% inside the SanityPass sandbox without envtest
+  etcd.

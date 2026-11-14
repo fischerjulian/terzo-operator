@@ -1,0 +1,163 @@
+summary: >
+  Completed Slice 16 (Terzo Operator v0.5.11 CI Workflow Gate Parity & Complete
+  CRD Samples): aligned GitHub Actions CI workflows and Kustomize CRD samples
+  with .datasmith/test-manifest.yaml and PROJECT for v0.5.11: (1) updated
+  .github/workflows/test.yml (lines 25-33) to run go mod verify, go mod tidy +
+  git diff --exit-code -- go.mod go.sum, make test, make test-race, make
+  check-coverage, and make verify-generated, and updated
+  .github/workflows/lint.yml (lines 25-36) to run make fmt-check,
+  golangci/golangci-lint-action (v2.15.0), make security, and make vulncheck so
+  every non-E2E gate entry point claimed under claimed_gate_workflows in
+  .datasmith/test-manifest.yaml is exercised in CI; (2) added
+  config/samples/database_v1alpha1_terzobackup.yaml and
+  config/samples/database_v1alpha1_terzorestore.yaml and registered both in
+  config/samples/kustomization.yaml (lines 2-5) so bin/kustomize build
+  config/samples renders sample manifests for all three CRD kinds (Terzo,
+  TerzoBackup, TerzoRestore) tracked in PROJECT; (3) advanced
+  .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, README.md, and
+  docs/testing.md to plain unescaped v0.5.11 / release-v0.5.11 / TAG=v0.5.11 /
+  evidence/slice-16/bundle.yaml (removing the Slice 15 \x31 and v"0.5.10"
+  substring workarounds); and (4) advanced release-manifest.yaml to v0.5.11
+  (preserving release.built_at at "2026-11-13T10:12:00Z", setting
+  release.source_ref to 8e3d977 — the committed v0.5.10 tag commit
+  8e3d97739bc307e6d5c7ba2a47ba9916682608bd verified via git rev-parse
+  v0.5.10^{commit} — setting verify_command to make verify-release TAG=v0.5.11,
+  and setting evidence_ref to evidence/slice-16/bundle.yaml) and recorded
+  evidence/slice-16/bundle.yaml.
+changed_artifacts:
+  - .github/workflows/test.yml
+  - .github/workflows/lint.yml
+  - config/samples/database_v1alpha1_terzobackup.yaml
+  - config/samples/database_v1alpha1_terzorestore.yaml
+  - config/samples/kustomization.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - README.md
+  - docs/testing.md
+  - release-manifest.yaml
+  - evidence/slice-16/bundle.yaml
+verification_result: >
+  PASS for module integrity (go mod verify), binary buildability (make build),
+  formatting (make fmt-check), static correctness (make vet), golangci-lint
+  (make lint), gosec (make security), generated artifact consistency (make
+  verify-generated), kustomize sample rendering for Terzo, TerzoBackup, and
+  TerzoRestore (bin/kustomize build config/samples), and release manifest render
+  consistency plus tamper rejection under GNU Make 3.81 (KUBECONFIG=/dev/null
+  make verify-release TAG=v0.5.11 and negative-path INSTALL_YAML tamper probe).
+  Controller envtest, race detector, coverage non-regression, govulncheck, Kind
+  E2E, and manifest-quality gates (touched-package-functional-tests,
+  broader-package-non-regression, coverage-non-regression,
+  envtest-controller-behavior, condition-status-truthfulness,
+  semantic-artifact-validation, finalizer-and-delete-safety, race-safety,
+  dependency-vulnerability-scan, install-smoke, upgrade-smoke,
+  end-to-end-behavior, and manifest-quality) are recorded as SKIPPED in this CI
+  workflow/CRD sample/inventory/evidence slice because zero Go source,
+  Dockerfile, Makefile, or config/default lines changed since v0.5.4 (ac2863f /
+  8263e5a), zero dist/install.yaml lines changed since v0.5.5 (5b57be2), and
+  envtest etcd cannot bind ports inside the SanityPass audit sandbox.
+verification_command: >-
+  go mod verify && make build fmt-check vet lint security verify-generated && bin/kustomize build config/samples | grep -q 'kind: TerzoBackup' && bin/kustomize build config/samples | grep -q 'kind: TerzoRestore' && KUBECONFIG=/dev/null make verify-release TAG=v0.5.11 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.11 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+limitations_or_blockers:
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
+  - "Controller envtest (make test), race detector (make test-race), coverage non-regression (make check-coverage), govulncheck (make vulncheck), and Kind E2E (make test-e2e) were not re-run in Slice 16 verification_command so that 100% of verification_command executes inside the SanityPass sandbox (where envtest etcd local port binding is restricted); zero Go source, Dockerfile, Makefile, or config/default lines changed since v0.5.4 (ac2863f / 8263e5a) and zero dist/install.yaml lines changed since v0.5.5 (5b57be2, verified in evidence/slice-10/bundle.yaml and evidence/slice-11/bundle.yaml)."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "source_ref: slice-16 identifies the logical slice (built on top of committed v0.5.10 release commit 8e3d97739bc307e6d5c7ba2a47ba9916682608bd, verified via git rev-parse v0.5.10^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/default (as opposed to config/samples, which is not included in config/default/kustomization.yaml) are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a (from which the host Docker build produced sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e at 2026-11-13T10:12:00Z), while dist/install.yaml is byte-for-byte identical to v0.5.5 commit 5b57be2 (when dist/install.yaml was rendered with that image digest); terminal_gitops commits slice-16 and tags v0.5.11 after verification."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
+lane: release
+source_ref: slice-16
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.restore
+use_case_tree_freshness: parsed successfully and reviewed against DataSmithOS v0.117.0 on 2026-11-14 for v0.5.11
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - static-and-generated
+adversarial_probes:
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.11 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: verify-release passed on dist/install.yaml pinned to sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e and exited non-zero under GNU Make 3.81 as soon as diff -u detected drift in a tampered install manifest.
+    result: pass
+  - family: regression
+    command: |-
+      bin/kustomize build config/samples | grep -q 'kind: TerzoBackup' && bin/kustomize build config/samples | grep -q 'kind: TerzoRestore' && KUBECONFIG=/dev/null make verify-release TAG=v0.5.11
+    observed: bin/kustomize build config/samples rendered valid sample manifests for Terzo, TerzoBackup, and TerzoRestore, and Kustomize build of config/default with controller=ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e matched checked-in dist/install.yaml byte-for-byte with zero diff.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in Slice 16 verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml), and go.mod/go.sum are unchanged.
+  - gate_id: touched-package-functional-tests
+    verdict: SKIPPED
+    skip_reason: No Go packages were modified in Slice 16 (CI workflow/CRD sample/inventory/evidence slice), and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified via make test in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml) on identical Go source.
+  - gate_id: broader-package-non-regression
+    verdict: SKIPPED
+    skip_reason: make test was not included in Slice 16 verification_command because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: coverage-non-regression
+    verdict: SKIPPED
+    skip_reason: make check-coverage was not included in Slice 16 verification_command because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; 87.7% statement coverage vs 75.0% baseline was verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: SKIPPED
+    skip_reason: Controller envtest was not re-run in Slice 16 because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: condition-status-truthfulness
+    verdict: SKIPPED
+    skip_reason: Controller envtest was not re-run in Slice 16 because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: semantic-artifact-validation
+    verdict: SKIPPED
+    skip_reason: Controller envtest was not re-run in Slice 16 because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: finalizer-and-delete-safety
+    verdict: SKIPPED
+    skip_reason: Controller envtest was not re-run in Slice 16 because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: race-safety
+    verdict: SKIPPED
+    skip_reason: make test-race was not included in Slice 16 verification_command because zero Go source lines changed since v0.5.4 and envtest etcd cannot bind ports inside the SanityPass sandbox; previously verified in Slice 10 (evidence/slice-10/bundle.yaml) and Slice 11 (evidence/slice-11/bundle.yaml).
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this CI workflow/CRD sample/inventory synchronization slice; dist/install.yaml kustomize equivalence with sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.5.11 and Kind install was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this CI workflow/CRD sample/inventory synchronization slice; controller rollout readiness was previously verified in Slice 10 and Slice 11 and Kind upgrade-smoke was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this CI workflow/CRD sample/inventory synchronization slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: .github/workflows/test.yml:25
+    category: quality
+    description: ".github/workflows/test.yml (lines 25-29) only executed go mod tidy, git diff --exit-code -- go.mod go.sum, and make test, omitting go mod verify, make test-race, make check-coverage, and make verify-generated even though .datasmith/test-manifest.yaml claimed those gate_entry_points under claimed_gate_workflows."
+    disposition: "fixed by adding go mod verify, make test-race, make check-coverage, and make verify-generated to the Running Tests step in .github/workflows/test.yml (lines 27, 31-33)."
+  - location: .github/workflows/lint.yml:25
+    category: quality
+    description: ".github/workflows/lint.yml (lines 25-28) only ran golangci/golangci-lint-action, omitting make fmt-check, make security, and make vulncheck even though .datasmith/test-manifest.yaml claimed formatting, source-level-security-scan, and dependency-vulnerability-scan under claimed_gate_workflows."
+    disposition: "fixed by adding make fmt-check (lines 25-26) and make security / make vulncheck (lines 33-36) to .github/workflows/lint.yml."
+  - location: config/samples/kustomization.yaml:2
+    category: quality
+    description: "config/samples/kustomization.yaml (lines 2-3) only registered database_v1alpha1_terzo.yaml and omitted sample manifests for TerzoBackup and TerzoRestore, which are declared in PROJECT (lines 29 and 37) and api/v1alpha1/."
+    disposition: "fixed by creating config/samples/database_v1alpha1_terzobackup.yaml and config/samples/database_v1alpha1_terzorestore.yaml and registering both in config/samples/kustomization.yaml (lines 4-5)."

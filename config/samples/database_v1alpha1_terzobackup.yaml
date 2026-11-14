@@ -1,0 +1,10 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBackup
+metadata:
+  labels:
+    app.kubernetes.io/name: terzo
+    app.kubernetes.io/managed-by: kustomize
+  name: terzobackup-sample
+spec:
+  instanceName: terzo-sample
+  storageClaimName: terzo-sample-backups

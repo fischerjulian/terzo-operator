@@ -22,7 +22,15 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Check formatting
+        run: make fmt-check
+
       - name: Run linter
         uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
           version: v2.15.0
+
+      - name: Run security and vulnerability scans
+        run: |
+          make security
+          make vulncheck

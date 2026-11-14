@@ -4,9 +4,9 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.5.10
-  version: 0.5.10
-  source_ref: "9870001"
+  tag: v0.5.11
+  version: 0.5.11
+  source_ref: 8e3d977
   built_at: "2026-11-13T10:12:00Z"
   stack: operator-sdk-go-v1
 artifacts:
@@ -66,8 +66,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.5.10
-evidence_ref: evidence/slice-15/bundle.yaml
+verify_command: make verify-release TAG=v0.5.11
+evidence_ref: evidence/slice-16/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -81,8 +81,8 @@ known_limitations:
   - "Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim."
   - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions."
   - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
-  - "release.source_ref records the committed v0.5.9 release commit 9870001 (98700011789d673eeb5e35d9192f5f9cafce70dd, verified via git rev-parse v0.5.9^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a (from which the host Docker build produced sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e at 2026-11-13T10:12:00Z), while dist/install.yaml is byte-for-byte identical to v0.5.5 commit 5b57be2 (when dist/install.yaml was rendered with that image digest); terminal_gitops commits slice-15 and tags v0.5.10 after verification."
+  - "release.source_ref records the committed v0.5.10 release commit 8e3d977 (8e3d97739bc307e6d5c7ba2a47ba9916682608bd, verified via git rev-parse v0.5.10^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/default (as opposed to config/samples, which is not included in config/default/kustomization.yaml) are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a (from which the host Docker build produced sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e at 2026-11-13T10:12:00Z), while dist/install.yaml is byte-for-byte identical to v0.5.5 commit 5b57be2 (when dist/install.yaml was rendered with that image digest); terminal_gitops commits slice-16 and tags v0.5.11 after verification."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment)."
-  - "High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.10."
+  - "High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.11."
 notes:
-  - "make verify-release TAG=v0.5.10 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
+  - "make verify-release TAG=v0.5.11 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."

@@ -1,4 +1,6 @@
 ## Append samples of your project ##
 resources:
 - database_v1alpha1_terzo.yaml
+- database_v1alpha1_terzobackup.yaml
+- database_v1alpha1_terzorestore.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

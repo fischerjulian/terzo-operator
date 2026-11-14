@@ -6,7 +6,7 @@ per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
 follows the DataSmithOS operator stack pinned at `v0.117.0`.
 
-The current `v1alpha1` scope (version `0.5.10`) creates:
+The current `v1alpha1` scope (`v0.5.11`) creates:
 
 - a single-replica StatefulSet with a persistent volume and configurable PVC
   retention policy (`Retain` default, `Delete` optional);
@@ -25,7 +25,7 @@ The current `v1alpha1` scope (version `0.5.10`) creates:
   (`TerzoRestore`) database state on persistent volumes;
 - progress, availability, and degraded conditions with Kubernetes Events.
 
-This release (version `0.5.10`) does **not** claim multi-replica HA, generated
+This release (`v0.5.11`) does **not** claim multi-replica HA, generated
 credentials, or automatic external certificate issuance. Semantic database
 readiness, backup/restore recovery, and stateful upgrade/rollback are verified
 by executing real Terzo queries in `test/e2e` and `tryout`. See
@@ -234,12 +234,12 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v"0.5.10"
+make verify-release TAG=v0.5.11
 ```
 
 These commands generate and validate `dist/install.yaml` alongside
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-15/bundle.yaml](evidence/slice-15/bundle.yaml) (`make verify-release`
+[evidence/slice-16/bundle.yaml](evidence/slice-16/bundle.yaml) (`make verify-release`
 verifies that `dist/install.yaml` is non-empty, pins the manager image by
 `sha256` digest, matches a fresh `kustomize build` of `config/default` with
 `@set -e;` on GNU Make 3.81, and runs `kubectl apply --dry-run=client` when a

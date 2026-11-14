@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-11-14"
   last_reviewed_by: po
-  review_reason: "release-v0.5.\x310"
+  review_reason: release-v0.5.11
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: "v0.5.\x310"
+  last_release_ref_checked: v0.5.11
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -231,5 +231,5 @@ use_cases:
     meaning: A single Terzo process has no demonstrated replication or failover contract.
     service_design: The operator fixes replicas at one and makes no HA claim.
 notes:
-  - "Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.\x310 scope."
+  - Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.11 scope.
   - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.

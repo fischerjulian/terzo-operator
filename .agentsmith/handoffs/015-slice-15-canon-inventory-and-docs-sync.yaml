@@ -1,0 +1,142 @@
+schema_version: 3
+handoff_id: 015-slice-15-canon-inventory-and-docs-sync
+from: arch
+to: devctl
+slice_id: slice-15
+title: Terzo Operator v0.5.10 Canon Inventory & Documentation Synchronization (.datasmith/*,
+  README.md, docs/architecture.md, release-manifest.yaml & evidence/slice-15)
+intent: 'Synchronize the project''s DataSmithOS capability and test inventories (`.datasmith/use-case-tree.yaml`
+  and `.datasmith/test-manifest.yaml`), operator documentation (`README.md`, `docs/architecture.md`,
+  `docs/testing.md`), `release-manifest.yaml`, and `evidence/slice-15/bundle.yaml`
+  with the `v0.5.10` implementation state using 100% sandbox-verifiable checks: (1)
+  in `.datasmith/use-case-tree.yaml`, update `review_state` (`last_reviewed_at: "2026-11-14"`,
+  `review_reason: release-v0.5.10`, `last_release_ref_checked: v0.5.10`), `notes[0]`
+  (`v0.5.10 scope`), and `terzo.update` / `terzo.transport-security` so they accurately
+  describe the Slice 7 (`v0.5.2`) metadata-only SHA-256 `database.terzo.io/secret-hash`
+  computed over `secret.Name`, `secret.UID`, and `secret.ResourceVersion` (after validating
+  non-empty required keys `users.txt`, `tls.crt`, `tls.key`) without hashing `secret.Data`
+  bytes, and the cache-safe `isStatefulSetReady` container image check (`Containers[0].Image
+  == desiredImage`) instead of the superseded Slice 6 `HMAC-SHA256` over `secret.Data`;
+  (2) in `.datasmith/test-manifest.yaml`, update `test_interface.prerequisites` to
+  `Go 1.26.11 or newer`, update `review_state` (`last_reviewed_at: "2026-11-14"`,
+  `review_reason: release-v0.5.10`, `last_release_ref_checked: v0.5.10`), and update
+  `suites[id=controller-envtest].purpose` to describe the metadata-only SHA-256 `database.terzo.io/secret-hash`
+  over `Name`/`UID`/`ResourceVersion` and the cache-safe `isStatefulSetReady` container
+  image check rather than `keyed HMAC-SHA256`; (3) in `README.md`, `docs/architecture.md`,
+  and `docs/testing.md`, update `v0.5.0` version/tag references to `v0.5.10`, document
+  that `database.terzo.io/secret-hash` hashes `Secret` metadata (`Name`, `UID`, `ResourceVersion`)
+  without Secret data bytes after validating required keys, document that `isStatefulSetReady`
+  verifies `Containers[0].Image == desiredImage` and `status.effectiveImage` is preserved
+  on the active image while `Progressing`, and document that `make verify-release`
+  verifies `dist/install.yaml` kustomize render equivalence (with `@set -e;` on GNU
+  Make 3.81) and runs `kubectl apply --dry-run=client` when a cluster is reachable;
+  and (4) advance `release-manifest.yaml` to `v0.5.10` (`release.source_ref: 9870001`,
+  `release.built_at: "2026-11-13T10:12:00Z"`, `verify_command: make verify-release
+  TAG=v0.5.10`, `evidence_ref: evidence/slice-15/bundle.yaml`) and create `evidence/slice-15/bundle.yaml`.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- '.datasmith/use-case-tree.yaml: update review_state to 2026-11-14 / release-v0.5.10
+  / v0.5.10, update notes[0] to v0.5.10, and replace HMAC-SHA256 secret.Data descriptions
+  in terzo.update and terzo.transport-security with metadata-only SHA-256 over secret.Name,
+  secret.UID, and secret.ResourceVersion (after validating required keys) plus cache-safe
+  isStatefulSetReady container image verification (Containers[0].Image == desiredImage).'
+- '.datasmith/test-manifest.yaml: update test_interface.prerequisites[0] to ''Go 1.26.11
+  or newer'', update review_state to 2026-11-14 / release-v0.5.10 / v0.5.10, and replace
+  keyed HMAC-SHA256 in suites[id=controller-envtest].purpose with metadata-only SHA-256
+  Secret rotation hash (Name, UID, ResourceVersion) and cache-safe isStatefulSetReady
+  container image check.'
+- 'README.md, docs/architecture.md, and docs/testing.md: update v0.5.0 references
+  to v0.5.10 (and evidence/slice-15/bundle.yaml), state that database.terzo.io/secret-hash
+  hashes Secret metadata (Name, UID, ResourceVersion) after validating non-empty required
+  keys, include Containers[0].Image == desiredImage and preserved status.effectiveImage
+  in the readiness/upgrade descriptions, and describe verify-release''s kustomize
+  render equivalence check.'
+- 'release-manifest.yaml and evidence/slice-15/bundle.yaml: advance release.tag to
+  v0.5.10, release.version to 0.5.10, release.source_ref to 9870001 (the v0.5.9 tag
+  commit), verify_command to make verify-release TAG=v0.5.10, and evidence_ref to
+  evidence/slice-15/bundle.yaml while keeping release.built_at at "2026-11-13T10:12:00Z"
+  and ensuring every code_analysis_findings[].location in evidence/slice-15/bundle.yaml
+  matches the exact 1-based line number in the target file.'
+constraints_invariants:
+- id: canon-inventories-and-docs-synced-to-v0-5-10
+  description: .datasmith/use-case-tree.yaml and .datasmith/test-manifest.yaml must
+    not claim HMAC-SHA256, must reference v0.5.10 and Go 1.26.11, README.md/docs must
+    be updated to v0.5.10 and ResourceVersion, and evidence/slice-15/bundle.yaml must
+    exist.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import yaml\nuct = yaml.safe_load(open(\".datasmith/use-case-tree.yaml\"\
+      ))\ntm = yaml.safe_load(open(\".datasmith/test-manifest.yaml\"))\nrm = yaml.safe_load(open(\"\
+      release-manifest.yaml\"))\nassert uct[\"review_state\"][\"last_release_ref_checked\"\
+      ] == \"v0.5.10\"\nassert tm[\"review_state\"][\"last_release_ref_checked\"]\
+      \ == \"v0.5.10\"\nassert \"Go 1.26.11\" in tm[\"test_interface\"][\"prerequisites\"\
+      ][0]\nfor p in (\".datasmith/use-case-tree.yaml\", \".datasmith/test-manifest.yaml\"\
+      , \"README.md\", \"docs/architecture.md\", \"docs/testing.md\"):\n    txt =\
+      \ open(p).read()\n    assert \"HMAC-SHA256\" not in txt and \"v0.5.0\" not in\
+      \ txt and \"v0.5.1\" not in txt, f\"{p} has stale reference\"\nassert \"ResourceVersion\"\
+      \ in open(\"docs/architecture.md\").read()\nassert \"ResourceVersion\" in open(\"\
+      README.md\").read()\nassert rm[\"release\"][\"tag\"] == \"v0.5.10\" and rm[\"\
+      evidence_ref\"] == \"evidence/slice-15/bundle.yaml\"\n' && test -s evidence/slice-15/bundle.yaml"
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass without envtest etcd.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: sandbox-verifiable-static-build-release-and-tamper-probe
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    && KUBECONFIG=/dev/null make verify-release TAG=v0.5.10 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.10 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+- name: evidence-bundles-and-inventories-strict-audit
+  type: shell_assertion
+  command: "python3 -c 'import yaml\nfor i in range(6, 16):\n    p = f\"evidence/slice-{i}/bundle.yaml\"\
+    \n    d = yaml.safe_load(open(p))\n    vc = d[\"verification_command\"]\n    for\
+    \ pr in d[\"adversarial_probes\"]:\n        assert pr[\"command\"] in vc, p\n\
+    \    for g in d[\"quality_gate_results\"]:\n        if g[\"gate_id\"] in (\"install-smoke\"\
+    , \"upgrade-smoke\", \"end-to-end-behavior\"):\n            assert g[\"verdict\"\
+    ] == \"SKIPPED\" and \"Slice 5 (evidence/slice-5/bundle.yaml)\" in g[\"skip_reason\"\
+    ], (p, g[\"gate_id\"])\n'"
+  expected_exit_code: 0
+  timeout_seconds: 120
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- README.md
+- docs/architecture.md
+- docs/testing.md
+- release-manifest.yaml
+- evidence/slice-14/bundle.yaml
+notes: Constraint canon-inventories-and-docs-synced-to-v0-5-10 fails immediately on
+  the pre-slice-15 repo state (Phase A RED check), and every constraint and acceptance
+  test runs cleanly inside the SanityPass sandbox without envtest etcd.

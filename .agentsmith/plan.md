@@ -192,13 +192,13 @@ slices:
 - id: slice-18
   title: Terzo Operator v0.6.1 SSI/DBK Behavioral Remediation, Envtest & Unit Test
     Hardening, Fresh Coverage Gate & Honest Image Provenance Disclosure
-  status: in-flight
+  status: done
   handoff_id: 018-slice-18-ssi-dbk-remediation-and-test-hardening
   depends_on: slice-17
   workspace_id: wksp-slice-18-60374d18
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.6.1
+  completed_at: '2026-11-14T20:57:57Z'
   barrier_reason: null
 ---
 # Mission Plan

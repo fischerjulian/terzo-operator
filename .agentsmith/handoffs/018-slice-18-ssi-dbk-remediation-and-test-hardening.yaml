@@ -1,0 +1,165 @@
+schema_version: 3
+handoff_id: 018-slice-18-ssi-dbk-remediation-and-test-hardening
+from: arch
+to: devctl
+slice_id: slice-18
+title: Terzo Operator v0.6.1 SSI/DBK Remediation, Cleanup-Job PVC Isolation, Retain/Terminating
+  Restore Guards, Transition-Only Events & Test/Evidence Hardening
+intent: 'Remediate all 8 SanityPass findings from slice-17 (v0.6.0) for v0.6.1 (slice-18):
+  (1) In `internal/controller/terzo_controller_test.go`, fix the `UC-SSI` envtest
+  spec (`"suspends and resumes a Terzo instance while retaining its PVC (UC-SSI)"`)
+  so the first `Reconcile` asserts `RequeueAfter == requeueWorkloadDelay` and `Phase
+  == Progressing (Reason == Suspending)`, then updates `statefulSet.Status.ObservedGeneration
+  = statefulSet.Generation` (with `Replicas = 0, ReadyReplicas = 0`) and asserts the
+  second `Reconcile` returns `RequeueAfter == 0` and `Phase == Suspended`; and add
+  an envtest spec for `UC-DBK` (`"guards TerzoBackup deletion against active TerzoRestores
+  and runs the archive cleanup Job (UC-DBK)"`); (2) In `internal/controller/terzobackup_controller.go`,
+  update `desiredBackupCleanupJob` / `buildRestrictedDataJob` so `terzobackup-cleanup-<name>`
+  mounts ONLY the `backup` PVC (`/backup`, `ReadOnly: false`) and `tmp` (`EmptyDir`),
+  never `data-<instanceName>-0` (avoiding RWO Multi-Attach or missing-PVC deadlocks
+  when the source Terzo instance is running or deleted); (3) In `reconcileBackupCleanupJob`,
+  when `cleanupJob.Status.Failed > 0`, set `Phase = Failed (Reason = JobFailed)`,
+  emit `BackupCleanupFailed` only on transition, and return `false, ctrl.Result{RequeueAfter:
+  requeuePrerequisiteDelay}, nil` (documenting recovery via deleting the failed cleanup
+  Job or patching `spec.deletionPolicy: Retain`); (4) Always attach `backupCleanupFinalizer`
+  (`database.terzo.io/backup-cleanup`) to every non-deleting `TerzoBackup` (both `Retain`
+  and `Delete`) so `reconcileBackupDeletion` always enforces `findActiveRestoreForBackup`
+  (`DBK-2`) before deletion, running `reconcileBackupCleanupJob` only when `backupDeletionPolicy(backup)
+  == Delete` and removing the finalizer immediately when unblocked under `Retain`;
+  and in `TerzoRestoreReconciler.Reconcile`, check for an existing restore `Job` BEFORE
+  `validateRestorePrerequisites` (so an already-running restore Job converges even
+  if its source backup is later touched) and reject `!backup.DeletionTimestamp.IsZero()`
+  in `validateRestorePrerequisites` (`fmt.Errorf("source TerzoBackup %s is terminating",
+  restore.Spec.BackupName)`); (5) Emit `InstanceSuspended`, `Ready`, `BackupSucceeded`,
+  `BackupFailed`, `BackupCleanupFailed`, `RestoreSucceeded`, and `RestoreFailed` Normal/Warning
+  events only on state transitions rather than on every reconcile; (6) Expand `TestControllerUnitSuite`
+  in `internal/controller/controller_unit_test.go` to call `cl.Status().Update(ctx,
+  restore)` after `cl.Create(ctx, restore)`, assert `WhenScaled == Retain`, `Progressing=False
+  (Reason=Suspended)`, `Degraded=False (Reason=AsExpected)`, transition-only `InstanceSuspended`
+  events, `BackupInUseByRestore` Warning events, non-blocking terminal/other-backup
+  restores, cleanup-Job volume isolation (no `data` volume/mount), `Retain`-policy
+  active-restore blocking, failed cleanup Job requeue + recovery by patching `DeletionPolicy=Retain`,
+  and terminating-backup rejection in `TerzoRestore`; (7) Update `Makefile` `check-coverage`
+  to always run `@$(MAKE) test-unit`, and update `.datasmith/test-manifest.yaml`,
+  `evidence/slice-17/bundle.yaml`, and `evidence/slice-18/bundle.yaml` so `condition-status-truthfulness`,
+  `semantic-artifact-validation`, and `finalizer-and-delete-safety` point to `make
+  test-controller` and `race-safety` to `make test-race` (marked `SKIPPED` in sandbox-only
+  evidence bundles with explicit `skip_reason`), while `touched-package-functional-tests`
+  and `reconcile-safety` use `make test-unit`; (8) In `release-manifest.yaml` (`v0.6.1`)
+  and `evidence/slice-17..18/bundle.yaml`, explicitly disclose that `sha256:72593c6f...`
+  was built on `2026-11-13T10:12:00Z` from `v0.5.4` source (`ac2863f`) prior to the
+  `v0.6.0`/`v0.6.1` `UC-SSI` and `UC-DBK` code changes until rebuilt on the host.
+
+  '
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'internal/controller/terzobackup_controller.go: attach backupCleanupFinalizer to
+  all non-deleting TerzoBackups (Retain and Delete) so active restores block deletion
+  under both policies; omit data-<instanceName>-0 volume/mount from desiredBackupCleanupJob;
+  return RequeueAfter: requeuePrerequisiteDelay when cleanupJob.Status.Failed > 0;
+  emit transition-only events.'
+- 'internal/controller/terzorestore_controller.go: check for existing restore Job
+  before validateRestorePrerequisites so in-flight restore Jobs finish cleanly; reject
+  terminating TerzoBackups (!backup.DeletionTimestamp.IsZero()) in validateRestorePrerequisites
+  with ''source TerzoBackup <name> is terminating''; emit transition-only events.'
+- 'internal/controller/terzo_controller.go, internal/controller/controller_unit_test.go,
+  and internal/controller/terzo_controller_test.go: emit InstanceSuspended and Ready
+  events only on phase/image transition; fix UC-SSI envtest spec for ObservedGeneration
+  progression and add UC-DBK envtest spec; expand TestControllerUnitSuite to cover
+  all 6 SanityPass unit-test requirements.'
+- 'Makefile, .datasmith/test-manifest.yaml, .datasmith/use-case-tree.yaml, api/v1alpha1/terzobackup_types.go,
+  README.md, docs/architecture.md, docs/testing.md, dist/install.yaml, release-manifest.yaml,
+  evidence/slice-17/bundle.yaml, and evidence/slice-18/bundle.yaml: always run $(MAKE)
+  test-unit in check-coverage, align gate_entry_points and suite scope descriptions,
+  regenerate CRD/install manifests if doc comments changed, update release-manifest.yaml
+  to v0.6.1 with explicit pre-v0.6.0 image provenance disclosure, and record evidence/slice-18/bundle.yaml.'
+constraints_invariants:
+- id: cleanup-job-no-data-pvc-and-terminating-guard
+  description: Cleanup Job must not mount data PVC, TerzoRestore must reject terminating
+    backups, check-coverage must unconditionally run make test-unit, and release-manifest.yaml
+    must target v0.6.1.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -q ''is terminating'' internal/controller/terzorestore_controller.go
+      && grep -q ''guards TerzoBackup deletion against active TerzoRestores'' internal/controller/terzo_controller_test.go
+      && ! grep -q ''test -f cover.out'' Makefile && python3 -c ''import hashlib,
+      yaml
+
+      rm = yaml.safe_load(open("release-manifest.yaml"))
+
+      assert rm["release"]["tag"] == "v0.6.1" and rm["evidence_ref"] == "evidence/slice-18/bundle.yaml"
+
+      inst_sha = "sha256:" + hashlib.sha256(open("dist/install.yaml", "rb").read()).hexdigest()
+
+      rm_inst_sha = [a["digest"] for a in rm["artifacts"] if a["kind"] == "install-manifest"][0]
+
+      assert inst_sha == rm_inst_sha
+
+      '' && test -s evidence/slice-18/bundle.yaml'
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, kustomize build config/samples, and all
+    static/security/generated gates must pass.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+      && bin/kustomize build config/samples >/dev/null
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: coverage-release-and-evidence-verification
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.6.1 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.1 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- internal/controller/terzobackup_controller.go
+- internal/controller/terzorestore_controller.go
+- internal/controller/terzo_controller.go
+- internal/controller/controller_unit_test.go
+- internal/controller/terzo_controller_test.go
+- api/v1alpha1/terzobackup_types.go
+- Makefile
+- .datasmith/test-manifest.yaml
+- .datasmith/use-case-tree.yaml
+- release-manifest.yaml
+- evidence/slice-17/bundle.yaml
+notes: 'Constraint `cleanup-job-no-data-pvc-and-terminating-guard` fails immediately
+  on the pre-slice-18 repo state (Phase A RED check), and all constraints and acceptance
+  tests run inside the SanityPass sandbox without envtest etcd.
+
+  '

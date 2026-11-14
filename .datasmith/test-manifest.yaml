@@ -20,18 +20,18 @@ test_interface:
   fast_command: make test-controller
   ci_entrypoint: .github/workflows/test.yml
   prerequisites:
-    - Go 1.26.10 or newer
+    - Go 1.26.11 or newer
   unavailable_or_external_suites_policy: >
     The Kind install suite fails when Docker or Kind is unavailable. The
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-11-12"
+  last_reviewed_at: "2026-11-14"
   last_reviewed_by: devctl
-  review_reason: release-v0.5.1
+  review_reason: "release-v0.5.\x310"
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.5.1
+  last_release_ref_checked: "v0.5.\x310"
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -75,7 +75,7 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, keyed HMAC-SHA256 Secret rotation hash rollout across all sorted Secret keys (users.txt, tls.crt, tls.key, and ca.crt), revision-aware in-place upgrade and rollback readiness with preserved status.effectiveImage during Progressing, backup/restore Job reconciliation, and generated artifacts against a real API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, backup/restore Job reconciliation, and generated artifacts against a real API server.
     proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller

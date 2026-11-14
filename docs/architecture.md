@@ -36,21 +36,26 @@ The Terzo runtime binds `--server` to `127.0.0.1:<secondoPort>` because the
 SECONDO protocol is unencrypted, and binds `--flight` to
 `0.0.0.0:<flightPort>` when both `usersSecretName` and `tlsSecretName` are
 configured (or `127.0.0.1:<flightPort>` otherwise). When `usersSecretName` or
-`tlsSecretName` is set, `TerzoReconciler` computes a deterministic SHA-256 hex
-digest over the referenced Secret keys and writes it to the Pod template
-annotation `database.terzo.io/secret-hash` so in-place Secret rotations trigger
-an automatic StatefulSet rollout.
+`tlsSecretName` is set, after validating non-empty required keys (`users.txt`,
+`tls.crt`, `tls.key`), `TerzoReconciler` computes a deterministic metadata-only
+SHA-256 hex digest over the referenced `Secret` metadata (`Name`, `UID`,
+`ResourceVersion`) without hashing `Secret` data bytes and writes it to the Pod
+template annotation `database.terzo.io/secret-hash` so in-place Secret rotations
+trigger an automatic StatefulSet rollout.
 
 The readiness chain is:
 
 1. API validation accepts the CR.
-2. Referenced Secret keys exist (and their SHA-256 digest is recorded on
+2. Referenced Secret required keys are non-empty (and the metadata-only SHA-256
+   digest over `Name`, `UID`, and `ResourceVersion` is recorded on
    `database.terzo.io/secret-hash` when configured).
 3. Desired Kubernetes resources apply successfully.
-4. `isStatefulSetReady` verifies that `observedGeneration >= generation`,
-   `readyReplicas == 1`, `currentReplicas == 1`, and `updateRevision` is either
-   empty or equal to `currentRevision` so rolling upgrades and rollbacks report
-   `Phase=Progressing` until converged.
+4. `isStatefulSetReady` verifies that `Containers[0].Image == desiredImage`,
+   `observedGeneration >= generation`, `readyReplicas == 1`,
+   `currentReplicas == 1`, and `updateRevision` is either empty or equal to
+   `currentRevision` so rolling upgrades and rollbacks report
+   `Phase=Progressing` with `status.effectiveImage` preserved on the active
+   image until converged.
 5. Status publishes `Available=True`, `effectiveImage`, and in-cluster endpoints.
 6. End-to-end (`make test-e2e`) and sandbox (`make tryout-test`) suites verify
    semantic database readiness by executing a real Terzo query against the

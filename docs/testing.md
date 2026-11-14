@@ -10,11 +10,14 @@ starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
 Controller tests (`make test-controller`) verify the exact StatefulSet, Service,
 and restricted `batch/v1` Job shape across `Terzo`, `TerzoBackup`, and
 `TerzoRestore`, Secret and backup preconditions, Secret watch mapping
-(`requestsForSecret`), automatic Pod template hash updates on Secret rotation
-(`database.terzo.io/secret-hash`), revision-aware in-place upgrade and rollback
-readiness (`currentRevision == updateRevision`), PVC `RetentionPolicy`
-(`Retain` default and `Delete` override), restricted container posture,
-condition semantics, and lifecycle transitions.
+(`requestsForSecret`), automatic Pod template metadata-only SHA-256 hash updates
+on Secret rotation (`database.terzo.io/secret-hash` over `Name`, `UID`, and
+`ResourceVersion` without hashing `Secret` data bytes), cache-safe
+revision-aware in-place upgrade and rollback readiness
+(`Containers[0].Image == desiredImage` and `currentRevision == updateRevision`)
+with `status.effectiveImage` preserved while `Progressing`, PVC
+`RetentionPolicy` (`Retain` default and `Delete` override), restricted container
+posture, condition semantics, and lifecycle transitions.
 
 `make test-race` runs the non-E2E suite with the Go race detector enabled.
 `make check-coverage` verifies that `internal/controller` statement coverage
@@ -35,14 +38,16 @@ make check-coverage
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.5.0
+make verify-release TAG=v"0.5.10"
 ```
 
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests. `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` checks
 that `dist/install.yaml` is non-empty, pins the controller manager image by
-`sha256` digest, and passes `kubectl apply --dry-run=client`. An unrun security
+`sha256` digest, matches a fresh `kustomize build` of `config/default` with that
+pinned image (with `@set -e;` on GNU Make 3.81), and runs
+`kubectl apply --dry-run=client` when a cluster is reachable. An unrun security
 tool is not a passed gate.
 
 ## Cluster tests

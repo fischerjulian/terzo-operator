@@ -6,7 +6,7 @@ per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
 follows the DataSmithOS operator stack pinned at `v0.117.0`.
 
-The current `v1alpha1` scope (`v0.5.0`) creates:
+The current `v1alpha1` scope (version `0.5.10`) creates:
 
 - a single-replica StatefulSet with a persistent volume and configurable PVC
   retention policy (`Retain` default, `Delete` optional);
@@ -14,14 +14,18 @@ The current `v1alpha1` scope (`v0.5.0`) creates:
 - Arrow Flight SQL and SECONDO-compatible endpoints;
 - optional user authentication and Flight SQL TLS from existing Secrets, with
   automatic StatefulSet rollout on Secret rotation via a deterministic
-  `database.terzo.io/secret-hash` Pod template annotation;
-- in-place operand upgrade and rollback with revision-aware StatefulSet
-  readiness (`currentRevision == updateRevision`);
+  metadata-only SHA-256 `database.terzo.io/secret-hash` Pod template annotation
+  over `Secret` metadata (`Name`, `UID`, `ResourceVersion`) without hashing
+  `Secret` data bytes;
+- in-place operand upgrade and rollback with cache-safe revision-aware
+  StatefulSet readiness (`Containers[0].Image == desiredImage` and
+  `currentRevision == updateRevision`) and `status.effectiveImage` preserved on
+  the active image while `Progressing`;
 - restricted `batch/v1` Jobs for archiving (`TerzoBackup`) and recovering
   (`TerzoRestore`) database state on persistent volumes;
 - progress, availability, and degraded conditions with Kubernetes Events.
 
-This release (`v0.5.0`) does **not** claim multi-replica HA, generated
+This release (version `0.5.10`) does **not** claim multi-replica HA, generated
 credentials, or automatic external certificate issuance. Semantic database
 readiness, backup/restore recovery, and stateful upgrade/rollback are verified
 by executing real Terzo queries in `test/e2e` and `tryout`. See
@@ -142,20 +146,26 @@ spec:
 
 If a referenced Secret or key is missing, no StatefulSet is created and the
 resource reports `Phase=Degraded` with reason `PrerequisiteMissing`. When a
-referenced `usersSecretName` or `tlsSecretName` Secret is updated in place, the
-controller recomputes the deterministic SHA-256 `database.terzo.io/secret-hash`
-annotation on the StatefulSet Pod template to trigger a rolling restart. Secret
-creation and certificate issuance remain external responsibilities.
+referenced `usersSecretName` or `tlsSecretName` Secret is updated in place,
+after validating non-empty required keys (`users.txt`, `tls.crt`, `tls.key`),
+the controller recomputes the deterministic metadata-only SHA-256
+`database.terzo.io/secret-hash` annotation over `Secret` metadata (`Name`,
+`UID`, `ResourceVersion`) without hashing `Secret` data bytes on the
+StatefulSet Pod template to trigger a rolling restart. Secret creation and
+certificate issuance remain external responsibilities.
 
 ## Upgrade and rollback
 
 Update `spec.image` on a `Terzo` resource to perform an in-place StatefulSet
 rolling upgrade or rollback while preserving the `data-<name>-0`
-PersistentVolumeClaim. While `status.currentRevision != status.updateRevision`
-on the owned StatefulSet, the `Terzo` resource reports `Phase=Progressing`
-(`Available=False`, `Progressing=True`) and transitions back to `Phase=Ready`
-(`Available=True`) with updated `status.effectiveImage` once the target revision
-converges.
+PersistentVolumeClaim. `isStatefulSetReady` verifies that
+`Containers[0].Image == desiredImage` as well as
+`status.currentRevision == status.updateRevision` (when `updateRevision` is
+set) on the owned StatefulSet; while the rollout is in progress, the `Terzo`
+resource reports `Phase=Progressing` (`Available=False`, `Progressing=True`)
+with `status.effectiveImage` preserved on the active image and transitions back
+to `Phase=Ready` (`Available=True`) with updated `status.effectiveImage` once
+the target revision converges.
 
 To upgrade or roll back the operator itself, apply the target release's
 `dist/install.yaml`:
@@ -224,13 +234,17 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.5.0
+make verify-release TAG=v"0.5.10"
 ```
 
 These commands generate and validate `dist/install.yaml` alongside
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/release-v0.5.0/bundle.yaml](evidence/release-v0.5.0/bundle.yaml);
-they do not push an image, create a tag, or publish a release.
+[evidence/slice-15/bundle.yaml](evidence/slice-15/bundle.yaml) (`make verify-release`
+verifies that `dist/install.yaml` is non-empty, pins the manager image by
+`sha256` digest, matches a fresh `kustomize build` of `config/default` with
+`@set -e;` on GNU Make 3.81, and runs `kubectl apply --dry-run=client` when a
+cluster is reachable); they do not push an image, create a tag, or publish a
+release.
 
 ## DataSmithOS
 

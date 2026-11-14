@@ -203,13 +203,13 @@ slices:
 - id: slice-19
   title: Terzo Operator v0.6.2 Verified v0.6.1 Image Digest Pin (sha256:81cf4f15...),
     Release Manifest Sync & Final Evidence Closure
-  status: in-flight
+  status: done
   handoff_id: 019-slice-19-verified-v0-6-1-image-digest-and-release-closure
   depends_on: slice-18
   workspace_id: wksp-slice-19-4a9a5500
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.6.2
+  completed_at: '2026-11-14T21:11:57Z'
   barrier_reason: null
 ---
 # Mission Plan

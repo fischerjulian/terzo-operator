@@ -47,7 +47,7 @@ make check-coverage
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.6.1
+make verify-release TAG=v0.6.2
 ```
 
 `verify-generated` fails if `make generate manifests` changes checked-in source

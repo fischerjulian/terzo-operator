@@ -148,13 +148,13 @@ slices:
 - id: slice-14
   title: Terzo Operator v0.5.9 Source-Ref Input Comparison & Evidence Line-Reference
     Closure (slice-12..14)
-  status: in-flight
+  status: done
   handoff_id: 014-slice-14-source-ref-input-comparison-and-line-ref-closure
   depends_on: slice-13
   workspace_id: wksp-slice-14-3b5ff6f9
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.5.9
+  completed_at: '2026-11-14T16:16:34Z'
   barrier_reason: null
 ---
 # Mission Plan

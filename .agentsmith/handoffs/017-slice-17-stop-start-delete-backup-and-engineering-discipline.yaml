@@ -1,0 +1,175 @@
+schema_version: 3
+handoff_id: 017-slice-17-stop-start-delete-backup-and-engineering-discipline
+from: arch
+to: devctl
+slice_id: slice-17
+title: Terzo Operator v0.6.0 Stop/Start Instance (UC-SSI), Delete Backup with Restore
+  Guard (UC-DBK), Full 22-Node Use-Case Tree & Engineering Discipline Closure
+intent: 'Implement Stop/Start Service Instance (`UC-SSI`, `terzo.stop-start`), Delete
+  Backup with active-restore dependency guard and optional archive cleanup Job (`UC-DBK`,
+  `terzo.delete-backup`), DataSmithOS v0.117.0 engineering-discipline posture (Principle
+  11 Reconcile doc-blocks, Principle 12 `// IRREVERSIBLE:` + CEL `XValidation` immutability
+  rules, Principle 13 named requeue duration constants, coverage baseline + tolerance
+  mechanization in `.datasmith/coverage-baseline.txt` and `Makefile`), a fast sandbox-verifiable
+  fake-client unit test suite (`internal/controller/controller_unit_test.go` running
+  without `envtest` `etcd`), and full 22-node `.datasmith/use-case-tree.yaml` + `v0.6.0`
+  release/evidence closure: (1) In `api/v1alpha1/terzo_types.go` and `internal/controller/terzo_controller.go`,
+  add `TerzoPhaseSuspended = "Suspended"` and `Spec.Suspended bool`; when `Spec.Suspended
+  == true`, reconcile the StatefulSet with `replicas = 0` (preserving `data-<name>-0`
+  PVC via `WhenScaled: Retain`), report `Phase = Suspended`, `ReadyReplicas = 0`,
+  `Available = False (Reason: "InstanceSuspended")`, `Progressing = False (Reason:
+  "Suspended")`, `Degraded = False (Reason: "AsExpected")` once `ObservedGeneration
+  >= Generation && Replicas == 0 && ReadyReplicas == 0` (or `Phase = Progressing`,
+  `Reason: "Suspending"` while scaling down), and resume to `replicas = 1` / `Phase
+  = Ready` when `Spec.Suspended == false`; (2) In `api/v1alpha1/terzobackup_types.go`,
+  `api/v1alpha1/terzorestore_types.go`, and `internal/controller/terzobackup_controller.go`,
+  add `DeletionPolicy` (`Retain` default, `Delete` optional) on `TerzoBackupSpec`,
+  add `// IRREVERSIBLE:` comments and `+kubebuilder:validation:XValidation:rule="self
+  == oldSelf"` on `TerzoBackupSpec.InstanceName`, `TerzoBackupSpec.StorageClaimName`,
+  `TerzoRestoreSpec.InstanceName`, and `TerzoRestoreSpec.BackupName` (plus `// IRREVERSIBLE:`
+  on `TerzoSpec.Storage`), and implement `backupCleanupFinalizer` (`database.terzo.io/backup-cleanup`):
+  attach finalizer when `DeletionPolicy == "Delete"`, block deletion with `Degraded
+  = True (Reason: "BackupInUseByRestore")` and Warning event `BackupInUseByRestore`
+  if any `TerzoRestore` in the namespace referencing `backup.Name` is not `Succeeded`/`Failed`
+  (`DBK-2`), and when unblocked run owned cleanup Job `terzobackup-cleanup-<name>`
+  (`rm -f /backup/<name>.tar.gz`) to completion before removing the finalizer; (3)
+  Add Principle 11 `Pre-conditions:` / `Post-conditions:` / `Invariants:` / `Reconcile-trigger
+  conditions:` doc-blocks on all 3 `Reconcile` methods, replace all inline `time.Second`
+  literals in `internal/controller/*.go` with named constants (`requeuePrerequisiteDelay`,
+  `requeueWorkloadDelay`, `requeueProgressDelay`), update `.datasmith/coverage-baseline.txt`
+  (`75.0 0.0` with header comments) and `Makefile` (`check-coverage` enforcing `actual
+  + tolerance >= baseline` and `test-unit` running `go test -v -run TestControllerUnitSuite
+  ./internal/controller`), and add `internal/controller/controller_unit_test.go` +
+  update `terzo_controller_test.go`; (4) Regenerate CRDs, deepcopy, RBAC, and `dist/install.yaml`
+  (`make manifests generate build-installer`), expand `.datasmith/use-case-tree.yaml`
+  to all 22 standard DataSmithOS use cases, and update `.datasmith/test-manifest.yaml`,
+  `README.md`, `docs/architecture.md`, `docs/testing.md`, ` config/samples/`, `release-manifest.yaml`
+  (`v0.6.0` with updated `dist/install.yaml` sha256 digest), and `evidence/slice-17/bundle.yaml`.
+
+  '
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'api/v1alpha1/terzo_types.go, api/v1alpha1/terzobackup_types.go, api/v1alpha1/terzorestore_types.go:
+  add TerzoPhaseSuspended and TerzoSpec.Suspended; add TerzoBackupDeletionPolicy (Retain/Delete)
+  and TerzoBackupSpec.DeletionPolicy; add // IRREVERSIBLE: comments and XValidation
+  self == oldSelf rules on immutable spec fields; regenerate deepcopy and CRD/RBAC
+  manifests.'
+- 'internal/controller/terzo_controller.go and internal/controller/terzobackup_controller.go
+  and internal/controller/terzorestore_controller.go: implement Suspended (replicas=0,
+  InstanceSuspended status/events) and resume; implement backupCleanupFinalizer, active
+  TerzoRestore dependency guard (BackupInUseByRestore), and cleanup Job terzobackup-cleanup-<name>;
+  add Principle 11 doc-blocks and Principle 13 named requeue duration constants.'
+- 'internal/controller/controller_unit_test.go, internal/controller/terzo_controller_test.go,
+  Makefile, and .datasmith/coverage-baseline.txt: add stdlib fake-client TestControllerUnitSuite
+  covering Terzo create/suspend/resume, secret-hash, TerzoBackup create/delete-guard/cleanup,
+  and TerzoRestore; update coverage-baseline.txt with tolerance (75.0 0.0) and Makefile
+  check-coverage / test-unit.'
+- '.datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, README.md, docs/architecture.md,
+  docs/testing.md, dist/install.yaml, release-manifest.yaml, and evidence/slice-17/bundle.yaml:
+  expand use-case-tree.yaml to all 22 standard DataSmithOS use-case codes, regenerate
+  dist/install.yaml and update its sha256 digest in release-manifest.yaml for v0.6.0,
+  and record evidence/slice-17/bundle.yaml.'
+constraints_invariants:
+- id: ssi-dbk-discipline-and-22-use-cases
+  description: Suspended field, DeletionPolicy/backupCleanupFinalizer, IRREVERSIBLE
+    annotations, Principle 11 doc-blocks, named requeue constants, 22 standard use-case
+    codes, and v0.6.0 release-manifest must all be present.
+  linter_check:
+    type: shell_assertion
+    command: 'python3 -c ''import hashlib, yaml
+
+      uct = yaml.safe_load(open(".datasmith/use-case-tree.yaml"))
+
+      codes = {u["canon_ref"]["code"] for u in uct["use_cases"]}
+
+      assert len(codes) == 22 and {"UC-SSI", "UC-DBK", "UC-PD", "UC-PDP"}.issubset(codes),
+      f"missing codes: {len(codes)}"
+
+      rm = yaml.safe_load(open("release-manifest.yaml"))
+
+      assert rm["release"]["tag"] == "v0.6.0" and rm["evidence_ref"] == "evidence/slice-17/bundle.yaml"
+
+      inst_sha = "sha256:" + hashlib.sha256(open("dist/install.yaml", "rb").read()).hexdigest()
+
+      rm_inst_sha = [a["digest"] for a in rm["artifacts"] if a["kind"] == "install-manifest"][0]
+
+      assert inst_sha == rm_inst_sha, f"dist/install.yaml digest mismatch: {inst_sha}
+      != {rm_inst_sha}"
+
+      '' && grep -q ''Suspended'' api/v1alpha1/terzo_types.go && grep -q ''backupCleanupFinalizer''
+      internal/controller/terzobackup_controller.go && grep -q ''IRREVERSIBLE:'' api/v1alpha1/terzobackup_types.go
+      && grep -q ''Pre-conditions:'' internal/controller/terzo_controller.go && grep
+      -q ''Pre-conditions:'' internal/controller/terzobackup_controller.go && grep
+      -q ''Pre-conditions:'' internal/controller/terzorestore_controller.go && test
+      -s evidence/slice-17/bundle.yaml'
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, kustomize build config/samples, and all
+    static/security/generated gates must pass.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+      && bin/kustomize build config/samples >/dev/null
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: coverage-release-and-evidence-verification
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.6.0 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.0 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- api/v1alpha1/terzo_types.go
+- api/v1alpha1/terzobackup_types.go
+- api/v1alpha1/terzorestore_types.go
+- internal/controller/terzo_controller.go
+- internal/controller/terzobackup_controller.go
+- internal/controller/terzorestore_controller.go
+- internal/controller/terzo_controller_test.go
+- Makefile
+- .datasmith/coverage-baseline.txt
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- release-manifest.yaml
+- evidence/slice-16/bundle.yaml
+notes: 'Constraint `ssi-dbk-discipline-and-22-use-cases` fails immediately on the
+  pre-slice-17 repo state (Phase A RED check). `TestControllerUnitSuite` uses controller-runtime''s
+  `fake.Client` (`stdlib` `testing.T` with `-v -race`) so both `TestControllerUnitSuite`
+  and `make check-coverage` execute in <2s inside the SanityPass sandbox without `envtest`
+  `etcd` port binding.
+
+  '

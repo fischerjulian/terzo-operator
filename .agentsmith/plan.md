@@ -178,5 +178,16 @@ slices:
   tag: v0.5.11
   completed_at: '2026-11-14T19:48:39Z'
   barrier_reason: null
+- id: slice-17
+  title: Terzo Operator v0.6.0 Stop/Start (UC-SSI), Safe Backup Deletion (UC-DBK),
+    Engineering Discipline Posture & Full 22-Node Use-Case Tree
+  status: pending
+  handoff_id: null
+  depends_on: slice-16
+  workspace_id: null
+  change_kind: feature
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

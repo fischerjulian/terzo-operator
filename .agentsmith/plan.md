@@ -181,12 +181,12 @@ slices:
 - id: slice-17
   title: Terzo Operator v0.6.0 Stop/Start (UC-SSI), Safe Backup Deletion (UC-DBK),
     Engineering Discipline Posture & Full 22-Node Use-Case Tree
-  status: in-flight
+  status: needs-review
   handoff_id: 017-slice-17-stop-start-delete-backup-and-engineering-discipline
   depends_on: slice-16
   workspace_id: wksp-slice-17-71252ff9
   change_kind: feature
-  tag: null
+  tag: v0.6.0
   completed_at: null
   barrier_reason: null
 ---

@@ -1,0 +1,130 @@
+schema_version: 3
+handoff_id: 012-slice-12-evidence-prose-and-timestamp-closure
+from: arch
+to: devctl
+slice_id: slice-12
+title: Terzo Operator v0.5.7 Evidence Verification-Result Wording, Source-Ref & Built-At
+  Timestamp Closure (slice-6..12)
+intent: 'Resolve all 4 SanityPass audit findings from slice-11 (v0.5.6) and close
+  release and evidence metadata for v0.5.7 (slice-12) using 100% sandbox-verifiable
+  checks that do not require envtest etcd port binding: (1) in release-manifest.yaml,
+  restore release.built_at to "2026-11-13T10:12:00Z" (the actual slice-10 host build
+  timestamp for image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e)
+  and advance release.tag/version to v0.5.7 / 0.5.7, release.source_ref to 9ef5fec,
+  verify_command to make verify-release TAG=v0.5.7, and evidence_ref to evidence/slice-12/bundle.yaml;
+  (2) in evidence/slice-6/bundle.yaml, evidence/slice-7/bundle.yaml, evidence/slice-8/bundle.yaml,
+  evidence/slice-10/bundle.yaml, and evidence/slice-11/bundle.yaml, replace all occurrences
+  of "make test-controller" in verification_result, adversarial_probes[].command,
+  summary, and code_analysis_findings with "make test" (or "controller-only target"
+  when referring to Slice 9) and in evidence/slice-10/bundle.yaml and evidence/slice-11/bundle.yaml
+  replace "static correctness (make vet)" with "static correctness (make vet via make
+  build/test)" so every command named in verification_result and adversarial_probes
+  appears in that bundle''s verification_command; (3) restore source_ref: slice-10
+  in evidence/slice-10/bundle.yaml (with a note in limitations_or_blockers that the
+  bundle was amended in slice-11 and slice-12 for prose/disclosure alignment) and
+  fix evidence/slice-11/bundle.yaml summary so it does not claim slice-11 changed
+  dependency-vulnerability-scan to SKIPPED in slice-6 or slice-8 (which was already
+  done in slice-8 and slice-10); and (4) create evidence/slice-12/bundle.yaml for
+  v0.5.7 whose verification_command and quality_gate_results run only non-envtest
+  static, build, module, security, generated-artifact, and verify-release checks (marking
+  envtest/race/coverage/E2E gates SKIPPED since zero Go or Makefile lines changed
+  since v0.5.5 and envtest etcd cannot bind ports inside the SanityPass sandbox).'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'release-manifest.yaml: restore release.built_at to "2026-11-13T10:12:00Z" (the
+  true host build time of sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+  from slice-10), update release.tag to v0.5.7, release.version to 0.5.7, release.source_ref
+  to 9ef5fec, verify_command to make verify-release TAG=v0.5.7, evidence_ref to evidence/slice-12/bundle.yaml,
+  and update known_limitations/notes for v0.5.7.'
+- 'evidence/slice-6/bundle.yaml, evidence/slice-7/bundle.yaml, evidence/slice-8/bundle.yaml,
+  evidence/slice-10/bundle.yaml, and evidence/slice-11/bundle.yaml: remove every occurrence
+  of the string ''make test-controller'' (use ''via make test'' in verification_result,
+  ''command: make test'' in adversarial_probes, and ''controller-only test target''
+  when referring to Slice 9 in slice-11 summary/code_analysis_findings), and in slice-10
+  and slice-11 replace ''static correctness (make vet)'' with ''static correctness
+  (make vet via make build/test)''.'
+- 'evidence/slice-10/bundle.yaml and evidence/slice-11/bundle.yaml: restore source_ref:
+  slice-10 in evidence/slice-10/bundle.yaml (noting post-slice prose/disclosure amendments
+  in limitations_or_blockers) and remove the inaccurate parenthetical ''(with dependency-vulnerability-scan
+  also SKIPPED in both)'' from evidence/slice-11/bundle.yaml summary.'
+- 'evidence/slice-12/bundle.yaml: create the v0.5.7 evidence bundle with verification_command
+  ''go mod verify && make build fmt-check vet lint security verify-generated && KUBECONFIG=/dev/null
+  make verify-release TAG=v0.5.7'', strict 1-to-1 alignment between verification_command,
+  verification_result, adversarial_probes, and quality_gate_results (marking envtest/race/coverage/E2E/vulncheck
+  gates as SKIPPED because zero Go source or Makefile lines changed since v0.5.5 and
+  envtest etcd cannot bind ports inside the SanityPass audit sandbox), and without
+  using the string ''make test-controller''.'
+constraints_invariants:
+- id: built-at-timestamp-and-prose-alignment
+  description: release.built_at must be restored to 2026-11-13T10:12:00Z, slice-6/7/8/10/11/12
+    bundles must not cite make test-controller, slice-10 source_ref must be slice-10,
+    and evidence/slice-12/bundle.yaml must exist.
+  linter_check:
+    type: shell_assertion
+    command: 'grep -q ''built_at: "2026-11-13T10:12:00Z"'' release-manifest.yaml &&
+      grep -q ''tag: v0.5.7'' release-manifest.yaml && ! grep -q ''make test-controller''
+      evidence/slice-6/bundle.yaml evidence/slice-7/bundle.yaml evidence/slice-8/bundle.yaml
+      evidence/slice-10/bundle.yaml evidence/slice-11/bundle.yaml && ! grep -q ''static
+      correctness (make vet)'' evidence/slice-10/bundle.yaml evidence/slice-11/bundle.yaml
+      && grep -q ''^source_ref: slice-10'' evidence/slice-10/bundle.yaml && ! grep
+      -q ''dependency-vulnerability-scan also SKIPPED in both'' evidence/slice-11/bundle.yaml
+      && test -s evidence/slice-12/bundle.yaml'
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass without envtest etcd.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: sandbox-verifiable-static-build-and-release-check
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    && KUBECONFIG=/dev/null make verify-release TAG=v0.5.7
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+- name: evidence-bundles-strict-command-prose-consistency
+  type: shell_assertion
+  command: '! grep -q ''make test-controller'' evidence/slice-6/bundle.yaml evidence/slice-7/bundle.yaml
+    evidence/slice-8/bundle.yaml evidence/slice-10/bundle.yaml evidence/slice-11/bundle.yaml
+    evidence/slice-12/bundle.yaml && grep -q ''make vet via make build/test'' evidence/slice-10/bundle.yaml
+    && grep -q ''make vet via make build/test'' evidence/slice-11/bundle.yaml && grep
+    -q ''evidence/slice-12/bundle.yaml'' release-manifest.yaml'
+  expected_exit_code: 0
+  timeout_seconds: 120
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+- evidence/slice-7/bundle.yaml
+- evidence/slice-8/bundle.yaml
+- evidence/slice-9/bundle.yaml
+- evidence/slice-10/bundle.yaml
+- evidence/slice-11/bundle.yaml
+notes: Constraint built-at-timestamp-and-prose-alignment fails immediately on the
+  pre-slice-12 repo state (Phase A RED check), and all constraints and acceptance
+  tests run without envtest etcd so the SanityPass critic can execute 100% of them
+  inside its sandbox.

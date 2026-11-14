@@ -123,5 +123,16 @@ slices:
   tag: v0.5.6
   completed_at: '2026-11-13T10:47:09Z'
   barrier_reason: null
+- id: slice-12
+  title: Terzo Operator v0.5.7 Evidence Verification-Result Wording, Source-Ref &
+    Built-At Timestamp Closure (slice-6..12)
+  status: in-flight
+  handoff_id: 012-slice-12-evidence-prose-and-timestamp-closure
+  depends_on: slice-11
+  workspace_id: wksp-slice-12-e9ed68af
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

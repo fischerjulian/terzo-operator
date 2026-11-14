@@ -159,13 +159,13 @@ slices:
 - id: slice-15
   title: Terzo Operator v0.5.10 Canon Inventory & Documentation Synchronization (.datasmith/*,
     README.md, docs/architecture.md, release-manifest.yaml & evidence/slice-15)
-  status: in-flight
+  status: done
   handoff_id: 015-slice-15-canon-inventory-and-docs-sync
   depends_on: slice-14
   workspace_id: wksp-slice-15-e0399f4b
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.5.10
+  completed_at: '2026-11-14T19:27:28Z'
   barrier_reason: null
 ---
 # Mission Plan

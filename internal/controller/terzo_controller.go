@@ -49,14 +49,18 @@ import (
 )
 
 const (
-	fieldOwner                 = "terzo-operator"
-	secretHashAnnotation       = "database.terzo.io/secret-hash"
-	dataVolumeName             = "data"
-	tmpVolumeName              = "tmp"
-	usersVolumeName            = "users"
-	tlsVolumeName              = "tls"
-	defaultFlightPort    int32 = 50051
-	defaultSecondoPort   int32 = 1234
+	fieldOwner                     = "terzo-operator"
+	secretHashAnnotation           = "database.terzo.io/secret-hash"
+	dataVolumeName                 = "data"
+	tmpVolumeName                  = "tmp"
+	usersVolumeName                = "users"
+	tlsVolumeName                  = "tls"
+	defaultFlightPort        int32 = 50051
+	defaultSecondoPort       int32 = 1234
+	requeuePrerequisiteDelay       = 30 * time.Second
+	requeueWorkloadDelay           = 10 * time.Second
+	requeueProgressDelay           = 5 * time.Second
+	reasonInstanceSuspended        = "InstanceSuspended"
 )
 
 // TerzoReconciler reconciles a Terzo object.
@@ -76,13 +80,18 @@ type TerzoReconciler struct {
 
 // Reconcile drives one Terzo instance toward its declared state.
 //
-// Preconditions: the CR has passed structural API validation and every named
-// Secret contains the required keys. Postconditions: the CR owns one client
-// Service, one headless Service, and one single-replica StatefulSet, or its
-// status explains why convergence is blocked. Invariants: user-owned spec is
-// never mutated, child names are deterministic, and all work is bounded to one
-// API request sequence. Reconciliation is triggered by the CR, owned workload
-// resources, or referenced Secrets.
+// Pre-conditions: the Terzo CR has passed structural API validation and every
+// referenced authentication or TLS Secret exists in the same namespace with
+// non-empty required keys (users.txt, tls.crt, tls.key).
+// Post-conditions: the CR owns one client Service, one headless Service, and
+// one StatefulSet (replicas=1 when active, replicas=0 when spec.suspended=true
+// with durable PVC retained), and status.phase / status.conditions truthfully
+// report Ready, Progressing, Suspended, or Degraded.
+// Invariants: user-owned spec is never mutated, child resource names are
+// deterministic, Secret data bytes are never hashed or logged, and status
+// updates are wrapped in retry.RetryOnConflict.
+// Reconcile-trigger conditions: Terzo CR create/update/delete, owned
+// StatefulSet or Service changes, or referenced Secret changes.
 func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx).WithValues("terzo", req.NamespacedName)
 	instance := &databasev1alpha1.Terzo{}
@@ -93,12 +102,12 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	secretHash, err := r.validateReferencedSecrets(ctx, instance)
 	if err != nil {
 		log.Info("reconciliation blocked by invalid prerequisite", "reason", err.Error())
-		r.event(instance, corev1.EventTypeWarning, "PrerequisiteMissing", err.Error())
+		r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
 		statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, err.Error())
 		if statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 	}
 
 	resources := []client.Object{
@@ -125,6 +134,18 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, fmt.Errorf("read reconciled StatefulSet: %w", err)
 	}
 
+	if instance.Spec.Suspended {
+		suspended := isStatefulSetSuspended(statefulSet)
+		if err := r.setSuspendedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, suspended); err != nil {
+			return ctrl.Result{}, err
+		}
+		if suspended {
+			r.event(instance, corev1.EventTypeNormal, reasonInstanceSuspended, "Terzo workload is suspended at zero replicas with PVC retained")
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil
+	}
+
 	ready := isStatefulSetReady(statefulSet, instance.Spec.Image)
 	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, ready); err != nil {
 		return ctrl.Result{}, err
@@ -134,16 +155,26 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		r.event(instance, corev1.EventTypeNormal, "Ready", "Terzo workload reports one ready replica")
 		return ctrl.Result{}, nil
 	}
-	return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil
 }
 
 func isStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string) bool {
-	return len(statefulSet.Spec.Template.Spec.Containers) > 0 &&
+	return statefulSet.Spec.Replicas != nil &&
+		*statefulSet.Spec.Replicas == 1 &&
+		len(statefulSet.Spec.Template.Spec.Containers) > 0 &&
 		statefulSet.Spec.Template.Spec.Containers[0].Image == desiredImage &&
 		statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
 		statefulSet.Status.ReadyReplicas == 1 &&
 		statefulSet.Status.CurrentReplicas == 1 &&
 		(statefulSet.Status.UpdateRevision == "" || statefulSet.Status.CurrentRevision == statefulSet.Status.UpdateRevision)
+}
+
+func isStatefulSetSuspended(statefulSet *appsv1.StatefulSet) bool {
+	return statefulSet.Spec.Replicas != nil &&
+		*statefulSet.Spec.Replicas == 0 &&
+		statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
+		statefulSet.Status.Replicas == 0 &&
+		statefulSet.Status.ReadyReplicas == 0
 }
 
 func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instance *databasev1alpha1.Terzo) (string, error) {
@@ -221,6 +252,9 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 		}
 	}
 	replicas := int32(1)
+	if instance.Spec.Suspended {
+		replicas = 0
+	}
 	nonRootUser := int64(65532)
 	readOnlyRoot := true
 	allowPrivilegeEscalation := false
@@ -323,7 +357,7 @@ func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.Namesp
 		status.Phase = databasev1alpha1.TerzoPhaseDegraded
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse,
-			Reason: "PrerequisiteMissing", Message: message, ObservedGeneration: generation,
+			Reason: reasonPrerequisiteMissing, Message: message, ObservedGeneration: generation,
 		})
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse,
@@ -331,8 +365,34 @@ func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.Namesp
 		})
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionTrue,
-			Reason: "PrerequisiteMissing", Message: message, ObservedGeneration: generation,
+			Reason: reasonPrerequisiteMissing, Message: message, ObservedGeneration: generation,
 		})
+	})
+}
+
+func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas int32, suspended bool) error {
+	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
+		flightPort, secondoPort := ports(instance)
+		status.ObservedGeneration = instance.Generation
+		status.ServiceName = instance.Name
+		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
+		status.SecondoEndpoint = fmt.Sprintf("tcp://%s.%s.svc:%d", instance.Name, instance.Namespace, secondoPort)
+		if status.EffectiveImage == "" {
+			status.EffectiveImage = instance.Spec.Image
+		}
+
+		if suspended {
+			status.Phase = databasev1alpha1.TerzoPhaseSuspended
+			status.ReadyReplicas = 0
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: reasonInstanceSuspended, Message: "The Terzo instance is intentionally suspended with zero replicas", ObservedGeneration: instance.Generation})
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse, Reason: "Suspended", Message: "The StatefulSet is scaled to zero replicas with durable PVC retained", ObservedGeneration: instance.Generation})
+		} else {
+			status.Phase = databasev1alpha1.TerzoPhaseProgressing
+			status.ReadyReplicas = readyReplicas
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: reasonInstanceSuspended, Message: "The Terzo instance is scaling down to zero replicas", ObservedGeneration: instance.Generation})
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: "Suspending", Message: "Scaling the StatefulSet down to zero replicas", ObservedGeneration: instance.Generation})
+		}
+		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: reasonAsExpected, Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
 	})
 }
 
@@ -357,7 +417,7 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: "WorkloadNotReady", Message: "Waiting for the StatefulSet replica to become ready", ObservedGeneration: instance.Generation})
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: "Reconciling", Message: "The workload has been applied and is converging", ObservedGeneration: instance.Generation})
 		}
-		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: "AsExpected", Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
+		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: reasonAsExpected, Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
 	})
 }
 

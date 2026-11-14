@@ -153,7 +153,9 @@ spec:
                     type: string
                 type: object
               storage:
-                description: Storage configures the durable database volume.
+                description: |-
+                  Storage configures the durable database volume.
+                  IRREVERSIBLE: storage size and class cannot be mutated in place in v1alpha1.
                 properties:
                   retentionPolicy:
                     default: Retain
@@ -182,6 +184,12 @@ spec:
                 - message: storage is immutable in v1alpha1; create a new Terzo instance
                     to change it
                   rule: self == oldSelf
+              suspended:
+                default: false
+                description: |-
+                  Suspended pauses the Terzo server workload by scaling its StatefulSet to zero
+                  replicas while preserving the durable data PersistentVolumeClaim and Services.
+                type: boolean
               tlsSecretName:
                 description: |-
                   TLSSecretName references a TLS Secret containing tls.crt and tls.key.
@@ -278,6 +286,7 @@ spec:
                 - Pending
                 - Progressing
                 - Ready
+                - Suspended
                 - Degraded
                 type: string
               readyReplicas:

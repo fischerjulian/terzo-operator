@@ -6,10 +6,13 @@ per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
 follows the DataSmithOS operator stack pinned at `v0.117.0`.
 
-The current `v1alpha1` scope (`v0.5.11`) creates:
+The current `v1alpha1` scope (`v0.6.0`) creates:
 
 - a single-replica StatefulSet with a persistent volume and configurable PVC
   retention policy (`Retain` default, `Delete` optional);
+- deliberate Stop/Start service instance lifecycle (`UC-SSI`, `spec.suspended`)
+  that scales the StatefulSet to zero replicas while retaining `data-<name>-0`
+  (`Phase=Suspended`, `Reason=InstanceSuspended`) and resumes back to `Ready`;
 - an internal headless Service and a client-facing Service;
 - Arrow Flight SQL and SECONDO-compatible endpoints;
 - optional user authentication and Flight SQL TLS from existing Secrets, with
@@ -21,16 +24,19 @@ The current `v1alpha1` scope (`v0.5.11`) creates:
   StatefulSet readiness (`Containers[0].Image == desiredImage` and
   `currentRevision == updateRevision`) and `status.effectiveImage` preserved on
   the active image while `Progressing`;
-- restricted `batch/v1` Jobs for archiving (`TerzoBackup`) and recovering
-  (`TerzoRestore`) database state on persistent volumes;
-- progress, availability, and degraded conditions with Kubernetes Events.
+- restricted `batch/v1` Jobs for archiving (`TerzoBackup`), safe backup deletion
+  with active-restore dependency guard (`UC-DBK`, `spec.deletionPolicy: Retain|Delete`,
+  finalizer `database.terzo.io/backup-cleanup`, `Reason=BackupInUseByRestore`,
+  and cleanup Job `terzobackup-cleanup-<name>`), and recovering (`TerzoRestore`)
+  database state on persistent volumes;
+- progress, availability, suspended, and degraded conditions with Kubernetes Events.
 
-This release (`v0.5.11`) does **not** claim multi-replica HA, generated
+This release (`v0.6.0`) does **not** claim multi-replica HA, generated
 credentials, or automatic external certificate issuance. Semantic database
 readiness, backup/restore recovery, and stateful upgrade/rollback are verified
 by executing real Terzo queries in `test/e2e` and `tryout`. See
-[the use-case tree](.datasmith/use-case-tree.yaml) for the precise capability
-boundary.
+[the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
+DataSmithOS capability boundary.
 
 ## Install
 
@@ -215,6 +221,7 @@ disposable sandbox, and kubectl/kustomize.
 
 ```sh
 make generate manifests
+make test-unit
 make test
 make test-race
 make check-coverage
@@ -224,9 +231,10 @@ make vulncheck
 make verify-generated
 ```
 
-`make test` is the primary test command. Detailed claims and exclusions are in
-[docs/testing.md](docs/testing.md). The local sandbox is documented in
-[tryout/README.md](tryout/README.md).
+`make test` is the primary test command (`make test-unit` runs the fast
+fake-client controller suite without `envtest` `etcd`). Detailed claims and
+exclusions are in [docs/testing.md](docs/testing.md). The local sandbox is
+documented in [tryout/README.md](tryout/README.md).
 
 ## Release artifacts
 
@@ -234,12 +242,12 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.5.11
+make verify-release TAG=v0.6.0
 ```
 
 These commands generate and validate `dist/install.yaml` alongside
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-16/bundle.yaml](evidence/slice-16/bundle.yaml) (`make verify-release`
+[evidence/slice-17/bundle.yaml](evidence/slice-17/bundle.yaml) (`make verify-release`
 verifies that `dist/install.yaml` is non-empty, pins the manager image by
 `sha256` digest, matches a fresh `kustomize build` of `config/default` with
 `@set -e;` on GNU Make 3.81, and runs `kubectl apply --dry-run=client` when a

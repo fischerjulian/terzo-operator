@@ -1,1 +1,4 @@
-75.0
+# Controller statement coverage baseline (%) and allowed regression tolerance (%).
+# Format: <baseline_percent> <tolerance_percent>
+# Derived from: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out
+75.0 0.0

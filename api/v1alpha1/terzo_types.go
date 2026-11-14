@@ -24,13 +24,14 @@ import (
 )
 
 // TerzoPhase is a concise summary of the instance lifecycle.
-// +kubebuilder:validation:Enum=Pending;Progressing;Ready;Degraded
+// +kubebuilder:validation:Enum=Pending;Progressing;Ready;Suspended;Degraded
 type TerzoPhase string
 
 const (
 	TerzoPhasePending     TerzoPhase = "Pending"
 	TerzoPhaseProgressing TerzoPhase = "Progressing"
 	TerzoPhaseReady       TerzoPhase = "Ready"
+	TerzoPhaseSuspended   TerzoPhase = "Suspended"
 	TerzoPhaseDegraded    TerzoPhase = "Degraded"
 )
 
@@ -78,9 +79,16 @@ type TerzoSpec struct {
 	ImagePullPolicy corev1.PullPolicy `json:"imagePullPolicy,omitempty"`
 
 	// Storage configures the durable database volume.
+	// IRREVERSIBLE: storage size and class cannot be mutated in place in v1alpha1.
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storage is immutable in v1alpha1; create a new Terzo instance to change it"
 	// +optional
 	Storage TerzoStorageSpec `json:"storage,omitempty"`
+
+	// Suspended pauses the Terzo server workload by scaling its StatefulSet to zero
+	// replicas while preserving the durable data PersistentVolumeClaim and Services.
+	// +kubebuilder:default:=false
+	// +optional
+	Suspended bool `json:"suspended,omitempty"`
 
 	// Resources declares CPU and memory requests and limits for Terzo.
 	// +optional

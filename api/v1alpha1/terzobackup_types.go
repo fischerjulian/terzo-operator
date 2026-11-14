@@ -31,15 +31,37 @@ const (
 	TerzoBackupPhaseFailed    TerzoBackupPhase = "Failed"
 )
 
+// TerzoBackupDeletionPolicy controls whether the backup archive on the PVC is
+// retained or removed by a cleanup Job when the TerzoBackup resource is deleted.
+// +kubebuilder:validation:Enum=Retain;Delete
+type TerzoBackupDeletionPolicy string
+
+const (
+	TerzoBackupDeletionPolicyRetain TerzoBackupDeletionPolicy = "Retain"
+	TerzoBackupDeletionPolicyDelete TerzoBackupDeletionPolicy = "Delete"
+)
+
 // TerzoBackupSpec defines the desired state of TerzoBackup.
 type TerzoBackupSpec struct {
 	// InstanceName is the name of the Terzo instance in the same namespace to back up.
+	// IRREVERSIBLE: a backup record is permanently bound to its source Terzo instance.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="instanceName is immutable"
 	InstanceName string `json:"instanceName"`
 
 	// StorageClaimName is the PersistentVolumeClaim where the backup archive is written.
+	// IRREVERSIBLE: the target backup PVC cannot be changed after creation.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageClaimName is immutable"
 	StorageClaimName string `json:"storageClaimName"`
+
+	// DeletionPolicy controls whether deleting the TerzoBackup CR retains the
+	// archive on the backup PVC (Retain, default) or runs a cleanup Job to remove
+	// /backup/<name>.tar.gz before releasing the finalizer (Delete).
+	// +kubebuilder:validation:Enum=Retain;Delete
+	// +kubebuilder:default:=Retain
+	// +optional
+	DeletionPolicy TerzoBackupDeletionPolicy `json:"deletionPolicy,omitempty"`
 }
 
 // TerzoBackupStatus defines the observed state of TerzoBackup.

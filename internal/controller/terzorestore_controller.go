@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -53,6 +52,18 @@ type TerzoRestoreReconciler struct {
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch
 
 // Reconcile drives one TerzoRestore toward completion via an owned restricted batch/v1 Job.
+//
+// Pre-conditions: the TerzoRestore CR has passed structural API validation, the
+// target Terzo instance exists in the same namespace, and the referenced
+// TerzoBackup exists in phase Succeeded with a non-empty status.artifactPath.
+// Post-conditions: an owned restricted batch/v1 restore Job extracts
+// status.artifactPath from /backup onto data-<instanceName>-0 at
+// /var/lib/terzo and status records Succeeded, Running, or Failed.
+// Invariants: immutable spec fields (instanceName, backupName) are never
+// mutated, missing or unfinished backups fail fast without spawning a Job, and
+// status updates use retry.RetryOnConflict.
+// Reconcile-trigger conditions: TerzoRestore CR create/update/delete or owned
+// batch/v1 Job status changes.
 func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx).WithValues("terzorestore", req.NamespacedName)
 	restore := &databasev1alpha1.TerzoRestore{}
@@ -67,7 +78,7 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonPrerequisiteMissing, err.Error()); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 	}
 
 	jobKey := types.NamespacedName{Namespace: restore.Namespace, Name: restoreJobName(restore.Name)}
@@ -105,7 +116,7 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err := r.setRestoreRunningStatus(ctx, req.NamespacedName, restore.Generation); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
 }
 
 func (r *TerzoRestoreReconciler) validateRestorePrerequisites(
@@ -141,17 +152,13 @@ func (r *TerzoRestoreReconciler) desiredRestoreJob(
 	backup *databasev1alpha1.TerzoBackup,
 ) *batchv1.Job {
 	labels := labelsForRestore(restore)
-	command := []string{
-		"/bin/sh", "-ec",
-		fmt.Sprintf("tar -xzf %s -C %s", backup.Status.ArtifactPath, dataMountPath),
-	}
 	return buildRestrictedDataJob(
 		restoreJobName(restore.Name),
 		restore.Namespace,
 		labels,
 		instance,
 		"restore",
-		command,
+		shellCommand(fmt.Sprintf("tar -xzf %s -C %s", backup.Status.ArtifactPath, dataMountPath)),
 		restore.Spec.InstanceName,
 		false,
 		backup.Spec.StorageClaimName,

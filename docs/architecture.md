@@ -4,13 +4,21 @@ Three controllers reconcile three namespaced custom resource kinds in the
 `database.terzo.io/v1alpha1` group:
 
 1. `TerzoReconciler` reconciles a `Terzo` instance, which owns a client Service,
-   a headless Service, and a single-replica StatefulSet. The StatefulSet owns
-   its PVC (`data-<name>-0`) through `volumeClaimTemplates`.
+   a headless Service, and a StatefulSet (`replicas=1` when active, or
+   `replicas=0` with `Phase=Suspended` when `spec.suspended=true`). The
+   StatefulSet owns its PVC (`data-<name>-0`) through `volumeClaimTemplates` and
+   retains it across scale-down (`whenScaled: Retain`).
 2. `TerzoBackupReconciler` reconciles a `TerzoBackup`, validating that the
    target `Terzo` instance exists and creating an owned restricted `batch/v1`
    Job (`terzobackup-<name>`) that mounts `data-<instanceName>-0` read-only at
    `/var/lib/terzo` and `spec.storageClaimName` at `/backup`, archiving database
-   state to `/backup/<backupName>.tar.gz`.
+   state to `/backup/<backupName>.tar.gz`. When `spec.deletionPolicy: Delete` is
+   set, `TerzoBackupReconciler` attaches finalizer
+   `database.terzo.io/backup-cleanup`, blocks deletion with
+   `Reason=BackupInUseByRestore` if any `TerzoRestore` referencing the backup is
+   active (`Pending` or `Running`), and runs owned cleanup Job
+   `terzobackup-cleanup-<name>` (`rm -f /backup/<name>.tar.gz`) to completion
+   before releasing the finalizer.
 3. `TerzoRestoreReconciler` reconciles a `TerzoRestore`, validating that both
    the target `Terzo` instance and a `Succeeded` `TerzoBackup` exist before
    creating an owned restricted `batch/v1` Job (`terzorestore-<name>`) that
@@ -18,15 +26,23 @@ Three controllers reconcile three namespaced custom resource kinds in the
    `/var/lib/terzo`.
 
 Reconciliation is level-driven and uses deterministic child names, owner
-references, and conflict-safe status updates (`retry.RetryOnConflict`).
+references, Principle 11 contract doc-blocks (`Pre-conditions:`,
+`Post-conditions:`, `Invariants:`, `Reconcile-trigger conditions:`), named
+requeue duration constants (`requeuePrerequisiteDelay`, `requeueWorkloadDelay`,
+`requeueProgressDelay`), `// IRREVERSIBLE:` + CEL `XValidation` immutability on
+storage and backup/restore target fields, and conflict-safe status updates
+(`retry.RetryOnConflict`).
 `TerzoReconciler` uses server-side apply under the `terzo-operator` field
 manager and watches the CR, owned Services/StatefulSets, and Secrets referenced
 by a CR. Missing Secret, instance, or backup prerequisites produce a
 `Degraded`/`Failed` status with reason `PrerequisiteMissing` and a bounded
 requeue; they do not create a predictably failing workload or Job.
 
-No finalizer is used because every managed resource in this version is inside
-Kubernetes and carries an owner reference. PVC retention semantics on deletion
+No finalizer is used on `Terzo` or `TerzoRestore` because every managed
+resource is inside Kubernetes and carries an owner reference; `TerzoBackup`
+attaches `database.terzo.io/backup-cleanup` only when `spec.deletionPolicy` is
+`Delete` so on-PVC archive deletion and active-restore dependency checks
+complete before CR removal. PVC retention semantics on instance deletion
 are explicitly controlled via `spec.storage.retentionPolicy` (`Retain` by
 default, or `Delete` when configured), which maps to the StatefulSet
 `persistentVolumeClaimRetentionPolicy.whenDeleted` setting (`whenScaled` is

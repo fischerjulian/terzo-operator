@@ -394,6 +394,41 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
 	})
 
+	It("suspends and resumes a Terzo instance while retaining its PVC (UC-SSI)", func() {
+		key := types.NamespacedName{Name: "suspendable", Namespace: testNamespace}
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image:     testTerzoImage,
+				Suspended: true,
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		res, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(BeZero())
+
+		statefulSet := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(statefulSet.Spec.Replicas).NotTo(BeNil())
+		Expect(*statefulSet.Spec.Replicas).To(Equal(int32(0)))
+		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled).To(Equal(appsv1.RetainPersistentVolumeClaimRetentionPolicyType))
+
+		Expect(k8sClient.Get(ctx, key, instance)).To(Succeed())
+		Expect(instance.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseSuspended))
+		Expect(instance.Status.ReadyReplicas).To(Equal(int32(0)))
+
+		instance.Spec.Suspended = false
+		Expect(k8sClient.Update(ctx, instance)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, statefulSet)).To(Succeed())
+		Expect(*statefulSet.Spec.Replicas).To(Equal(int32(1)))
+
+		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
+	})
+
 	It("reconciles TerzoBackup prerequisites, restricted batch/v1 Job creation, and Succeeded/Failed transitions", func() {
 		backupReconciler := &TerzoBackupReconciler{
 			Client:   k8sClient,

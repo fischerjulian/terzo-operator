@@ -17,7 +17,7 @@ test_interface:
   primary_command: make test
   primary_command_scope: all_default_suites
   full_command: make test-all
-  fast_command: make test-controller
+  fast_command: make test-unit
   ci_entrypoint: .github/workflows/test.yml
   prerequisites:
     - Go 1.26.11 or newer
@@ -28,10 +28,10 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-11-14"
   last_reviewed_by: devctl
-  review_reason: release-v0.5.11
+  review_reason: release-v0.6.0
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.5.11
+  last_release_ref_checked: v0.6.0
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -41,7 +41,7 @@ gate_interface:
     - gate_id: baseline-lint-quality
       entry_point: make lint
     - gate_id: touched-package-functional-tests
-      entry_point: make test-controller
+      entry_point: make test-unit
     - gate_id: broader-package-non-regression
       entry_point: make test
     - gate_id: generated-artifact-consistency
@@ -49,9 +49,15 @@ gate_interface:
     - gate_id: envtest-controller-behavior
       entry_point: make test-controller
     - gate_id: condition-status-truthfulness
-      entry_point: make test-controller
+      entry_point: make test-unit
     - gate_id: semantic-artifact-validation
-      entry_point: make test-controller
+      entry_point: make test-unit
+    - gate_id: finalizer-and-delete-safety
+      entry_point: make test-unit
+    - gate_id: reconcile-safety
+      entry_point: make test-unit
+    - gate_id: engineering-discipline-posture
+      entry_point: make lint
     - gate_id: source-level-security-scan
       entry_point: make security
     - gate_id: dependency-vulnerability-scan
@@ -59,7 +65,7 @@ gate_interface:
     - gate_id: coverage-non-regression
       entry_point: make check-coverage
     - gate_id: race-safety
-      entry_point: make test-race
+      entry_point: make test-unit
     - gate_id: install-smoke
       entry_point: make test-e2e
     - gate_id: upgrade-smoke
@@ -71,12 +77,57 @@ gate_interface:
     - .github/workflows/lint.yml
     - .github/workflows/test-e2e.yml
 suites:
+  - id: controller-unit
+    title: Fast fake-client controller unit suite
+    type: unit
+    layer: L1_unit
+    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI, spec.suspended), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK, BackupInUseByRestore) plus cleanup Job (terzobackup-cleanup-<name>), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
+    proves: All three reconcilers create the declared Kubernetes resources, enforce prerequisite and active-restore guards, manage backup cleanup finalizers, and publish truthful conditions under race detection.
+    does_not_prove: CRD CEL admission enforcement on a live kube-apiserver or real Terzo binary execution.
+    command: make test-unit
+    cadence: local
+    required_for_claims:
+      - terzo.create.prerequisites
+      - terzo.create.runtime
+      - terzo.reconcile
+      - terzo.update
+      - terzo.delete
+      - terzo.stop-start
+      - terzo.health
+      - terzo.transport-security
+      - terzo.backup
+      - terzo.delete-backup
+      - terzo.restore
+    included_in_primary_command: true
+    evidence_output: cover.out and Go test -v -race output
+    paths:
+      - internal/controller/controller_unit_test.go
+    use_case_tree_node_refs:
+      - terzo.create.prerequisites
+      - terzo.create.runtime
+      - terzo.reconcile
+      - terzo.update
+      - terzo.delete
+      - terzo.stop-start
+      - terzo.health
+      - terzo.transport-security
+      - terzo.backup
+      - terzo.delete-backup
+      - terzo.restore
+    quality_gate_refs:
+      - touched-package-functional-tests
+      - condition-status-truthfulness
+      - semantic-artifact-validation
+      - finalizer-and-delete-safety
+      - reconcile-safety
+      - race-safety
+      - coverage-non-regression
   - id: controller-envtest
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, backup/restore Job reconciliation, and generated artifacts against a real API server.
-    proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, Stop/Start instance (UC-SSI), backup/restore Job reconciliation, and generated artifacts against a real API server.
+    proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths against envtest kube-apiserver.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
     cadence: local
@@ -86,9 +137,11 @@ suites:
       - terzo.reconcile
       - terzo.update
       - terzo.delete
+      - terzo.stop-start
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.delete-backup
       - terzo.restore
     included_in_primary_command: true
     evidence_output: cover.out and Go test output
@@ -100,9 +153,11 @@ suites:
       - terzo.reconcile
       - terzo.update
       - terzo.delete
+      - terzo.stop-start
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.delete-backup
       - terzo.restore
     quality_gate_refs:
       - envtest-controller-behavior

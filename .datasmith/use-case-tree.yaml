@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-11-14"
   last_reviewed_by: po
-  review_reason: release-v0.5.11
+  review_reason: release-v0.6.0
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.5.11
+  last_release_ref_checked: v0.6.0
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -35,6 +35,7 @@ use_cases:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
     evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
       - tryout/tryout-test.sh
@@ -82,11 +83,15 @@ use_cases:
     meaning: Repeated reconciles must converge without duplicate children or stale optimistic status.
     service_design: >
       Deterministic names, owner references, server-side apply, owned-resource
-      watches, Secret watches, bounded requeues, and conflict-safe status writes
-      make the level-driven loop re-entrant.
+      watches, Secret watches, Restore watches for backup deletion guards,
+      named bounded requeue delays, Principle 11 Reconcile contract doc-blocks,
+      and conflict-safe status writes make the level-driven loops re-entrant.
     implementation_refs:
       - internal/controller/terzo_controller.go
+      - internal/controller/terzobackup_controller.go
+      - internal/controller/terzorestore_controller.go
     evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
   - id: terzo.update
     canon_ref:
@@ -95,9 +100,9 @@ use_cases:
     title: Update a Terzo instance
     applicability: in_scope
     realization_status: usable
-    meaning: Image, resource, port, TLS, and authentication changes should roll out safely.
+    meaning: Image, resource, port, TLS, authentication, and suspension changes should roll out safely.
     service_design: >
-      Mutable spec fields (image, resources, ports, Service type, and
+      Mutable spec fields (image, suspended, resources, ports, Service type, and
       authentication/TLS Secret references) reconcile into the StatefulSet and
       Services. Metadata-only SHA-256 digests computed over secret.Name,
       secret.UID, and secret.ResourceVersion after validating non-empty required
@@ -106,15 +111,13 @@ use_cases:
       Secret rotation, and cache-safe revision-aware StatefulSet readiness
       (Containers[0].Image == desiredImage and currentRevision == updateRevision)
       reports Progressing while preserving status.effectiveImage on the active
-      image until upgrades and rollbacks converge to Ready. Stateful in-place
-      operand rollout and rollback preserving database contents are verified in
-      envtest and in Kind E2E with a re-tagged local image (not cross-version
-      binary migration or operator-to-operator upgrade). Storage configuration
-      remains immutable in v1alpha1.
+      image until upgrades and rollbacks converge to Ready. Storage configuration
+      is marked // IRREVERSIBLE: with CEL XValidation immutability in v1alpha1.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
     evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
   - id: terzo.delete
@@ -133,30 +136,173 @@ use_cases:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
     evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
-  - id: terzo.health
+  - id: terzo.stop-start
     canon_ref:
-      code: UC-HOB
-      path: use-cases/standard/health-observability-baseline.md
-    title: Surface health and lifecycle state
+      code: UC-SSI
+      path: use-cases/standard/stop-start-service-instance.md
+    title: Stop and start a Terzo service instance
     applicability: in_scope
     realization_status: usable
-    meaning: Operators need actionable progress, available, and degraded signals.
+    meaning: Operators can deliberately pause a Terzo instance to zero compute replicas while retaining its durable PVC and later resume it to Ready.
     service_design: >
-      Conditions (Available, Progressing, Degraded), phase, endpoints,
-      effectiveImage (preserved on the active image during Progressing rollouts
-      and updated only when Ready), observedGeneration, revision-aware rollout
-      status, Kubernetes Events, controller metrics, and structured logs are
-      published and verified across create, blocked-prerequisite, upgrade,
-      rollback, backup, and restore paths.
+      Setting spec.suspended=true reconciles the owned StatefulSet to replicas=0
+      with WhenScaled=Retain so data-<name>-0 is preserved. While scaling down,
+      Terzo reports Phase=Progressing (Progressing=True, Reason=Suspending;
+      Available=False, Reason=InstanceSuspended); once ObservedGeneration >=
+      Generation and Replicas==0 && ReadyReplicas==0, Terzo reports
+      Phase=Suspended, ReadyReplicas=0, Available=False (Reason=InstanceSuspended),
+      Progressing=False (Reason=Suspended), Degraded=False (Reason=AsExpected),
+      and emits Normal event InstanceSuspended. Setting spec.suspended=false
+      scales the StatefulSet back to replicas=1 and converges back to Phase=Ready.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
-      - internal/controller/terzobackup_controller.go
-      - internal/controller/terzorestore_controller.go
     evidence_refs:
+      - internal/controller/controller_unit_test.go
+      - internal/controller/terzo_controller_test.go
+  - id: terzo.create-binding
+    canon_ref:
+      code: UC-CSB
+      path: use-cases/standard/create-service-binding.md
+    title: Create a Terzo service binding
+    applicability: deferred
+    realization_status: absent
+    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.0.
+    service_design: >
+      Consumers currently connect using the published status.flightEndpoint /
+      status.secondoEndpoint and externally provisioned usersSecretName /
+      tlsSecretName Secrets; dedicated ServiceBinding CRD and per-binding user
+      provisioning are deferred.
+  - id: terzo.delete-binding
+    canon_ref:
+      code: UC-DSB
+      path: use-cases/standard/delete-service-binding.md
+    title: Delete a Terzo service binding
+    applicability: deferred
+    realization_status: absent
+    meaning: Per-binding credential revocation is deferred alongside UC-CSB.
+    service_design: >
+      Because dedicated ServiceBinding resources are deferred in v0.6.0, access
+      revocation is currently performed by rotating the referenced usersSecretName
+      or tlsSecretName Secret (which triggers an automatic StatefulSet rollout via
+      database.terzo.io/secret-hash).
+  - id: terzo.backup
+    canon_ref:
+      code: UC-BKP
+      path: use-cases/standard/backup.md
+    title: Back up Terzo data
+    applicability: in_scope
+    realization_status: usable
+    meaning: Persistent data needs a recoverable artifact before production use.
+    service_design: >
+      A namespaced TerzoBackup CR (with immutable spec.instanceName and
+      spec.storageClaimName enforced via // IRREVERSIBLE: + CEL XValidation)
+      reconciles an owned restricted batch/v1 Job that mounts the instance PVC
+      (data-<instanceName>-0) read-only at /var/lib/terzo and the backup PVC at
+      /backup, archiving database state to /backup/<backupName>.tar.gz and
+      publishing status phase, conditions, artifactPath, and completedAt.
+    implementation_refs:
+      - api/v1alpha1/terzobackup_types.go
+      - internal/controller/terzobackup_controller.go
+    evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+  - id: terzo.scheduled-backup
+    canon_ref:
+      code: UC-SBK
+      path: use-cases/standard/scheduled-backup.md
+    title: Schedule recurring Terzo backups
+    applicability: deferred
+    realization_status: absent
+    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.0.
+    service_design: >
+      On-demand TerzoBackup CR creation is supported in v0.6.0; recurring
+      schedule definitions and automated retention pruning are deferred.
+  - id: terzo.delete-backup
+    canon_ref:
+      code: UC-DBK
+      path: use-cases/standard/delete-backup.md
+    title: Delete a Terzo backup safely
+    applicability: in_scope
+    realization_status: usable
+    meaning: Deleting a TerzoBackup must respect active restores and clean up or retain the archive on the backup PVC according to policy.
+    service_design: >
+      TerzoBackupSpec.DeletionPolicy defaults to Retain and optionally accepts
+      Delete. When DeletionPolicy=Delete, TerzoBackupReconciler attaches
+      finalizer database.terzo.io/backup-cleanup. On deletion, the controller
+      checks all TerzoRestore resources in the namespace (DBK-2): if any restore
+      referencing the backup is not in a terminal phase (Succeeded or Failed),
+      deletion is blocked with Degraded=True (Reason=BackupInUseByRestore) and
+      Warning event BackupInUseByRestore. Once unblocked, an owned restricted
+      batch/v1 cleanup Job (terzobackup-cleanup-<name>) removes
+      /backup/<name>.tar.gz and the finalizer is released only after the cleanup
+      Job succeeds.
+    implementation_refs:
+      - api/v1alpha1/terzobackup_types.go
+      - internal/controller/terzobackup_controller.go
+    evidence_refs:
+      - internal/controller/controller_unit_test.go
+      - internal/controller/terzo_controller_test.go
+  - id: terzo.restore
+    canon_ref:
+      code: UC-RST
+      path: use-cases/standard/restore.md
+    title: Restore Terzo data
+    applicability: in_scope
+    realization_status: usable
+    meaning: Restore must prove exact data recovery through a real client.
+    service_design: >
+      A namespaced TerzoRestore CR (with immutable spec.instanceName and
+      spec.backupName enforced via // IRREVERSIBLE: + CEL XValidation) validates
+      the target Terzo instance and a Succeeded TerzoBackup, reconciles an owned
+      restricted batch/v1 Job extracting the backup archive from /backup onto
+      data-<instanceName>-0 at /var/lib/terzo, and publishes status phase,
+      conditions, restoredFrom, and completedAt.
+    implementation_refs:
+      - api/v1alpha1/terzorestore_types.go
+      - internal/controller/terzorestore_controller.go
+    evidence_refs:
+      - internal/controller/controller_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
+  - id: terzo.pitr
+    canon_ref:
+      code: UC-PITR
+      path: use-cases/standard/point-in-time-recovery.md
+    title: Point-in-time recovery for Terzo
+    applicability: unsupported
+    realization_status: absent
+    meaning: Continuous WAL/journal archiving and sub-snapshot timestamp replay are not supported by the single-node Terzo engine contract in v1alpha1.
+    service_design: >
+      Recovery is archive-boundary-based via TerzoBackup and TerzoRestore;
+      point-in-time log replay is unsupported.
+  - id: terzo.disaster-recovery
+    canon_ref:
+      code: UC-DR
+      path: use-cases/standard/disaster-recovery.md
+    title: Multi-site disaster recovery for Terzo
+    applicability: deferred
+    realization_status: absent
+    meaning: Cross-cluster or cross-region backup replication and site cutover orchestration are deferred.
+    service_design: >
+      TerzoBackup and TerzoRestore operate on namespace-local PersistentVolumeClaims
+      within a single Kubernetes cluster; off-site object-storage replication and
+      automated disaster-recovery cutover are deferred.
+  - id: terzo.fork-clone-migration
+    canon_ref:
+      code: UC-FCM
+      path: use-cases/standard/fork-clone-migration.md
+    title: Fork, clone, or migrate a Terzo instance
+    applicability: deferred
+    realization_status: absent
+    meaning: Dedicated side-by-side clone/fork orchestration and live migration cutover are deferred.
+    service_design: >
+      While a new Terzo instance can be seeded from an existing TerzoBackup via
+      TerzoRestore, first-class fork/clone/migration workflows and cutover
+      semantics are deferred beyond v0.6.0.
   - id: terzo.transport-security
     canon_ref:
       code: UC-TLS
@@ -179,46 +325,7 @@ use_cases:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
     evidence_refs:
-      - internal/controller/terzo_controller_test.go
-      - test/e2e/e2e_test.go
-  - id: terzo.backup
-    canon_ref:
-      code: UC-BKP
-      path: use-cases/standard/backup.md
-    title: Back up Terzo data
-    applicability: in_scope
-    realization_status: usable
-    meaning: Persistent data needs a recoverable artifact before production use.
-    service_design: >
-      A namespaced TerzoBackup CR reconciles an owned restricted batch/v1 Job
-      that mounts the instance PVC (data-<instanceName>-0) at /var/lib/terzo
-      and the backup PVC at /backup, archiving database state to
-      /backup/<backupName>.tar.gz and publishing status phase, conditions,
-      artifactPath, and completedAt.
-    implementation_refs:
-      - api/v1alpha1/terzobackup_types.go
-      - internal/controller/terzobackup_controller.go
-    evidence_refs:
-      - internal/controller/terzo_controller_test.go
-      - test/e2e/e2e_test.go
-  - id: terzo.restore
-    canon_ref:
-      code: UC-RST
-      path: use-cases/standard/restore.md
-    title: Restore Terzo data
-    applicability: in_scope
-    realization_status: usable
-    meaning: Restore must prove exact data recovery through a real client.
-    service_design: >
-      A namespaced TerzoRestore CR validates the target Terzo instance and a
-      Succeeded TerzoBackup, reconciles an owned restricted batch/v1 Job
-      extracting the backup archive from /backup onto data-<instanceName>-0 at
-      /var/lib/terzo, and publishes status phase, conditions, restoredFrom, and
-      completedAt.
-    implementation_refs:
-      - api/v1alpha1/terzorestore_types.go
-      - internal/controller/terzorestore_controller.go
-    evidence_refs:
+      - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
   - id: terzo.ha
@@ -229,7 +336,117 @@ use_cases:
     applicability: unsupported
     realization_status: absent
     meaning: A single Terzo process has no demonstrated replication or failover contract.
-    service_design: The operator fixes replicas at one and makes no HA claim.
+    service_design: The operator fixes active replicas at one (or zero when suspended) and makes no HA claim.
+  - id: terzo.health
+    canon_ref:
+      code: UC-HOB
+      path: use-cases/standard/health-observability-baseline.md
+    title: Surface health and lifecycle state
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators need actionable progress, available, suspended, and degraded signals.
+    service_design: >
+      Conditions (Available, Progressing, Degraded), phase (Pending, Progressing,
+      Ready, Suspended, Degraded), endpoints, effectiveImage (preserved on the
+      active image during Progressing rollouts and updated only when Ready),
+      observedGeneration, revision-aware rollout status, active-restore backup
+      deletion guard (BackupInUseByRestore), Kubernetes Events, controller
+      metrics, and structured logs are published and verified across create,
+      blocked-prerequisite, suspend/resume, upgrade, rollback, backup,
+      backup-delete, and restore paths.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/terzo_controller.go
+      - internal/controller/terzobackup_controller.go
+      - internal/controller/terzorestore_controller.go
+    evidence_refs:
+      - internal/controller/controller_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/e2e_test.go
+  - id: terzo.integration-layer
+    canon_ref:
+      code: UC-INT
+      path: use-cases/standard/integration-layer.md
+    title: Project Terzo lifecycle intent across external integration layers
+    applicability: not_applicable
+    realization_status: absent
+    meaning: Terzo Operator reconciles cluster-local Kubernetes resources directly without bridging to an external cloud provider or OSBAPI/Klutch broker backend.
+    service_design: >
+      All three controllers (Terzo, TerzoBackup, TerzoRestore) reconcile native
+      Kubernetes StatefulSets, Services, PVCs, Secrets, and batch/v1 Jobs
+      directly in-cluster.
+  - id: terzo.upstream-release-response
+    canon_ref:
+      code: UC-URR
+      path: use-cases/standard/upstream-release-response.md
+    title: Respond to upstream Terzo and Go toolchain releases
+    applicability: in_scope
+    realization_status: partial
+    meaning: Upstream Go/module CVEs and operand releases are tracked and remediated through pinned builds, govulncheck gates, and release manifests.
+    service_design: >
+      Go toolchain and base images are pinned by version and sha256 digest in
+      Dockerfile and go.mod, checked via make vulncheck (govulncheck) and make
+      verify-release, and recorded in release-manifest.yaml; automated upstream
+      watcher triggers remain manual in pipeline_stages.detect/assess.
+    implementation_refs:
+      - Dockerfile
+      - Makefile
+      - release-manifest.yaml
+    evidence_refs:
+      - evidence/slice-17/bundle.yaml
+  - id: terzo.maintenance-window
+    canon_ref:
+      code: UC-MWM
+      path: use-cases/standard/maintenance-window-management.md
+    title: Defer disruptive Terzo operations to declared maintenance windows
+    applicability: deferred
+    realization_status: absent
+    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.0.
+    service_design: >
+      Spec updates (such as image changes or spec.suspended toggles) reconcile
+      immediately upon CR update; declarative maintenance-window scheduling and
+      deferral are deferred.
+  - id: terzo.product-documentation
+    canon_ref:
+      code: UC-PD
+      path: use-cases/standard/product-documentation.md
+    title: Maintain docs-as-code product documentation and agent guide
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operator installation, lifecycle operations, architecture, testing, sandbox usage, and agent rules are co-located and kept current with each release.
+    service_design: >
+      README.md, AGENTS.md, docs/architecture.md, docs/testing.md, tryout/README.md,
+      config/samples/, .datasmith/use-case-tree.yaml, and .datasmith/test-manifest.yaml
+      are maintained in-repo and reviewed on every release slice.
+    implementation_refs:
+      - README.md
+      - AGENTS.md
+      - docs/architecture.md
+      - docs/testing.md
+      - tryout/README.md
+    evidence_refs:
+      - evidence/slice-17/bundle.yaml
+  - id: terzo.product-delivery
+    canon_ref:
+      code: UC-PDP
+      path: use-cases/standard/product-delivery-to-production.md
+    title: Deliver Terzo Operator through bounded slices and release artifacts
+    applicability: in_scope
+    realization_status: partial
+    meaning: Product delivery progresses through bounded, evidence-backed slices with digest-pinned install manifests and honest scaffolding-vs-production claims.
+    service_design: >
+      Delivered under the operator-sdk-go-v1 stack triplet with dist/install.yaml,
+      release-manifest.yaml, make verify-release, .datasmith/test-manifest.yaml,
+      and per-slice evidence bundles in evidence/slice-*/bundle.yaml while
+      explicitly declaring development service-class limits and unsealed local
+      supply-chain stages.
+    implementation_refs:
+      - Makefile
+      - release-manifest.yaml
+      - dist/install.yaml
+      - .datasmith/test-manifest.yaml
+    evidence_refs:
+      - evidence/slice-17/bundle.yaml
 notes:
-  - Authentication credential generation, external certificate issuance, and ServiceBinding resources remain outside the v0.5.11 scope.
+  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.0.
   - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.

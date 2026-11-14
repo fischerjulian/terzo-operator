@@ -7,21 +7,29 @@ the human entry point.
 
 `make test` regenerates CRDs and deep-copy code, runs formatting and `go vet`,
 starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
-Controller tests (`make test-controller`) verify the exact StatefulSet, Service,
-and restricted `batch/v1` Job shape across `Terzo`, `TerzoBackup`, and
-`TerzoRestore`, Secret and backup preconditions, Secret watch mapping
-(`requestsForSecret`), automatic Pod template metadata-only SHA-256 hash updates
-on Secret rotation (`database.terzo.io/secret-hash` over `Name`, `UID`, and
-`ResourceVersion` without hashing `Secret` data bytes), cache-safe
-revision-aware in-place upgrade and rollback readiness
-(`Containers[0].Image == desiredImage` and `currentRevision == updateRevision`)
-with `status.effectiveImage` preserved while `Progressing`, PVC
-`RetentionPolicy` (`Retain` default and `Delete` override), restricted container
-posture, condition semantics, and lifecycle transitions.
+`make test-unit` runs the fast `fake.Client` unit suite
+(`TestControllerUnitSuite` in `internal/controller/controller_unit_test.go`)
+with `-race` and coverage profiling without requiring `envtest` `etcd` port
+binding. Controller tests (`make test-unit` and `make test-controller`) verify
+the exact StatefulSet, Service, and restricted `batch/v1` Job shape across
+`Terzo`, `TerzoBackup`, and `TerzoRestore`, Secret and backup preconditions,
+Secret and Restore watch mapping (`requestsForSecret`, `requestsForRestore`),
+automatic Pod template metadata-only SHA-256 hash updates on Secret rotation
+(`database.terzo.io/secret-hash` over `Name`, `UID`, and `ResourceVersion`
+without hashing `Secret` data bytes), Stop/Start instance suspension and
+resumption (`UC-SSI`, `spec.suspended`), Delete Backup with active-restore
+dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and archive cleanup
+Job (`terzobackup-cleanup-<name>`), cache-safe revision-aware in-place upgrade
+and rollback readiness (`Containers[0].Image == desiredImage` and
+`currentRevision == updateRevision`) with `status.effectiveImage` preserved
+while `Progressing`, PVC `RetentionPolicy` (`Retain` default and `Delete`
+override), restricted container posture, condition semantics, and lifecycle
+transitions.
 
 `make test-race` runs the non-E2E suite with the Go race detector enabled.
 `make check-coverage` verifies that `internal/controller` statement coverage
-does not regress below `.datasmith/coverage-baseline.txt`.
+does not regress below the baseline and tolerance declared in
+`.datasmith/coverage-baseline.txt` (`75.0 0.0`).
 
 The envtest suite proves controller behavior against Kubernetes APIs. Semantic
 operand readiness, backup/restore round-trip execution, and stateful upgrade and
@@ -33,12 +41,13 @@ rollback are verified by the cluster suites below.
 make fmt-check
 make vet
 make lint
+make test-unit
 make test-race
 make check-coverage
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.5.11
+make verify-release TAG=v0.6.0
 ```
 
 `verify-generated` fails if `make generate manifests` changes checked-in source

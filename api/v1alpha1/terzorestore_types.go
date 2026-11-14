@@ -34,11 +34,15 @@ const (
 // TerzoRestoreSpec defines the desired state of TerzoRestore.
 type TerzoRestoreSpec struct {
 	// InstanceName is the name of the target Terzo instance in the same namespace.
+	// IRREVERSIBLE: a restore operation cannot be retargeted to another Terzo instance.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="instanceName is immutable"
 	InstanceName string `json:"instanceName"`
 
 	// BackupName is the name of the TerzoBackup resource in the same namespace to restore from.
+	// IRREVERSIBLE: the source backup artifact for a restore operation is immutable.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="backupName is immutable"
 	BackupName string `json:"backupName"`
 }
 

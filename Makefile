@@ -120,6 +120,10 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 test-controller: manifests generate setup-envtest ## Run the controller envtest suite.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test ./internal/controller -coverprofile cover.out
 
+.PHONY: test-unit
+test-unit: ## Run the fast fake-client controller unit suite without envtest etcd.
+	go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out
+
 COVERAGE_BASELINE_FILE ?= .datasmith/coverage-baseline.txt
 
 .PHONY: test-race
@@ -128,15 +132,16 @@ test-race: manifests generate setup-envtest ## Run tests with the Go race detect
 
 .PHONY: check-coverage
 check-coverage: ## Verify controller statement coverage does not regress below .datasmith/coverage-baseline.txt.
-	@test -f cover.out || $(MAKE) test-controller
+	@test -f cover.out || $(MAKE) test-unit
 	@set -e; \
 	tmp_cov="$$(mktemp)"; \
 	trap 'rm -f "$$tmp_cov"' EXIT; \
 	awk 'NR==1 || /\/internal\/controller\//' cover.out > "$$tmp_cov"; \
 	actual="$$(go tool cover -func="$$tmp_cov" | awk '/^total:/ {gsub(/%/, "", $$3); print $$3}')"; \
 	baseline="$$(awk 'NF && $$1 !~ /^#/ {gsub(/%/, "", $$1); print $$1; exit}' $(COVERAGE_BASELINE_FILE))"; \
-	echo "Controller statement coverage: $${actual}% (baseline: $${baseline}%)"; \
-	awk -v actual="$$actual" -v baseline="$$baseline" 'BEGIN { if (actual + 0 < baseline + 0) { printf "coverage regression: %s%% < %s%%\n", actual, baseline; exit 1 } }'
+	tolerance="$$(awk 'NF && $$1 !~ /^#/ {gsub(/%/, "", $$2); print ($$2 == "" ? "0.0" : $$2); exit}' $(COVERAGE_BASELINE_FILE))"; \
+	echo "Controller statement coverage: $${actual}% (baseline: $${baseline}%, tolerance: $${tolerance}%)"; \
+	awk -v actual="$$actual" -v baseline="$$baseline" -v tolerance="$$tolerance" 'BEGIN { if ((actual + 0) + (tolerance + 0) < (baseline + 0)) { printf "coverage regression: %s%% + %s%% < %s%%\n", actual, tolerance, baseline; exit 1 } }'
 
 .PHONY: test-all
 test-all: test test-e2e ## Run default and disposable-cluster suites.

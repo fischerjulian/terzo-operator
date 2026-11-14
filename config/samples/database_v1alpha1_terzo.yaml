@@ -9,8 +9,10 @@ spec:
   # Replace this example with a published Terzo image. Pin a digest in
   # production so a reconcile cannot pull different bytes under the same tag.
   image: ghcr.io/fischerjulian/terzo:v0.1.0
+  suspended: false
   storage:
     size: 10Gi
+    retentionPolicy: Retain
   resources:
     requests:
       cpu: 100m

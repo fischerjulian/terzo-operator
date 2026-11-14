@@ -20,7 +20,6 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -34,22 +33,27 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	databasev1alpha1 "github.com/fischerjulian/terzo-operator/api/v1alpha1"
 )
 
 const (
-	backupVolumeName          = "backup"
-	dataMountPath             = "/var/lib/terzo"
-	backupMountPath           = "/backup"
-	reasonPrerequisiteMissing = "PrerequisiteMissing"
-	reasonAsExpected          = "AsExpected"
-	reasonJobFailed           = "JobFailed"
-	labelAppName              = "app.kubernetes.io/name"
-	labelAppInstance          = "app.kubernetes.io/instance"
-	labelAppManagedBy         = "app.kubernetes.io/managed-by"
-	labelTerzoInstance        = "database.terzo.io/instance"
+	backupVolumeName           = "backup"
+	dataMountPath              = "/var/lib/terzo"
+	backupMountPath            = "/backup"
+	backupCleanupFinalizer     = "database.terzo.io/backup-cleanup"
+	reasonPrerequisiteMissing  = "PrerequisiteMissing"
+	reasonAsExpected           = "AsExpected"
+	reasonJobFailed            = "JobFailed"
+	reasonBackupInUseByRestore = "BackupInUseByRestore"
+	defaultCleanupImage        = "ghcr.io/fischerjulian/terzo:latest"
+	labelAppName               = "app.kubernetes.io/name"
+	labelAppInstance           = "app.kubernetes.io/instance"
+	labelAppManagedBy          = "app.kubernetes.io/managed-by"
+	labelTerzoInstance         = "database.terzo.io/instance"
 )
 
 // TerzoBackupReconciler reconciles a TerzoBackup object.
@@ -65,12 +69,35 @@ type TerzoBackupReconciler struct {
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch
 
-// Reconcile drives one TerzoBackup toward completion via an owned restricted batch/v1 Job.
+// Reconcile drives one TerzoBackup toward completion via an owned restricted batch/v1 Job
+// and coordinates safe archive cleanup on deletion when DeletionPolicy=Delete.
+//
+// Pre-conditions: the TerzoBackup CR has passed structural API validation and
+// references an existing Terzo instance in the same namespace; when deleting a
+// finalizer-guarded backup, no TerzoRestore referencing the backup is in a
+// non-terminal phase (Pending or Running).
+// Post-conditions: an owned restricted batch/v1 backup Job archives
+// /var/lib/terzo to /backup/<name>.tar.gz and status records Succeeded,
+// Running, or Failed; on deletion with DeletionPolicy=Delete, an owned cleanup
+// Job removes /backup/<name>.tar.gz before the finalizer is released.
+// Invariants: immutable spec fields (instanceName, storageClaimName) are never
+// mutated, active restores block backup deletion with Reason=BackupInUseByRestore,
+// and status updates use retry.RetryOnConflict.
+// Reconcile-trigger conditions: TerzoBackup CR create/update/delete, owned
+// batch/v1 Job status changes, or TerzoRestore status transitions.
 func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx).WithValues("terzobackup", req.NamespacedName)
 	backup := &databasev1alpha1.TerzoBackup{}
 	if err := r.Get(ctx, req.NamespacedName, backup); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	if !backup.DeletionTimestamp.IsZero() {
+		return r.reconcileBackupDeletion(ctx, req.NamespacedName, backup)
+	}
+
+	if err := r.ensureBackupFinalizer(ctx, backup); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	instance := &databasev1alpha1.Terzo{}
@@ -85,7 +112,7 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if statusErr := r.setBackupFailedStatus(ctx, req.NamespacedName, backup.Generation, reasonPrerequisiteMissing, msg); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
-		return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
+		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 	}
 
 	jobKey := types.NamespacedName{Namespace: backup.Namespace, Name: backupJobName(backup.Name)}
@@ -124,28 +151,173 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.setBackupRunningStatus(ctx, req.NamespacedName, backup.Generation); err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
+}
+
+func (r *TerzoBackupReconciler) ensureBackupFinalizer(ctx context.Context, backup *databasev1alpha1.TerzoBackup) error {
+	wantFinalizer := backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete
+	hasFinalizer := controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer)
+	if wantFinalizer && !hasFinalizer {
+		controllerutil.AddFinalizer(backup, backupCleanupFinalizer)
+		if err := r.Update(ctx, backup); err != nil {
+			return fmt.Errorf("add backup cleanup finalizer: %w", err)
+		}
+	} else if !wantFinalizer && hasFinalizer {
+		controllerutil.RemoveFinalizer(backup, backupCleanupFinalizer)
+		if err := r.Update(ctx, backup); err != nil {
+			return fmt.Errorf("remove backup cleanup finalizer: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *TerzoBackupReconciler) reconcileBackupDeletion(
+	ctx context.Context,
+	key types.NamespacedName,
+	backup *databasev1alpha1.TerzoBackup,
+) (ctrl.Result, error) {
+	log := logf.FromContext(ctx).WithValues("terzobackup", key)
+	if !controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer) {
+		return ctrl.Result{}, nil
+	}
+
+	activeRestore, err := r.findActiveRestoreForBackup(ctx, backup)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if activeRestore != nil {
+		msg := fmt.Sprintf("cannot delete backup %s while TerzoRestore %s is active", backup.Name, activeRestore.Name)
+		log.Info("backup deletion blocked by active restore", "restore", activeRestore.Name, "reason", msg)
+		r.event(backup, corev1.EventTypeWarning, reasonBackupInUseByRestore, msg)
+		if statusErr := r.setBackupDeletionBlockedStatus(ctx, key, backup.Generation, msg); statusErr != nil {
+			return ctrl.Result{}, statusErr
+		}
+		return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
+	}
+
+	if backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete {
+		done, res, err := r.reconcileBackupCleanupJob(ctx, key, backup)
+		if err != nil || !done {
+			return res, err
+		}
+	}
+
+	controllerutil.RemoveFinalizer(backup, backupCleanupFinalizer)
+	if err := r.Update(ctx, backup); err != nil {
+		return ctrl.Result{}, fmt.Errorf("remove backup cleanup finalizer after cleanup: %w", err)
+	}
+	return ctrl.Result{}, nil
+}
+
+func (r *TerzoBackupReconciler) findActiveRestoreForBackup(
+	ctx context.Context,
+	backup *databasev1alpha1.TerzoBackup,
+) (*databasev1alpha1.TerzoRestore, error) {
+	restores := &databasev1alpha1.TerzoRestoreList{}
+	if err := r.List(ctx, restores, client.InNamespace(backup.Namespace)); err != nil {
+		return nil, fmt.Errorf("list TerzoRestores in namespace %s: %w", backup.Namespace, err)
+	}
+	for i := range restores.Items {
+		restore := &restores.Items[i]
+		if restore.Spec.BackupName != backup.Name {
+			continue
+		}
+		if restore.Status.Phase != databasev1alpha1.TerzoRestorePhaseSucceeded &&
+			restore.Status.Phase != databasev1alpha1.TerzoRestorePhaseFailed {
+			return restore, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *TerzoBackupReconciler) reconcileBackupCleanupJob(
+	ctx context.Context,
+	key types.NamespacedName,
+	backup *databasev1alpha1.TerzoBackup,
+) (bool, ctrl.Result, error) {
+	cleanupKey := types.NamespacedName{Namespace: backup.Namespace, Name: backupCleanupJobName(backup.Name)}
+	cleanupJob := &batchv1.Job{}
+	if err := r.Get(ctx, cleanupKey, cleanupJob); err != nil {
+		if !apierrors.IsNotFound(err) {
+			return false, ctrl.Result{}, fmt.Errorf("get backup cleanup Job %s: %w", cleanupKey, err)
+		}
+		instance := r.resolveCleanupInstance(ctx, backup)
+		cleanupJob = r.desiredBackupCleanupJob(backup, instance)
+		if err := controllerutil.SetControllerReference(backup, cleanupJob, r.Scheme); err != nil {
+			return false, ctrl.Result{}, fmt.Errorf("set owner reference on backup cleanup Job: %w", err)
+		}
+		if err := r.Create(ctx, cleanupJob); err != nil {
+			r.event(backup, corev1.EventTypeWarning, "CleanupJobCreateFailed", err.Error())
+			return false, ctrl.Result{}, fmt.Errorf("create backup cleanup Job %s: %w", cleanupKey, err)
+		}
+	}
+
+	if cleanupJob.Status.Succeeded > 0 {
+		r.event(backup, corev1.EventTypeNormal, "BackupArtifactCleaned", fmt.Sprintf("Removed backup archive %s", backupArtifactPath(backup.Name)))
+		return true, ctrl.Result{}, nil
+	}
+	if cleanupJob.Status.Failed > 0 {
+		msg := fmt.Sprintf("backup cleanup Job %s failed", cleanupJob.Name)
+		if err := r.setBackupFailedStatus(ctx, key, backup.Generation, reasonJobFailed, msg); err != nil {
+			return false, ctrl.Result{}, err
+		}
+		r.event(backup, corev1.EventTypeWarning, "BackupCleanupFailed", msg)
+		return false, ctrl.Result{}, nil
+	}
+	return false, ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
+}
+
+func (r *TerzoBackupReconciler) resolveCleanupInstance(ctx context.Context, backup *databasev1alpha1.TerzoBackup) *databasev1alpha1.Terzo {
+	instance := &databasev1alpha1.Terzo{}
+	instanceKey := types.NamespacedName{Namespace: backup.Namespace, Name: backup.Spec.InstanceName}
+	if err := r.Get(ctx, instanceKey, instance); err != nil || instance.Spec.Image == "" {
+		return &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: backup.Spec.InstanceName, Namespace: backup.Namespace},
+			Spec:       databasev1alpha1.TerzoSpec{Image: defaultCleanupImage},
+		}
+	}
+	return instance
+}
+
+func (r *TerzoBackupReconciler) desiredBackupCleanupJob(
+	backup *databasev1alpha1.TerzoBackup,
+	instance *databasev1alpha1.Terzo,
+) *batchv1.Job {
+	labels := labelsForBackup(backup)
+	artifactPath := backupArtifactPath(backup.Name)
+	return buildRestrictedDataJob(
+		backupCleanupJobName(backup.Name),
+		backup.Namespace,
+		labels,
+		instance,
+		"backup-cleanup",
+		shellCommand(fmt.Sprintf("rm -f %s", artifactPath)),
+		backup.Spec.InstanceName,
+		true,
+		backup.Spec.StorageClaimName,
+		false,
+	)
 }
 
 func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoBackup, instance *databasev1alpha1.Terzo) *batchv1.Job {
 	labels := labelsForBackup(backup)
 	artifactPath := backupArtifactPath(backup.Name)
-	command := []string{
-		"/bin/sh", "-ec",
-		fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath),
-	}
 	return buildRestrictedDataJob(
 		backupJobName(backup.Name),
 		backup.Namespace,
 		labels,
 		instance,
 		"backup",
-		command,
+		shellCommand(fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath)),
 		backup.Spec.InstanceName,
 		true,
 		backup.Spec.StorageClaimName,
 		false,
 	)
+}
+
+func shellCommand(script string) []string {
+	return []string{"/bin/sh", "-ec", script}
 }
 
 func (r *TerzoBackupReconciler) setBackupRunningStatus(ctx context.Context, key types.NamespacedName, generation int64) error {
@@ -210,6 +382,20 @@ func (r *TerzoBackupReconciler) setBackupFailedStatus(ctx context.Context, key t
 	})
 }
 
+func (r *TerzoBackupReconciler) setBackupDeletionBlockedStatus(ctx context.Context, key types.NamespacedName, generation int64, message string) error {
+	return r.updateBackupStatus(ctx, key, func(status *databasev1alpha1.TerzoBackupStatus) {
+		status.ObservedGeneration = generation
+		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse,
+			Reason: reasonBackupInUseByRestore, Message: message, ObservedGeneration: generation,
+		})
+		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionTrue,
+			Reason: reasonBackupInUseByRestore, Message: message, ObservedGeneration: generation,
+		})
+	})
+}
+
 func (r *TerzoBackupReconciler) updateBackupStatus(ctx context.Context, key types.NamespacedName, mutate func(*databasev1alpha1.TerzoBackupStatus)) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		current := &databasev1alpha1.TerzoBackup{}
@@ -236,12 +422,37 @@ func (r *TerzoBackupReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&databasev1alpha1.TerzoBackup{}).
 		Owns(&batchv1.Job{}).
+		Watches(&databasev1alpha1.TerzoRestore{}, handler.EnqueueRequestsFromMapFunc(r.requestsForRestore)).
 		Named("terzobackup").
 		Complete(r)
 }
 
+func (r *TerzoBackupReconciler) requestsForRestore(_ context.Context, object client.Object) []reconcile.Request {
+	restore, ok := object.(*databasev1alpha1.TerzoRestore)
+	if !ok || restore.Spec.BackupName == "" {
+		return nil
+	}
+	return []reconcile.Request{{
+		NamespacedName: types.NamespacedName{
+			Namespace: restore.Namespace,
+			Name:      restore.Spec.BackupName,
+		},
+	}}
+}
+
+func backupDeletionPolicy(backup *databasev1alpha1.TerzoBackup) databasev1alpha1.TerzoBackupDeletionPolicy {
+	if backup.Spec.DeletionPolicy == "" {
+		return databasev1alpha1.TerzoBackupDeletionPolicyRetain
+	}
+	return backup.Spec.DeletionPolicy
+}
+
 func backupJobName(backupName string) string {
 	return fmt.Sprintf("terzobackup-%s", backupName)
+}
+
+func backupCleanupJobName(backupName string) string {
+	return fmt.Sprintf("terzobackup-cleanup-%s", backupName)
 }
 
 func backupArtifactPath(backupName string) string {

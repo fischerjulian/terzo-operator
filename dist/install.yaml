@@ -60,16 +60,34 @@ spec:
           spec:
             description: TerzoBackupSpec defines the desired state of TerzoBackup.
             properties:
+              deletionPolicy:
+                default: Retain
+                description: |-
+                  DeletionPolicy controls whether deleting the TerzoBackup CR retains the
+                  archive on the backup PVC (Retain, default) or runs a cleanup Job to remove
+                  /backup/<name>.tar.gz before releasing the finalizer (Delete).
+                enum:
+                - Retain
+                - Delete
+                type: string
               instanceName:
-                description: InstanceName is the name of the Terzo instance in the
-                  same namespace to back up.
+                description: |-
+                  InstanceName is the name of the Terzo instance in the same namespace to back up.
+                  IRREVERSIBLE: a backup record is permanently bound to its source Terzo instance.
                 minLength: 1
                 type: string
+                x-kubernetes-validations:
+                - message: instanceName is immutable
+                  rule: self == oldSelf
               storageClaimName:
-                description: StorageClaimName is the PersistentVolumeClaim where the
-                  backup archive is written.
+                description: |-
+                  StorageClaimName is the PersistentVolumeClaim where the backup archive is written.
+                  IRREVERSIBLE: the target backup PVC cannot be changed after creation.
                 minLength: 1
                 type: string
+                x-kubernetes-validations:
+                - message: storageClaimName is immutable
+                  rule: self == oldSelf
             required:
             - instanceName
             - storageClaimName
@@ -320,7 +338,9 @@ spec:
                     type: string
                 type: object
               storage:
-                description: Storage configures the durable database volume.
+                description: |-
+                  Storage configures the durable database volume.
+                  IRREVERSIBLE: storage size and class cannot be mutated in place in v1alpha1.
                 properties:
                   retentionPolicy:
                     default: Retain
@@ -349,6 +369,12 @@ spec:
                 - message: storage is immutable in v1alpha1; create a new Terzo instance
                     to change it
                   rule: self == oldSelf
+              suspended:
+                default: false
+                description: |-
+                  Suspended pauses the Terzo server workload by scaling its StatefulSet to zero
+                  replicas while preserving the durable data PersistentVolumeClaim and Services.
+                type: boolean
               tlsSecretName:
                 description: |-
                   TLSSecretName references a TLS Secret containing tls.crt and tls.key.
@@ -445,6 +471,7 @@ spec:
                 - Pending
                 - Progressing
                 - Ready
+                - Suspended
                 - Degraded
                 type: string
               readyReplicas:
@@ -518,15 +545,23 @@ spec:
             description: TerzoRestoreSpec defines the desired state of TerzoRestore.
             properties:
               backupName:
-                description: BackupName is the name of the TerzoBackup resource in
-                  the same namespace to restore from.
+                description: |-
+                  BackupName is the name of the TerzoBackup resource in the same namespace to restore from.
+                  IRREVERSIBLE: the source backup artifact for a restore operation is immutable.
                 minLength: 1
                 type: string
+                x-kubernetes-validations:
+                - message: backupName is immutable
+                  rule: self == oldSelf
               instanceName:
-                description: InstanceName is the name of the target Terzo instance
-                  in the same namespace.
+                description: |-
+                  InstanceName is the name of the target Terzo instance in the same namespace.
+                  IRREVERSIBLE: a restore operation cannot be retargeted to another Terzo instance.
                 minLength: 1
                 type: string
+                x-kubernetes-validations:
+                - message: instanceName is immutable
+                  rule: self == oldSelf
             required:
             - backupName
             - instanceName

@@ -137,13 +137,13 @@ slices:
 - id: slice-13
   title: Terzo Operator v0.5.8 Evidence Probe-Command Substring & Upgrade-Smoke Skip-Reason
     Alignment (slice-6..13)
-  status: needs-review
+  status: done
   handoff_id: 013-slice-13-evidence-probe-and-skip-reason-alignment
   depends_on: slice-12
   workspace_id: wksp-slice-13-da69d573
   change_kind: bugfix
   tag: v0.5.8
-  completed_at: null
+  completed_at: '2026-11-14T16:01:08Z'
   barrier_reason: null
 ---
 # Mission Plan

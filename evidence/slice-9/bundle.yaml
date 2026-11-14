@@ -21,13 +21,14 @@ verification_result: >
   install-smoke, upgrade-smoke, end-to-end-behavior, and manifest-quality) are
   recorded as SKIPPED with explicit skip reasons.
 verification_command: >-
-  make fmt-check vet lint security verify-generated test-controller check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.5.4
+  make fmt-check vet lint security verify-generated test-controller check-coverage && KUBECONFIG=/dev/null make verify-release TAG=v0.5.4 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.4 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
 limitations_or_blockers:
   - Slice 9 modified only Makefile recipes; go mod verify, make build, make test, make test-race, and dist/install.yaml / release-manifest.yaml image digest updates were completed in Slice 10 (v0.5.5) and verified in Slice 11 (v0.5.6).
   - Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 9; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED.
+  - "source_ref: slice-9 identifies the logical slice (originally committed as 8263e5a945c4aca0863cf7bb73fad7e1105855e7 / tag v0.5.4, reconciled as ac2863f); this bundle was created in slice-10 and subsequently amended in slices 11 and 13 for gate-verdict, probe-command substring, and upgrade-smoke skip-reason alignment."
   - kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository.
 lane: release
-source_ref: ac2863f
+source_ref: slice-9
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
 verdict: PASS
@@ -94,7 +95,7 @@ quality_gate_results:
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: upgrade-smoke
     verdict: SKIPPED
-    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; controller rollout readiness was verified in controller-envtest.
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; controller rollout readiness was verified in controller-envtest and Kind upgrade-smoke was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: end-to-end-behavior
     verdict: SKIPPED
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this Makefile-only patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).

@@ -33,12 +33,13 @@ verification_result: >
   test-e2e were not included in Slice 7 verification_command (go mod verify and
   make build were verified in Slice 10, Slice 11, and Slice 12).
 verification_command: >-
-  grep -q "isStatefulSetReady" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated
+  grep -q "isStatefulSetReady" internal/controller/terzo_controller_test.go && make test && make test-race check-coverage lint security fmt-check verify-generated
 limitations_or_blockers:
-  - Kind E2E (make test-e2e), govulncheck (make vulncheck), go mod verify, and make build were not re-run in Slice 7 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, dependency-vulnerability-scan, module-integrity, and buildability are recorded as SKIPPED in this patch-slice bundle (go mod verify and make build were executed and verified in Slice 10 and Slice 11).
+  - Kind E2E (make test-e2e), govulncheck (make vulncheck), go mod verify, and make build were not re-run in Slice 7 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, dependency-vulnerability-scan, module-integrity, and buildability are recorded as SKIPPED in this patch-slice bundle (go mod verify and make build were executed and verified in Slice 10, Slice 11, Slice 12, and Slice 13).
   - dist/install.yaml regeneration, Dockerfile Go 1.26.11 builder pin, verify-release cleanup, and release-manifest.yaml closure were completed in Slice 8 (v0.5.3).
+  - "source_ref: slice-7 identifies the logical slice (originally committed as 45cb623dc0532e83a520287e61e5378981bc1c05 / tag v0.5.2); this bundle was created in slice-8 and subsequently amended in slices 11, 12, and 13 for gate-verdict alignment, probe-command substring alignment, and upgrade-smoke skip-reason alignment."
 lane: release
-source_ref: 45cb623dc0532e83a520287e61e5378981bc1c05
+source_ref: slice-7
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
 verdict: PASS
@@ -111,7 +112,7 @@ quality_gate_results:
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; covered by controller-envtest and previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: upgrade-smoke
     verdict: SKIPPED
-    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; cache-safe isStatefulSetReady and EffectiveImage semantics were verified in controller-envtest.
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; cache-safe isStatefulSetReady and EffectiveImage semantics were verified in controller-envtest and Kind upgrade-smoke was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: end-to-end-behavior
     verdict: SKIPPED
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).

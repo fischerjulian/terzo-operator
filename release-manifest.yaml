@@ -4,9 +4,9 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.5.7
-  version: 0.5.7
-  source_ref: 9ef5fec
+  tag: v0.5.8
+  version: 0.5.8
+  source_ref: e001f18
   built_at: "2026-11-13T10:12:00Z"
   stack: operator-sdk-go-v1
 artifacts:
@@ -66,8 +66,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.5.7
-evidence_ref: evidence/slice-12/bundle.yaml
+verify_command: make verify-release TAG=v0.5.8
+evidence_ref: evidence/slice-13/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -81,8 +81,8 @@ known_limitations:
   - "Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim."
   - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions."
   - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
-  - "release.source_ref records the committed v0.5.6 release commit 9ef5fec (9ef5feca09e5c47a89899c5fbca6a1cb8e96f7d4, whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, and dist/install.yaml inputs are byte-for-byte identical to v0.5.5 commit 5b57be2 and v0.5.4 commit ac2863f / 8263e5a from which the host Docker build produced sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e at 2026-11-13T10:12:00Z); terminal_gitops commits slice-12 and tags v0.5.7 after verification."
+  - "release.source_ref records the committed v0.5.7 release commit e001f18 (e001f18e0ba44a4a8497ba3d6ea3990eefcf55c3, whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, and dist/install.yaml inputs are byte-for-byte identical to v0.5.6 commit 9ef5fec, v0.5.5 commit 5b57be2, and v0.5.4 commit ac2863f / 8263e5a from which the host Docker build produced sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e at 2026-11-13T10:12:00Z); terminal_gitops commits slice-13 and tags v0.5.8 after verification."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment)."
-  - "High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.7."
+  - "High availability (terzo.ha), automatic credential generation, and external TLS certificate issuance are out of scope for v0.5.8."
 notes:
-  - "make verify-release TAG=v0.5.7 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
+  - "make verify-release TAG=v0.5.8 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."

@@ -50,16 +50,16 @@ verification_result: >
   (5b57be2) and envtest etcd cannot bind ports inside the SanityPass audit
   sandbox.
 verification_command: >-
-  go mod verify && make build fmt-check vet lint security verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.7
+  go mod verify && make build fmt-check vet lint security verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.7 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.7 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
 limitations_or_blockers:
   - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
   - "Controller envtest (make test), race detector (make test-race), coverage non-regression (make check-coverage), govulncheck (make vulncheck), and Kind E2E (make test-e2e) were not re-run in Slice 12 verification_command so that 100% of verification_command executes inside the SanityPass sandbox (where envtest etcd local port binding is restricted); zero Go source, Dockerfile, Makefile, or config/ lines changed since v0.5.5 (5b57be2, verified in evidence/slice-10/bundle.yaml and evidence/slice-11/bundle.yaml)."
   - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
-  - "source_ref 9ef5feca09e5c47a89899c5fbca6a1cb8e96f7d4 records the committed v0.5.6 release commit on main (whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, and dist/install.yaml inputs are byte-for-byte identical to v0.5.5 commit 5b57be2 and v0.5.4 commit ac2863f / 8263e5a); terminal_gitops commits slice-12 and tags v0.5.7 after verification."
+  - "source_ref: slice-12 identifies the logical slice (originally committed as e001f18e0ba44a4a8497ba3d6ea3990eefcf55c3 / tag v0.5.7 against v0.5.6 commit 9ef5feca09e5c47a89899c5fbca6a1cb8e96f7d4, whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, and dist/install.yaml inputs are byte-for-byte identical to v0.5.5 commit 5b57be2 and v0.5.4 commit ac2863f / 8263e5a); this bundle was subsequently amended in slice-13 for probe-command substring alignment and upgrade-smoke skip-reason alignment."
   - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
 lane: release
-source_ref: 9ef5feca09e5c47a89899c5fbca6a1cb8e96f7d4
+source_ref: slice-12
 artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
@@ -134,7 +134,7 @@ quality_gate_results:
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this metadata/evidence closure slice; dist/install.yaml kustomize equivalence with sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.5.7 and Kind install was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: upgrade-smoke
     verdict: SKIPPED
-    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this metadata/evidence closure slice; controller rollout readiness was previously verified in Slice 10 and Slice 11.
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this metadata/evidence closure slice; controller rollout readiness was previously verified in Slice 10 and Slice 11 and Kind upgrade-smoke was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: end-to-end-behavior
     verdict: SKIPPED
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this metadata/evidence closure slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).

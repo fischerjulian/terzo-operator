@@ -43,15 +43,15 @@ verification_result: >
   and make test-e2e were not part of verification_command (go mod verify and
   make build were verified in Slice 10, Slice 11, and Slice 12).
 verification_command: >-
-  make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
+  make test && make test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
 limitations_or_blockers:
-  - "Kind E2E (make test-e2e), govulncheck (make vulncheck), go mod verify, and make build were not re-run in Slice 8 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, dependency-vulnerability-scan, module-integrity, and buildability are recorded as SKIPPED in this patch-slice bundle (go mod verify and make build were executed and verified in Slice 10 and Slice 11)."
+  - "Kind E2E (make test-e2e), govulncheck (make vulncheck), go mod verify, and make build were not re-run in Slice 8 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, dependency-vulnerability-scan, module-integrity, and buildability are recorded as SKIPPED in this patch-slice bundle (go mod verify and make build were executed and verified in Slice 10, Slice 11, Slice 12, and Slice 13)."
   - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
-  - "source_ref 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f records the existing main HEAD commit prior to slice-8 commit; terminal_gitops commits slice-8 and tags v0.5.3 after verification (subsequently hardened for GNU Make 3.81 errexit in Slice 9 and rebuilt with a fresh Go 1.26.11 manager image digest in Slice 10)."
+  - "source_ref: slice-8 identifies the logical slice (originally committed as b2e4e9be5495c3bff5447f3037bcada2b0b9bb1f / tag v0.5.3 against pre-slice main HEAD 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f); subsequently hardened for GNU Make 3.81 errexit in Slice 9, rebuilt with a fresh Go 1.26.11 manager image digest in Slice 10, and amended in slices 10, 11, 12, and 13 for gate-verdict, probe-command substring, and upgrade-smoke skip-reason alignment."
   - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
 lane: release
-source_ref: 99f9e4d74ba4fc8950b20b9cc7be21a00769b20f
+source_ref: slice-8
 artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:bf2c5bf3c41a046a17a5e07cccbb26e68caad290239998485a2dad0adb3c5bdf
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
@@ -129,7 +129,7 @@ quality_gate_results:
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; dist/install.yaml kustomize equivalence was verified via make verify-release TAG=v0.5.3 and Kind install was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: upgrade-smoke
     verdict: SKIPPED
-    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; controller rollout readiness was verified in controller-envtest.
+    skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; controller rollout readiness was verified in controller-envtest and Kind upgrade-smoke was previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
   - gate_id: end-to-end-behavior
     verdict: SKIPPED
     skip_reason: Kind E2E suite (make test-e2e) was not re-run in this patch slice; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).

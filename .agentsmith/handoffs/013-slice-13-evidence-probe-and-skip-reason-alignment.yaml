@@ -1,0 +1,125 @@
+schema_version: 3
+handoff_id: 013-slice-13-evidence-probe-and-skip-reason-alignment
+from: arch
+to: devctl
+slice_id: slice-13
+title: Terzo Operator v0.5.8 Evidence Probe-Command Substring & Upgrade-Smoke Skip-Reason
+  Alignment (slice-6..13)
+intent: 'Resolve all 3 SanityPass audit findings from slice-12 (v0.5.7) and close
+  release and evidence metadata for v0.5.8 (slice-13) with 100% sandbox-verifiable
+  checks: (1) in evidence/slice-9/bundle.yaml, evidence/slice-10/bundle.yaml, evidence/slice-11/bundle.yaml,
+  evidence/slice-12/bundle.yaml, and evidence/slice-13/bundle.yaml, include the exact
+  negative-path tamper probe command (`tmp_bad="$(mktemp)" && sed "s/converged StatefulSet
+  workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null
+  make verify-release TAG=v0.5.X INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm
+  -f "$tmp_bad"; test $rc -eq 0`) inside each bundle''s `verification_command` so
+  that every `adversarial_probes[].command` across `evidence/slice-6/bundle.yaml`
+  .. `evidence/slice-13/bundle.yaml` is a literal substring of that bundle''s `verification_command`
+  and the tamper-rejection claim in `verification_result` is directly backed by `verification_command`;
+  (2) in `evidence/slice-6/bundle.yaml` through `evidence/slice-13/bundle.yaml`, update
+  the `upgrade-smoke` `skip_reason` so every bundle explicitly cites `Slice 5 (evidence/slice-5/bundle.yaml)`
+  (where the Kind `upgrade-smoke` E2E gate last passed) alongside controller rollout
+  readiness; (3) use logical `source_ref: slice-N` identifiers (with post-slice amendment
+  disclosures in `limitations_or_blockers`) in edited historical bundles so amending
+  an evidence bundle does not invalidate a pinned commit SHA; and (4) advance `release-manifest.yaml`
+  to `v0.5.8` (preserving `release.built_at: "2026-11-13T10:12:00Z"`, setting `evidence_ref:
+  evidence/slice-13/bundle.yaml`, and `verify_command: make verify-release TAG=v0.5.8`)
+  and create `evidence/slice-13/bundle.yaml`.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'evidence/slice-6/bundle.yaml .. evidence/slice-13/bundle.yaml: ensure every entry
+  in adversarial_probes[].command is a literal substring of that bundle''s verification_command
+  (by appending the TAG-matched negative-path INSTALL_YAML tamper probe to verification_command
+  in slice-9, slice-10, slice-11, slice-12, and slice-13).'
+- 'evidence/slice-6/bundle.yaml .. evidence/slice-13/bundle.yaml: update quality_gate_results[gate_id=upgrade-smoke].skip_reason
+  in every bundle so it explicitly cites ''Slice 5 (evidence/slice-5/bundle.yaml)''
+  where the Kind upgrade-smoke gate last passed, and use logical source_ref: slice-N
+  in edited historical bundles (slice-6..12) with amendment notes in limitations_or_blockers.'
+- 'release-manifest.yaml and evidence/slice-13/bundle.yaml: advance release.tag to
+  v0.5.8, release.version to 0.5.8, verify_command to make verify-release TAG=v0.5.8,
+  and evidence_ref to evidence/slice-13/bundle.yaml while keeping release.built_at
+  at "2026-11-13T10:12:00Z".'
+constraints_invariants:
+- id: probe-command-substring-and-upgrade-skip-reason
+  description: In every bundle slice-6..13, every adversarial_probes[].command must
+    be a literal substring of verification_command, every upgrade-smoke skip_reason
+    must cite Slice 5 (evidence/slice-5/bundle.yaml), and release-manifest.yaml must
+    target v0.5.8.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import yaml\npaths = [f\"evidence/slice-{i}/bundle.yaml\"\
+      \ for i in range(6, 14)]\nfor p in paths:\n    d = yaml.safe_load(open(p))\n\
+      \    vc = d.get(\"verification_command\", \"\")\n    for pr in d.get(\"adversarial_probes\"\
+      , []):\n        cmd = pr.get(\"command\", \"\")\n        assert cmd and cmd\
+      \ in vc, f\"{p}: probe command not in verification_command: {cmd}\"\n    ug\
+      \ = [g for g in d.get(\"quality_gate_results\", []) if g.get(\"gate_id\") ==\
+      \ \"upgrade-smoke\"][0]\n    assert \"Slice 5 (evidence/slice-5/bundle.yaml)\"\
+      \ in ug.get(\"skip_reason\", \"\"), f\"{p}: upgrade-smoke skip_reason missing\
+      \ Slice 5 ref\"\nrm = yaml.safe_load(open(\"release-manifest.yaml\"))\nassert\
+      \ rm[\"release\"][\"tag\"] == \"v0.5.8\" and rm[\"release\"][\"built_at\"] ==\
+      \ \"2026-11-13T10:12:00Z\"\nassert rm[\"evidence_ref\"] == \"evidence/slice-13/bundle.yaml\"\
+      \n'"
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, and all static/security/generated gates
+    must pass without envtest etcd.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+    expected_exit_code: 0
+acceptance_tests:
+- name: sandbox-verifiable-static-build-release-and-tamper-probe
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    && KUBECONFIG=/dev/null make verify-release TAG=v0.5.8 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.5.8 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+- name: evidence-bundles-strict-command-and-skip-reason-audit
+  type: shell_assertion
+  command: "python3 -c 'import yaml\nfor i in range(6, 14):\n    p = f\"evidence/slice-{i}/bundle.yaml\"\
+    \n    d = yaml.safe_load(open(p))\n    vc = d[\"verification_command\"]\n    for\
+    \ pr in d[\"adversarial_probes\"]:\n        assert pr[\"command\"] in vc, p\n\
+    \    for g in d[\"quality_gate_results\"]:\n        if g[\"gate_id\"] in (\"install-smoke\"\
+    , \"upgrade-smoke\", \"end-to-end-behavior\"):\n            assert g[\"verdict\"\
+    ] == \"SKIPPED\" and \"Slice 5 (evidence/slice-5/bundle.yaml)\" in g[\"skip_reason\"\
+    ], (p, g[\"gate_id\"])\n'"
+  expected_exit_code: 0
+  timeout_seconds: 120
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- release-manifest.yaml
+- evidence/slice-6/bundle.yaml
+- evidence/slice-7/bundle.yaml
+- evidence/slice-8/bundle.yaml
+- evidence/slice-9/bundle.yaml
+- evidence/slice-10/bundle.yaml
+- evidence/slice-11/bundle.yaml
+- evidence/slice-12/bundle.yaml
+notes: Constraint probe-command-substring-and-upgrade-skip-reason fails immediately
+  on the pre-slice-13 repo state (Phase A RED check), and every constraint and acceptance
+  test runs cleanly inside the SanityPass sandbox without envtest etcd.

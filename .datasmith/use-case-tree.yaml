@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-11-14"
   last_reviewed_by: po
-  review_reason: release-v0.6.0
+  review_reason: release-v0.6.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.0
+  last_release_ref_checked: v0.6.1
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -154,8 +154,9 @@ use_cases:
       Generation and Replicas==0 && ReadyReplicas==0, Terzo reports
       Phase=Suspended, ReadyReplicas=0, Available=False (Reason=InstanceSuspended),
       Progressing=False (Reason=Suspended), Degraded=False (Reason=AsExpected),
-      and emits Normal event InstanceSuspended. Setting spec.suspended=false
-      scales the StatefulSet back to replicas=1 and converges back to Phase=Ready.
+      and emits a transition-only Normal event InstanceSuspended. Setting
+      spec.suspended=false scales the StatefulSet back to replicas=1 and
+      converges back to Phase=Ready with a transition-only Normal event Ready.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
@@ -169,7 +170,7 @@ use_cases:
     title: Create a Terzo service binding
     applicability: deferred
     realization_status: absent
-    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.0.
+    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.1.
     service_design: >
       Consumers currently connect using the published status.flightEndpoint /
       status.secondoEndpoint and externally provisioned usersSecretName /
@@ -184,7 +185,7 @@ use_cases:
     realization_status: absent
     meaning: Per-binding credential revocation is deferred alongside UC-CSB.
     service_design: >
-      Because dedicated ServiceBinding resources are deferred in v0.6.0, access
+      Because dedicated ServiceBinding resources are deferred in v0.6.1, access
       revocation is currently performed by rotating the referenced usersSecretName
       or tlsSecretName Secret (which triggers an automatic StatefulSet rollout via
       database.terzo.io/secret-hash).
@@ -217,9 +218,9 @@ use_cases:
     title: Schedule recurring Terzo backups
     applicability: deferred
     realization_status: absent
-    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.0.
+    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.1.
     service_design: >
-      On-demand TerzoBackup CR creation is supported in v0.6.0; recurring
+      On-demand TerzoBackup CR creation is supported in v0.6.1; recurring
       schedule definitions and automated retention pruning are deferred.
   - id: terzo.delete-backup
     canon_ref:
@@ -231,15 +232,22 @@ use_cases:
     meaning: Deleting a TerzoBackup must respect active restores and clean up or retain the archive on the backup PVC according to policy.
     service_design: >
       TerzoBackupSpec.DeletionPolicy defaults to Retain and optionally accepts
-      Delete. When DeletionPolicy=Delete, TerzoBackupReconciler attaches
-      finalizer database.terzo.io/backup-cleanup. On deletion, the controller
-      checks all TerzoRestore resources in the namespace (DBK-2): if any restore
-      referencing the backup is not in a terminal phase (Succeeded or Failed),
-      deletion is blocked with Degraded=True (Reason=BackupInUseByRestore) and
-      Warning event BackupInUseByRestore. Once unblocked, an owned restricted
-      batch/v1 cleanup Job (terzobackup-cleanup-<name>) removes
-      /backup/<name>.tar.gz and the finalizer is released only after the cleanup
-      Job succeeds.
+      Delete. TerzoBackupReconciler attaches finalizer
+      database.terzo.io/backup-cleanup to all non-deleting TerzoBackups (both
+      Retain and Delete). On deletion, the controller checks all TerzoRestore
+      resources in the namespace (DBK-2): if any restore referencing the backup
+      is not in a terminal phase (Succeeded or Failed), deletion is blocked under
+      both policies with Degraded=True (Reason=BackupInUseByRestore) and a
+      transition-only Warning event BackupInUseByRestore. Once unblocked, Retain
+      removes the finalizer immediately, whereas Delete runs an owned restricted
+      batch/v1 cleanup Job (terzobackup-cleanup-<name>) that mounts only the
+      backup PVC (/backup, ReadOnly=false) and /tmp (never data-<instanceName>-0)
+      to remove /backup/<name>.tar.gz before releasing the finalizer. If the
+      cleanup Job fails (Status.Failed > 0), the controller sets Phase=Failed
+      (Reason=JobFailed), emits a transition-only Warning event
+      BackupCleanupFailed, and requeues after requeuePrerequisiteDelay
+      (recoverable by deleting the failed cleanup Job or patching
+      spec.deletionPolicy: Retain).
     implementation_refs:
       - api/v1alpha1/terzobackup_types.go
       - internal/controller/terzobackup_controller.go
@@ -256,11 +264,16 @@ use_cases:
     meaning: Restore must prove exact data recovery through a real client.
     service_design: >
       A namespaced TerzoRestore CR (with immutable spec.instanceName and
-      spec.backupName enforced via // IRREVERSIBLE: + CEL XValidation) validates
-      the target Terzo instance and a Succeeded TerzoBackup, reconciles an owned
+      spec.backupName enforced via // IRREVERSIBLE: + CEL XValidation) checks for
+      an existing owned restore Job before prerequisite validation (so an
+      already-running restore Job converges even if its source backup later
+      begins terminating), rejects terminating source TerzoBackups
+      (!backup.DeletionTimestamp.IsZero(), "source TerzoBackup <name> is
+      terminating") when creating a new restore Job, reconciles an owned
       restricted batch/v1 Job extracting the backup archive from /backup onto
       data-<instanceName>-0 at /var/lib/terzo, and publishes status phase,
-      conditions, restoredFrom, and completedAt.
+      conditions, restoredFrom, completedAt, and transition-only
+      RestoreSucceeded/RestoreFailed events.
     implementation_refs:
       - api/v1alpha1/terzorestore_types.go
       - internal/controller/terzorestore_controller.go
@@ -302,7 +315,7 @@ use_cases:
     service_design: >
       While a new Terzo instance can be seeded from an existing TerzoBackup via
       TerzoRestore, first-class fork/clone/migration workflows and cutover
-      semantics are deferred beyond v0.6.0.
+      semantics are deferred beyond v0.6.1.
   - id: terzo.transport-security
     canon_ref:
       code: UC-TLS
@@ -350,9 +363,9 @@ use_cases:
       Ready, Suspended, Degraded), endpoints, effectiveImage (preserved on the
       active image during Progressing rollouts and updated only when Ready),
       observedGeneration, revision-aware rollout status, active-restore backup
-      deletion guard (BackupInUseByRestore), Kubernetes Events, controller
-      metrics, and structured logs are published and verified across create,
-      blocked-prerequisite, suspend/resume, upgrade, rollback, backup,
+      deletion guard (BackupInUseByRestore), transition-only Kubernetes Events,
+      controller metrics, and structured logs are published and verified across
+      create, blocked-prerequisite, suspend/resume, upgrade, rollback, backup,
       backup-delete, and restore paths.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
@@ -393,7 +406,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-17/bundle.yaml
+      - evidence/slice-18/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -401,7 +414,7 @@ use_cases:
     title: Defer disruptive Terzo operations to declared maintenance windows
     applicability: deferred
     realization_status: absent
-    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.0.
+    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.1.
     service_design: >
       Spec updates (such as image changes or spec.suspended toggles) reconcile
       immediately upon CR update; declarative maintenance-window scheduling and
@@ -425,7 +438,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-17/bundle.yaml
+      - evidence/slice-18/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -446,7 +459,7 @@ use_cases:
       - dist/install.yaml
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-17/bundle.yaml
+      - evidence/slice-18/bundle.yaml
 notes:
-  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.0.
+  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.1.
   - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.

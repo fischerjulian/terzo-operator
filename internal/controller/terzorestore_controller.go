@@ -54,14 +54,16 @@ type TerzoRestoreReconciler struct {
 // Reconcile drives one TerzoRestore toward completion via an owned restricted batch/v1 Job.
 //
 // Pre-conditions: the TerzoRestore CR has passed structural API validation, the
-// target Terzo instance exists in the same namespace, and the referenced
-// TerzoBackup exists in phase Succeeded with a non-empty status.artifactPath.
+// target Terzo instance exists in the same namespace, and when creating a new
+// restore Job the referenced TerzoBackup exists, is not terminating, and is in
+// phase Succeeded with a non-empty status.artifactPath.
 // Post-conditions: an owned restricted batch/v1 restore Job extracts
 // status.artifactPath from /backup onto data-<instanceName>-0 at
 // /var/lib/terzo and status records Succeeded, Running, or Failed.
 // Invariants: immutable spec fields (instanceName, backupName) are never
-// mutated, missing or unfinished backups fail fast without spawning a Job, and
-// status updates use retry.RetryOnConflict.
+// mutated, missing, terminating, or unfinished backups fail fast without
+// spawning a new Job while already-running restore Jobs converge to completion,
+// and status updates use retry.RetryOnConflict.
 // Reconcile-trigger conditions: TerzoRestore CR create/update/delete or owned
 // batch/v1 Job status changes.
 func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -71,21 +73,23 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	instance, backup, err := r.validateRestorePrerequisites(ctx, restore)
-	if err != nil {
-		log.Info("restore blocked by missing prerequisite", "reason", err.Error())
-		r.event(restore, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
-		if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonPrerequisiteMissing, err.Error()); statusErr != nil {
-			return ctrl.Result{}, statusErr
-		}
-		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
-	}
-
 	jobKey := types.NamespacedName{Namespace: restore.Namespace, Name: restoreJobName(restore.Name)}
 	job := &batchv1.Job{}
-	if err := r.Get(ctx, jobKey, job); err != nil {
-		if !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, fmt.Errorf("get restore Job %s: %w", jobKey, err)
+	jobErr := r.Get(ctx, jobKey, job)
+	if jobErr != nil && !apierrors.IsNotFound(jobErr) {
+		return ctrl.Result{}, fmt.Errorf("get restore Job %s: %w", jobKey, jobErr)
+	}
+	if apierrors.IsNotFound(jobErr) {
+		instance, backup, err := r.validateRestorePrerequisites(ctx, restore)
+		if err != nil {
+			log.Info("restore blocked by missing prerequisite", "reason", err.Error())
+			if !hasDegradedReasonAndMessage(restore.Status.Conditions, reasonPrerequisiteMissing, err.Error()) {
+				r.event(restore, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
+			}
+			if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonPrerequisiteMissing, err.Error()); statusErr != nil {
+				return ctrl.Result{}, statusErr
+			}
+			return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 		}
 		job = r.desiredRestoreJob(restore, instance, backup)
 		if err := controllerutil.SetControllerReference(restore, job, r.Scheme); err != nil {
@@ -98,18 +102,26 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	if job.Status.Succeeded > 0 {
-		if err := r.setRestoreSucceededStatus(ctx, req.NamespacedName, restore.Generation, backup.Status.ArtifactPath); err != nil {
+		restoredFrom := r.resolveRestoredFrom(ctx, restore)
+		wasSucceeded := restore.Status.Phase == databasev1alpha1.TerzoRestorePhaseSucceeded
+		if err := r.setRestoreSucceededStatus(ctx, req.NamespacedName, restore.Generation, restoredFrom); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.event(restore, corev1.EventTypeNormal, "RestoreSucceeded", fmt.Sprintf("Restored Terzo data from %s", backup.Status.ArtifactPath))
+		if !wasSucceeded {
+			r.event(restore, corev1.EventTypeNormal, "RestoreSucceeded", fmt.Sprintf("Restored Terzo data from %s", restoredFrom))
+		}
 		return ctrl.Result{}, nil
 	}
 	if job.Status.Failed > 0 {
 		msg := fmt.Sprintf("restore Job %s failed", job.Name)
+		wasFailed := restore.Status.Phase == databasev1alpha1.TerzoRestorePhaseFailed &&
+			hasDegradedReasonAndMessage(restore.Status.Conditions, reasonJobFailed, msg)
 		if err := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonJobFailed, msg); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.event(restore, corev1.EventTypeWarning, "RestoreFailed", msg)
+		if !wasFailed {
+			r.event(restore, corev1.EventTypeWarning, "RestoreFailed", msg)
+		}
 		return ctrl.Result{}, nil
 	}
 
@@ -117,6 +129,18 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
+}
+
+func (r *TerzoRestoreReconciler) resolveRestoredFrom(ctx context.Context, restore *databasev1alpha1.TerzoRestore) string {
+	if restore.Status.RestoredFrom != "" {
+		return restore.Status.RestoredFrom
+	}
+	backup := &databasev1alpha1.TerzoBackup{}
+	backupKey := types.NamespacedName{Namespace: restore.Namespace, Name: restore.Spec.BackupName}
+	if err := r.Get(ctx, backupKey, backup); err == nil && backup.Status.ArtifactPath != "" {
+		return backup.Status.ArtifactPath
+	}
+	return backupArtifactPath(restore.Spec.BackupName)
 }
 
 func (r *TerzoRestoreReconciler) validateRestorePrerequisites(
@@ -139,6 +163,9 @@ func (r *TerzoRestoreReconciler) validateRestorePrerequisites(
 			return nil, nil, fmt.Errorf("source TerzoBackup %s is missing", restore.Spec.BackupName)
 		}
 		return nil, nil, fmt.Errorf("read TerzoBackup %s: %w", restore.Spec.BackupName, err)
+	}
+	if !backup.DeletionTimestamp.IsZero() {
+		return nil, nil, fmt.Errorf("source TerzoBackup %s is terminating", restore.Spec.BackupName)
 	}
 	if backup.Status.Phase != databasev1alpha1.TerzoBackupPhaseSucceeded || backup.Status.ArtifactPath == "" {
 		return nil, nil, fmt.Errorf("source TerzoBackup %s has not succeeded yet", restore.Spec.BackupName)

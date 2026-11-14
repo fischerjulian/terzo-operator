@@ -57,7 +57,9 @@ spec:
                 description: |-
                   DeletionPolicy controls whether deleting the TerzoBackup CR retains the
                   archive on the backup PVC (Retain, default) or runs a cleanup Job to remove
-                  /backup/<name>.tar.gz before releasing the finalizer (Delete).
+                  /backup/<name>.tar.gz before releasing the finalizer (Delete). Under both
+                  policies, the database.terzo.io/backup-cleanup finalizer blocks deletion
+                  while any TerzoRestore referencing this backup is active.
                 enum:
                 - Retain
                 - Delete

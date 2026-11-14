@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +46,7 @@ const (
 	unitNamespace           = "default"
 	unitTerzoImage          = "ghcr.io/fischerjulian/terzo:v1"
 	unitBackupInstanceName  = "bkp-instance"
+	unitBackupPVCName       = "bkp-pvc"
 	unitRestoreInstanceName = "rst-instance"
 	unitRestoreBackupName   = "rst-backup"
 )
@@ -83,6 +85,28 @@ func mustReconcile(t *testing.T, r reconcile.Reconciler, key types.NamespacedNam
 	}
 }
 
+func drainEvents(recorder *events.FakeRecorder) []string {
+	var out []string
+	for {
+		select {
+		case ev := <-recorder.Events:
+			out = append(out, ev)
+		default:
+			return out
+		}
+	}
+}
+
+func countEventsContaining(evts []string, substr string) int {
+	count := 0
+	for _, ev := range evts {
+		if strings.Contains(ev, substr) {
+			count++
+		}
+	}
+	return count
+}
+
 func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoCreateSecretRotationAndReady", testUnitTerzoCreateAndSecretRotation)
 	t.Run("TerzoStopAndStartInstance_UC_SSI", testUnitTerzoStopAndStart)
@@ -94,10 +118,11 @@ func TestControllerUnitSuite(t *testing.T) {
 func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 	ctx := context.Background()
 	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
 	reconciler := &TerzoReconciler{
 		Client:   cl,
 		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(50),
+		Recorder: recorder,
 	}
 
 	mustReconcile(t, reconciler, types.NamespacedName{Name: "missing", Namespace: unitNamespace}, 0)
@@ -167,6 +192,7 @@ func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 		t.Fatalf("expected secret-hash to change after Secret rotation, remained %q", hash2)
 	}
 
+	_ = drainEvents(recorder)
 	sts.Status.ObservedGeneration = sts.Generation
 	sts.Status.Replicas = 1
 	sts.Status.ReadyReplicas = 1
@@ -180,15 +206,23 @@ func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 	if instance.Status.Phase != databasev1alpha1.TerzoPhaseReady {
 		t.Fatalf("expected Phase=Ready, got %s", instance.Status.Phase)
 	}
+	if got := countEventsContaining(drainEvents(recorder), "Normal Ready"); got != 1 {
+		t.Fatalf("expected 1 Ready event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, key, 0)
+	if got := countEventsContaining(drainEvents(recorder), "Ready"); got != 0 {
+		t.Fatalf("expected 0 Ready events on steady-state reconcile, got %d", got)
+	}
 }
 
 func testUnitTerzoStopAndStart(t *testing.T) {
 	ctx := context.Background()
 	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
 	reconciler := &TerzoReconciler{
 		Client:   cl,
 		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(50),
+		Recorder: recorder,
 	}
 
 	key := types.NamespacedName{Name: "stop-start-terzo", Namespace: unitNamespace}
@@ -201,12 +235,17 @@ func testUnitTerzoStopAndStart(t *testing.T) {
 
 	sts := &appsv1.StatefulSet{}
 	mustNoErr(t, cl.Get(ctx, key, sts))
+	if sts.Spec.PersistentVolumeClaimRetentionPolicy == nil ||
+		sts.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled != appsv1.RetainPersistentVolumeClaimRetentionPolicyType {
+		t.Fatalf("expected WhenScaled=Retain on StatefulSet, got %v", sts.Spec.PersistentVolumeClaimRetentionPolicy)
+	}
 	sts.Status.ObservedGeneration = sts.Generation
 	sts.Status.Replicas = 1
 	sts.Status.ReadyReplicas = 1
 	sts.Status.CurrentReplicas = 1
 	mustNoErr(t, cl.Status().Update(ctx, sts))
 	mustReconcile(t, reconciler, key, 0)
+	_ = drainEvents(recorder)
 
 	// 1. Suspend while StatefulSet still reports Replicas=1 -> Progressing (Reason=Suspending).
 	mustNoErr(t, cl.Get(ctx, key, instance))
@@ -218,13 +257,20 @@ func testUnitTerzoStopAndStart(t *testing.T) {
 	if sts.Spec.Replicas == nil || *sts.Spec.Replicas != 0 {
 		t.Fatalf("expected StatefulSet Spec.Replicas=0 when suspended, got %v", sts.Spec.Replicas)
 	}
+	if sts.Spec.PersistentVolumeClaimRetentionPolicy == nil ||
+		sts.Spec.PersistentVolumeClaimRetentionPolicy.WhenScaled != appsv1.RetainPersistentVolumeClaimRetentionPolicyType {
+		t.Fatalf("expected WhenScaled=Retain when suspended, got %v", sts.Spec.PersistentVolumeClaimRetentionPolicy)
+	}
 	mustNoErr(t, cl.Get(ctx, key, instance))
 	if instance.Status.Phase != databasev1alpha1.TerzoPhaseProgressing {
 		t.Fatalf("expected Phase=Progressing while scaling down, got %s", instance.Status.Phase)
 	}
 	progCond := apimeta.FindStatusCondition(instance.Status.Conditions, databasev1alpha1.ConditionProgressing)
-	if progCond == nil || progCond.Reason != "Suspending" {
-		t.Fatalf("expected Progressing Reason=Suspending while scaling down, got %v", progCond)
+	if progCond == nil || progCond.Status != metav1.ConditionTrue || progCond.Reason != "Suspending" {
+		t.Fatalf("expected Progressing=True Reason=Suspending while scaling down, got %v", progCond)
+	}
+	if got := countEventsContaining(drainEvents(recorder), reasonInstanceSuspended); got != 0 {
+		t.Fatalf("expected 0 InstanceSuspended events while still scaling down, got %d", got)
 	}
 
 	// 2. StatefulSet reaches 0 replicas -> Phase=Suspended.
@@ -242,6 +288,23 @@ func testUnitTerzoStopAndStart(t *testing.T) {
 	availCond := apimeta.FindStatusCondition(instance.Status.Conditions, databasev1alpha1.ConditionAvailable)
 	if availCond == nil || availCond.Status != metav1.ConditionFalse || availCond.Reason != reasonInstanceSuspended {
 		t.Fatalf("expected Available=False Reason=InstanceSuspended, got %v", availCond)
+	}
+	progCond = apimeta.FindStatusCondition(instance.Status.Conditions, databasev1alpha1.ConditionProgressing)
+	if progCond == nil || progCond.Status != metav1.ConditionFalse || progCond.Reason != "Suspended" {
+		t.Fatalf("expected Progressing=False Reason=Suspended, got %v", progCond)
+	}
+	degCond := apimeta.FindStatusCondition(instance.Status.Conditions, databasev1alpha1.ConditionDegraded)
+	if degCond == nil || degCond.Status != metav1.ConditionFalse || degCond.Reason != reasonAsExpected {
+		t.Fatalf("expected Degraded=False Reason=AsExpected, got %v", degCond)
+	}
+	if got := countEventsContaining(drainEvents(recorder), "Normal "+reasonInstanceSuspended); got != 1 {
+		t.Fatalf("expected 1 Normal InstanceSuspended event on transition, got %d", got)
+	}
+
+	// Steady-state reconcile while already Suspended must not re-emit InstanceSuspended.
+	mustReconcile(t, reconciler, key, 0)
+	if got := countEventsContaining(drainEvents(recorder), reasonInstanceSuspended); got != 0 {
+		t.Fatalf("expected 0 InstanceSuspended events on steady-state reconcile, got %d", got)
 	}
 
 	// 3. Resume -> scales back to 1 and converges to Ready.
@@ -264,15 +327,19 @@ func testUnitTerzoStopAndStart(t *testing.T) {
 	if instance.Status.Phase != databasev1alpha1.TerzoPhaseReady {
 		t.Fatalf("expected Phase=Ready after resume, got %s", instance.Status.Phase)
 	}
+	if got := countEventsContaining(drainEvents(recorder), "Normal Ready"); got != 1 {
+		t.Fatalf("expected 1 Ready event on resume convergence, got %d", got)
+	}
 }
 
 func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 	ctx := context.Background()
 	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
 	reconciler := &TerzoBackupReconciler{
 		Client:   cl,
 		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(50),
+		Recorder: recorder,
 	}
 
 	mustReconcile(t, reconciler, types.NamespacedName{Name: "missing-bkp", Namespace: unitNamespace}, 0)
@@ -282,7 +349,7 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: bkpKey.Name, Namespace: bkpKey.Namespace, Generation: 1},
 		Spec: databasev1alpha1.TerzoBackupSpec{
 			InstanceName:     unitBackupInstanceName,
-			StorageClaimName: "bkp-pvc",
+			StorageClaimName: unitBackupPVCName,
 			DeletionPolicy:   databasev1alpha1.TerzoBackupDeletionPolicyDelete,
 		},
 	}
@@ -305,7 +372,38 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: backupJobName(bkpKey.Name), Namespace: unitNamespace}, bkpJob))
 	bkpJob.Status.Succeeded = 1
 	mustNoErr(t, cl.Status().Update(ctx, bkpJob))
+	_ = drainEvents(recorder)
 	mustReconcile(t, reconciler, bkpKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "Normal BackupSucceeded"); got != 1 {
+		t.Fatalf("expected 1 BackupSucceeded event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, bkpKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "BackupSucceeded"); got != 0 {
+		t.Fatalf("expected 0 BackupSucceeded events on steady-state reconcile, got %d", got)
+	}
+
+	// Non-blocking restores: a Running restore referencing a different backup and a Failed restore referencing guarded-backup.
+	otherBackupRestore := &databasev1alpha1.TerzoRestore{
+		ObjectMeta: metav1.ObjectMeta{Name: "other-backup-restore", Namespace: unitNamespace},
+		Spec: databasev1alpha1.TerzoRestoreSpec{
+			InstanceName: unitBackupInstanceName,
+			BackupName:   "other-backup",
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, otherBackupRestore))
+	otherBackupRestore.Status.Phase = databasev1alpha1.TerzoRestorePhaseRunning
+	mustNoErr(t, cl.Status().Update(ctx, otherBackupRestore))
+
+	terminalFailedRestore := &databasev1alpha1.TerzoRestore{
+		ObjectMeta: metav1.ObjectMeta{Name: "terminal-failed-restore", Namespace: unitNamespace},
+		Spec: databasev1alpha1.TerzoRestoreSpec{
+			InstanceName: unitBackupInstanceName,
+			BackupName:   bkpKey.Name,
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, terminalFailedRestore))
+	terminalFailedRestore.Status.Phase = databasev1alpha1.TerzoRestorePhaseFailed
+	mustNoErr(t, cl.Status().Update(ctx, terminalFailedRestore))
 
 	// Active TerzoRestore blocks deletion (DBK-2: BackupInUseByRestore).
 	restore := &databasev1alpha1.TerzoRestore{
@@ -314,9 +412,10 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 			InstanceName: unitBackupInstanceName,
 			BackupName:   bkpKey.Name,
 		},
-		Status: databasev1alpha1.TerzoRestoreStatus{Phase: databasev1alpha1.TerzoRestorePhaseRunning},
 	}
 	mustNoErr(t, cl.Create(ctx, restore))
+	restore.Status.Phase = databasev1alpha1.TerzoRestorePhaseRunning
+	mustNoErr(t, cl.Status().Update(ctx, restore))
 	if reqs := reconciler.requestsForRestore(ctx, restore); len(reqs) != 1 || reqs[0].NamespacedName != bkpKey {
 		t.Fatalf("unexpected requestsForRestore: %v", reqs)
 	}
@@ -324,6 +423,7 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 		t.Fatalf("expected nil requestsForRestore for non-TerzoRestore, got %v", reqs)
 	}
 
+	_ = drainEvents(recorder)
 	mustNoErr(t, cl.Get(ctx, bkpKey, backup))
 	mustNoErr(t, cl.Delete(ctx, backup))
 	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
@@ -333,8 +433,15 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 	if degCond == nil || degCond.Status != metav1.ConditionTrue || degCond.Reason != reasonBackupInUseByRestore {
 		t.Fatalf("expected Degraded=True Reason=BackupInUseByRestore while restore is active, got %v", degCond)
 	}
+	if got := countEventsContaining(drainEvents(recorder), "Warning "+reasonBackupInUseByRestore); got != 1 {
+		t.Fatalf("expected 1 Warning BackupInUseByRestore event when blocked, got %d", got)
+	}
+	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
+	if got := countEventsContaining(drainEvents(recorder), reasonBackupInUseByRestore); got != 0 {
+		t.Fatalf("expected 0 duplicate BackupInUseByRestore events while still blocked, got %d", got)
+	}
 
-	// Complete restore -> cleanup Job runs and releases finalizer.
+	// Complete active-restore -> terminal Failed restore and other-backup Running restore do not block cleanup Job creation.
 	restore.Status.Phase = databasev1alpha1.TerzoRestorePhaseSucceeded
 	mustNoErr(t, cl.Status().Update(ctx, restore))
 	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
@@ -342,8 +449,22 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 	cleanupJobKey := types.NamespacedName{Name: backupCleanupJobName(bkpKey.Name), Namespace: unitNamespace}
 	cleanupJob := &batchv1.Job{}
 	mustNoErr(t, cl.Get(ctx, cleanupJobKey, cleanupJob))
-	if gotCmd := cleanupJob.Spec.Template.Spec.Containers[0].Command; len(gotCmd) != 3 || gotCmd[2] != "rm -f /backup/guarded-backup.tar.gz" {
+	cleanupContainer := cleanupJob.Spec.Template.Spec.Containers[0]
+	if gotCmd := cleanupContainer.Command; len(gotCmd) != 3 || gotCmd[2] != "rm -f /backup/guarded-backup.tar.gz" {
 		t.Fatalf("unexpected cleanup Job command: %v", gotCmd)
+	}
+	if findVolumeMount(cleanupContainer.VolumeMounts, dataVolumeName) != nil {
+		t.Fatalf("cleanup Job must not mount instance data volume, got mounts=%v", cleanupContainer.VolumeMounts)
+	}
+	if gotDataPVC := findPVCClaimName(cleanupJob.Spec.Template.Spec.Volumes, dataVolumeName); gotDataPVC != "" {
+		t.Fatalf("cleanup Job must not reference instance data PVC, got %q", gotDataPVC)
+	}
+	bkpMount := findVolumeMount(cleanupContainer.VolumeMounts, backupVolumeName)
+	if bkpMount == nil || bkpMount.MountPath != backupMountPath || bkpMount.ReadOnly {
+		t.Fatalf("expected writable /backup mount on cleanup Job, got %v", bkpMount)
+	}
+	if gotBkpPVC := findPVCClaimName(cleanupJob.Spec.Template.Spec.Volumes, backupVolumeName); gotBkpPVC != unitBackupPVCName {
+		t.Fatalf("expected backup PVC %s on cleanup Job, got %q", unitBackupPVCName, gotBkpPVC)
 	}
 
 	cleanupJob.Status.Succeeded = 1
@@ -353,15 +474,73 @@ func testUnitTerzoBackupAndDeleteGuard(t *testing.T) {
 	if err := cl.Get(ctx, bkpKey, &databasev1alpha1.TerzoBackup{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("expected TerzoBackup to be deleted after finalizer removal, got err=%v", err)
 	}
+
+	// Retain policy also attaches backupCleanupFinalizer, blocks deletion while an active restore is running,
+	// and releases the finalizer immediately without spawning a cleanup Job once the restore completes.
+	retainKey := types.NamespacedName{Name: "retain-guarded-backup", Namespace: unitNamespace}
+	retainBackup := &databasev1alpha1.TerzoBackup{
+		ObjectMeta: metav1.ObjectMeta{Name: retainKey.Name, Namespace: retainKey.Namespace, Generation: 1},
+		Spec: databasev1alpha1.TerzoBackupSpec{
+			InstanceName:     unitBackupInstanceName,
+			StorageClaimName: unitBackupPVCName,
+			DeletionPolicy:   databasev1alpha1.TerzoBackupDeletionPolicyRetain,
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, retainBackup))
+	mustReconcile(t, reconciler, retainKey, requeueProgressDelay)
+
+	mustNoErr(t, cl.Get(ctx, retainKey, retainBackup))
+	if !controllerutil.ContainsFinalizer(retainBackup, backupCleanupFinalizer) {
+		t.Fatalf("expected finalizer %s even when DeletionPolicy=Retain", backupCleanupFinalizer)
+	}
+
+	retainBkpJob := &batchv1.Job{}
+	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: backupJobName(retainKey.Name), Namespace: unitNamespace}, retainBkpJob))
+	retainBkpJob.Status.Succeeded = 1
+	mustNoErr(t, cl.Status().Update(ctx, retainBkpJob))
+	mustReconcile(t, reconciler, retainKey, 0)
+
+	retainRestore := &databasev1alpha1.TerzoRestore{
+		ObjectMeta: metav1.ObjectMeta{Name: "retain-active-restore", Namespace: unitNamespace},
+		Spec: databasev1alpha1.TerzoRestoreSpec{
+			InstanceName: unitBackupInstanceName,
+			BackupName:   retainKey.Name,
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, retainRestore))
+	retainRestore.Status.Phase = databasev1alpha1.TerzoRestorePhaseRunning
+	mustNoErr(t, cl.Status().Update(ctx, retainRestore))
+
+	mustNoErr(t, cl.Get(ctx, retainKey, retainBackup))
+	mustNoErr(t, cl.Delete(ctx, retainBackup))
+	mustReconcile(t, reconciler, retainKey, requeueProgressDelay)
+
+	mustNoErr(t, cl.Get(ctx, retainKey, retainBackup))
+	retainDeg := apimeta.FindStatusCondition(retainBackup.Status.Conditions, databasev1alpha1.ConditionDegraded)
+	if retainDeg == nil || retainDeg.Status != metav1.ConditionTrue || retainDeg.Reason != reasonBackupInUseByRestore {
+		t.Fatalf("expected Retain TerzoBackup deletion blocked by active restore, got %v", retainDeg)
+	}
+
+	retainRestore.Status.Phase = databasev1alpha1.TerzoRestorePhaseSucceeded
+	mustNoErr(t, cl.Status().Update(ctx, retainRestore))
+	mustReconcile(t, reconciler, retainKey, 0)
+
+	if err := cl.Get(ctx, types.NamespacedName{Name: backupCleanupJobName(retainKey.Name), Namespace: unitNamespace}, &batchv1.Job{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected no cleanup Job under DeletionPolicy=Retain, got err=%v", err)
+	}
+	if err := cl.Get(ctx, retainKey, &databasev1alpha1.TerzoBackup{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected Retain TerzoBackup to be deleted once active restore finished, got err=%v", err)
+	}
 }
 
 func testUnitTerzoBackupFailureAndCleanupEdgeCases(t *testing.T) {
 	ctx := context.Background()
 	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
 	reconciler := &TerzoBackupReconciler{
 		Client:   cl,
 		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(50),
+		Recorder: recorder,
 	}
 
 	instance := &databasev1alpha1.Terzo{
@@ -375,34 +554,29 @@ func testUnitTerzoBackupFailureAndCleanupEdgeCases(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: bkpKey.Name, Namespace: bkpKey.Namespace},
 		Spec: databasev1alpha1.TerzoBackupSpec{
 			InstanceName:     unitBackupInstanceName,
-			StorageClaimName: "bkp-pvc",
+			StorageClaimName: unitBackupPVCName,
 			DeletionPolicy:   databasev1alpha1.TerzoBackupDeletionPolicyDelete,
 		},
 	}
 	mustNoErr(t, cl.Create(ctx, backup))
 	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
 
-	// Toggle DeletionPolicy to Retain and back to Delete.
-	mustNoErr(t, cl.Get(ctx, bkpKey, backup))
-	backup.Spec.DeletionPolicy = databasev1alpha1.TerzoBackupDeletionPolicyRetain
-	mustNoErr(t, cl.Update(ctx, backup))
-	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
-	mustNoErr(t, cl.Get(ctx, bkpKey, backup))
-	if controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer) {
-		t.Fatalf("expected finalizer removed when DeletionPolicy=Retain")
-	}
-	backup.Spec.DeletionPolicy = databasev1alpha1.TerzoBackupDeletionPolicyDelete
-	mustNoErr(t, cl.Update(ctx, backup))
-	mustReconcile(t, reconciler, bkpKey, requeueProgressDelay)
-
-	// Mark backup Job failed -> Phase=Failed.
+	// Mark backup Job failed -> Phase=Failed and transition-only BackupFailed event.
 	bkpJob := &batchv1.Job{}
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: backupJobName(bkpKey.Name), Namespace: unitNamespace}, bkpJob))
 	bkpJob.Status.Failed = 1
 	mustNoErr(t, cl.Status().Update(ctx, bkpJob))
+	_ = drainEvents(recorder)
 	mustReconcile(t, reconciler, bkpKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "Warning BackupFailed"); got != 1 {
+		t.Fatalf("expected 1 BackupFailed event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, bkpKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "BackupFailed"); got != 0 {
+		t.Fatalf("expected 0 BackupFailed events on steady-state reconcile, got %d", got)
+	}
 
-	// Delete source Terzo instance first, then delete backup and test failed cleanup Job.
+	// Delete source Terzo instance first, then delete backup and test failed cleanup Job requeue + Retain recovery.
 	mustNoErr(t, cl.Delete(ctx, instance))
 	mustNoErr(t, cl.Get(ctx, bkpKey, backup))
 	mustNoErr(t, cl.Delete(ctx, backup))
@@ -413,18 +587,47 @@ func testUnitTerzoBackupFailureAndCleanupEdgeCases(t *testing.T) {
 	if cleanupJob.Spec.Template.Spec.Containers[0].Image != defaultCleanupImage {
 		t.Fatalf("expected fallback cleanup image %s, got %s", defaultCleanupImage, cleanupJob.Spec.Template.Spec.Containers[0].Image)
 	}
+	if findVolumeMount(cleanupJob.Spec.Template.Spec.Containers[0].VolumeMounts, dataVolumeName) != nil {
+		t.Fatalf("expected no data volume mount on fallback cleanup Job")
+	}
+
+	_ = drainEvents(recorder)
 	cleanupJob.Status.Failed = 1
 	mustNoErr(t, cl.Status().Update(ctx, cleanupJob))
+	mustReconcile(t, reconciler, bkpKey, requeuePrerequisiteDelay)
+
+	mustNoErr(t, cl.Get(ctx, bkpKey, backup))
+	if !controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer) {
+		t.Fatalf("expected finalizer retained when cleanup Job fails")
+	}
+	if backup.Status.Phase != databasev1alpha1.TerzoBackupPhaseFailed {
+		t.Fatalf("expected Phase=Failed when cleanup Job fails, got %s", backup.Status.Phase)
+	}
+	if got := countEventsContaining(drainEvents(recorder), "Warning BackupCleanupFailed"); got != 1 {
+		t.Fatalf("expected 1 BackupCleanupFailed event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, bkpKey, requeuePrerequisiteDelay)
+	if got := countEventsContaining(drainEvents(recorder), "BackupCleanupFailed"); got != 0 {
+		t.Fatalf("expected 0 duplicate BackupCleanupFailed events on steady-state reconcile, got %d", got)
+	}
+
+	// Recovery path: patching spec.deletionPolicy=Retain releases finalizer and completes deletion.
+	backup.Spec.DeletionPolicy = databasev1alpha1.TerzoBackupDeletionPolicyRetain
+	mustNoErr(t, cl.Update(ctx, backup))
 	mustReconcile(t, reconciler, bkpKey, 0)
+	if err := cl.Get(ctx, bkpKey, &databasev1alpha1.TerzoBackup{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected TerzoBackup to be deleted after patching DeletionPolicy=Retain, got err=%v", err)
+	}
 }
 
 func testUnitTerzoRestoreLifecycle(t *testing.T) {
 	ctx := context.Background()
 	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
 	reconciler := &TerzoRestoreReconciler{
 		Client:   cl,
 		Scheme:   scheme,
-		Recorder: events.NewFakeRecorder(50),
+		Recorder: recorder,
 	}
 
 	mustReconcile(t, reconciler, types.NamespacedName{Name: "missing-rst", Namespace: unitNamespace}, 0)
@@ -448,31 +651,23 @@ func testUnitTerzoRestoreLifecycle(t *testing.T) {
 	mustReconcile(t, reconciler, rstKey, requeuePrerequisiteDelay)
 
 	backup := &databasev1alpha1.TerzoBackup{
-		ObjectMeta: metav1.ObjectMeta{Name: unitRestoreBackupName, Namespace: unitNamespace},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       unitRestoreBackupName,
+			Namespace:  unitNamespace,
+			Finalizers: []string{backupCleanupFinalizer},
+		},
 		Spec: databasev1alpha1.TerzoBackupSpec{
 			InstanceName:     unitRestoreInstanceName,
 			StorageClaimName: "rst-pvc",
 		},
-		Status: databasev1alpha1.TerzoBackupStatus{
-			Phase:        databasev1alpha1.TerzoBackupPhaseSucceeded,
-			ArtifactPath: "/backup/rst-backup.tar.gz",
-		},
 	}
 	mustNoErr(t, cl.Create(ctx, backup))
+	backup.Status.Phase = databasev1alpha1.TerzoBackupPhaseSucceeded
+	backup.Status.ArtifactPath = "/backup/rst-backup.tar.gz"
+	mustNoErr(t, cl.Status().Update(ctx, backup))
 	mustReconcile(t, reconciler, rstKey, requeueProgressDelay)
 
-	rstJob := &batchv1.Job{}
-	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: restoreJobName(rstKey.Name), Namespace: unitNamespace}, rstJob))
-	rstJob.Status.Succeeded = 1
-	mustNoErr(t, cl.Status().Update(ctx, rstJob))
-	mustReconcile(t, reconciler, rstKey, 0)
-
-	mustNoErr(t, cl.Get(ctx, rstKey, restore))
-	if restore.Status.Phase != databasev1alpha1.TerzoRestorePhaseSucceeded || restore.Status.RestoredFrom != "/backup/rst-backup.tar.gz" {
-		t.Fatalf("expected Succeeded TerzoRestore, got phase=%s from=%s", restore.Status.Phase, restore.Status.RestoredFrom)
-	}
-
-	// Failed restore Job transitions TerzoRestore to Failed.
+	// Failed restore Job transitions TerzoRestore to Failed with transition-only RestoreFailed event.
 	failKey := types.NamespacedName{Name: "failed-unit-restore", Namespace: unitNamespace}
 	failRestore := &databasev1alpha1.TerzoRestore{
 		ObjectMeta: metav1.ObjectMeta{Name: failKey.Name, Namespace: failKey.Namespace},
@@ -485,11 +680,66 @@ func testUnitTerzoRestoreLifecycle(t *testing.T) {
 	mustReconcile(t, reconciler, failKey, requeueProgressDelay)
 	failJob := &batchv1.Job{}
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: restoreJobName(failKey.Name), Namespace: unitNamespace}, failJob))
+	_ = drainEvents(recorder)
 	failJob.Status.Failed = 1
 	mustNoErr(t, cl.Status().Update(ctx, failJob))
 	mustReconcile(t, reconciler, failKey, 0)
 	mustNoErr(t, cl.Get(ctx, failKey, failRestore))
 	if failRestore.Status.Phase != databasev1alpha1.TerzoRestorePhaseFailed {
 		t.Fatalf("expected Failed TerzoRestore, got %s", failRestore.Status.Phase)
+	}
+	if got := countEventsContaining(drainEvents(recorder), "Warning RestoreFailed"); got != 1 {
+		t.Fatalf("expected 1 RestoreFailed event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, failKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "RestoreFailed"); got != 0 {
+		t.Fatalf("expected 0 duplicate RestoreFailed events on steady-state reconcile, got %d", got)
+	}
+
+	// Mark source backup as terminating while unit-restore's Job is already in flight:
+	// 1) unit-restore's existing Job must still converge cleanly to Succeeded;
+	// 2) a newly created TerzoRestore referencing the terminating backup must be rejected.
+	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: unitRestoreBackupName, Namespace: unitNamespace}, backup))
+	mustNoErr(t, cl.Delete(ctx, backup))
+
+	rstJob := &batchv1.Job{}
+	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: restoreJobName(rstKey.Name), Namespace: unitNamespace}, rstJob))
+	rstJob.Status.Succeeded = 1
+	mustNoErr(t, cl.Status().Update(ctx, rstJob))
+	_ = drainEvents(recorder)
+	mustReconcile(t, reconciler, rstKey, 0)
+
+	mustNoErr(t, cl.Get(ctx, rstKey, restore))
+	if restore.Status.Phase != databasev1alpha1.TerzoRestorePhaseSucceeded || restore.Status.RestoredFrom != "/backup/rst-backup.tar.gz" {
+		t.Fatalf("expected Succeeded TerzoRestore even after source backup marked terminating, got phase=%s from=%s", restore.Status.Phase, restore.Status.RestoredFrom)
+	}
+	if got := countEventsContaining(drainEvents(recorder), "Normal RestoreSucceeded"); got != 1 {
+		t.Fatalf("expected 1 RestoreSucceeded event on transition, got %d", got)
+	}
+	mustReconcile(t, reconciler, rstKey, 0)
+	if got := countEventsContaining(drainEvents(recorder), "RestoreSucceeded"); got != 0 {
+		t.Fatalf("expected 0 duplicate RestoreSucceeded events on steady-state reconcile, got %d", got)
+	}
+
+	termRstKey := types.NamespacedName{Name: "terminating-bkp-restore", Namespace: unitNamespace}
+	termRestore := &databasev1alpha1.TerzoRestore{
+		ObjectMeta: metav1.ObjectMeta{Name: termRstKey.Name, Namespace: termRstKey.Namespace, Generation: 1},
+		Spec: databasev1alpha1.TerzoRestoreSpec{
+			InstanceName: unitRestoreInstanceName,
+			BackupName:   unitRestoreBackupName,
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, termRestore))
+	mustReconcile(t, reconciler, termRstKey, requeuePrerequisiteDelay)
+	mustNoErr(t, cl.Get(ctx, termRstKey, termRestore))
+	if termRestore.Status.Phase != databasev1alpha1.TerzoRestorePhaseFailed {
+		t.Fatalf("expected Failed TerzoRestore when source backup is terminating, got %s", termRestore.Status.Phase)
+	}
+	termDeg := apimeta.FindStatusCondition(termRestore.Status.Conditions, databasev1alpha1.ConditionDegraded)
+	if termDeg == nil || termDeg.Reason != reasonPrerequisiteMissing || !strings.Contains(termDeg.Message, "is terminating") {
+		t.Fatalf("expected PrerequisiteMissing 'is terminating' condition, got %v", termDeg)
+	}
+	if err := cl.Get(ctx, types.NamespacedName{Name: restoreJobName(termRstKey.Name), Namespace: unitNamespace}, &batchv1.Job{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected no restore Job for terminating backup, got err=%v", err)
 	}
 }

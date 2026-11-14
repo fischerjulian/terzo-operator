@@ -132,7 +132,7 @@ test-race: manifests generate setup-envtest ## Run tests with the Go race detect
 
 .PHONY: check-coverage
 check-coverage: ## Verify controller statement coverage does not regress below .datasmith/coverage-baseline.txt.
-	@test -f cover.out || $(MAKE) test-unit
+	@$(MAKE) test-unit
 	@set -e; \
 	tmp_cov="$$(mktemp)"; \
 	trap 'rm -f "$$tmp_cov"' EXIT; \

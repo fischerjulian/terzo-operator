@@ -102,7 +102,9 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	secretHash, err := r.validateReferencedSecrets(ctx, instance)
 	if err != nil {
 		log.Info("reconciliation blocked by invalid prerequisite", "reason", err.Error())
-		r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
+		if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, err.Error()) {
+			r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
+		}
 		statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, err.Error())
 		if statusErr != nil {
 			return ctrl.Result{}, statusErr
@@ -136,23 +138,29 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	if instance.Spec.Suspended {
 		suspended := isStatefulSetSuspended(statefulSet)
+		wasSuspended := instance.Status.Phase == databasev1alpha1.TerzoPhaseSuspended
 		if err := r.setSuspendedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, suspended); err != nil {
 			return ctrl.Result{}, err
 		}
 		if suspended {
-			r.event(instance, corev1.EventTypeNormal, reasonInstanceSuspended, "Terzo workload is suspended at zero replicas with PVC retained")
+			if !wasSuspended {
+				r.event(instance, corev1.EventTypeNormal, reasonInstanceSuspended, "Terzo workload is suspended at zero replicas with PVC retained")
+			}
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil
 	}
 
 	ready := isStatefulSetReady(statefulSet, instance.Spec.Image)
+	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == instance.Spec.Image
 	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, ready); err != nil {
 		return ctrl.Result{}, err
 	}
 
 	if ready {
-		r.event(instance, corev1.EventTypeNormal, "Ready", "Terzo workload reports one ready replica")
+		if !wasReadyOnImage {
+			r.event(instance, corev1.EventTypeNormal, "Ready", "Terzo workload reports one ready replica")
+		}
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil

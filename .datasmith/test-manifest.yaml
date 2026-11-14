@@ -28,10 +28,10 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-11-14"
   last_reviewed_by: devctl
-  review_reason: release-v0.6.0
+  review_reason: release-v0.6.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.0
+  last_release_ref_checked: v0.6.1
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -49,11 +49,11 @@ gate_interface:
     - gate_id: envtest-controller-behavior
       entry_point: make test-controller
     - gate_id: condition-status-truthfulness
-      entry_point: make test-unit
+      entry_point: make test-controller
     - gate_id: semantic-artifact-validation
-      entry_point: make test-unit
+      entry_point: make test-controller
     - gate_id: finalizer-and-delete-safety
-      entry_point: make test-unit
+      entry_point: make test-controller
     - gate_id: reconcile-safety
       entry_point: make test-unit
     - gate_id: engineering-discipline-posture
@@ -65,7 +65,7 @@ gate_interface:
     - gate_id: coverage-non-regression
       entry_point: make check-coverage
     - gate_id: race-safety
-      entry_point: make test-unit
+      entry_point: make test-race
     - gate_id: install-smoke
       entry_point: make test-e2e
     - gate_id: upgrade-smoke
@@ -81,9 +81,9 @@ suites:
     title: Fast fake-client controller unit suite
     type: unit
     layer: L1_unit
-    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI, spec.suspended), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK, BackupInUseByRestore) plus cleanup Job (terzobackup-cleanup-<name>), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
-    proves: All three reconcilers create the declared Kubernetes resources, enforce prerequisite and active-restore guards, manage backup cleanup finalizers, and publish truthful conditions under race detection.
-    does_not_prove: CRD CEL admission enforcement on a live kube-apiserver or real Terzo binary execution.
+    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI, spec.suspended, WhenScaled=Retain, Suspending/Suspended conditions, transition-only InstanceSuspended/Ready events), TerzoBackup create and Delete Backup with active-restore dependency guard under both Retain and Delete policies (UC-DBK, BackupInUseByRestore condition/event, non-blocking terminal/other-backup restores, cleanup-Job PVC isolation without data-<instanceName>-0, failed cleanup Job requeue + Retain recovery), and TerzoRestore lifecycle (in-flight restore convergence when source backup begins terminating, terminating-backup rejection, transition-only RestoreSucceeded/RestoreFailed events) using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
+    proves: All three reconcilers create the declared Kubernetes resources, enforce prerequisite, terminating-backup, and active-restore guards, manage backup cleanup finalizers and PVC-isolated cleanup Jobs, and emit transition-only events and truthful conditions in unit tests under race detection.
+    does_not_prove: Real kube-apiserver/etcd admission and server-side apply semantics (covered by controller-envtest via make test-controller and make test-race) or real Terzo binary execution.
     command: make test-unit
     cadence: local
     required_for_claims:
@@ -116,17 +116,13 @@ suites:
       - terzo.restore
     quality_gate_refs:
       - touched-package-functional-tests
-      - condition-status-truthfulness
-      - semantic-artifact-validation
-      - finalizer-and-delete-safety
       - reconcile-safety
-      - race-safety
       - coverage-non-regression
   - id: controller-envtest
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, Stop/Start instance (UC-SSI), backup/restore Job reconciliation, and generated artifacts against a real API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, ObservedGeneration-aware Stop/Start instance suspension and resumption (UC-SSI), Delete Backup with active-restore dependency guard and PVC-isolated archive cleanup Job (UC-DBK), backup/restore Job reconciliation, and generated artifacts against a real API server.
     proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths against envtest kube-apiserver.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller

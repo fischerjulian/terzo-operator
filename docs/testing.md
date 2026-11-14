@@ -27,9 +27,9 @@ override), restricted container posture, condition semantics, and lifecycle
 transitions.
 
 `make test-race` runs the non-E2E suite with the Go race detector enabled.
-`make check-coverage` verifies that `internal/controller` statement coverage
-does not regress below the baseline and tolerance declared in
-`.datasmith/coverage-baseline.txt` (`75.0 0.0`).
+`make check-coverage` unconditionally runs `make test-unit` and verifies that
+`internal/controller` statement coverage does not regress below the baseline and
+tolerance declared in `.datasmith/coverage-baseline.txt` (`75.0 0.0`).
 
 The envtest suite proves controller behavior against Kubernetes APIs. Semantic
 operand readiness, backup/restore round-trip execution, and stateful upgrade and
@@ -47,7 +47,7 @@ make check-coverage
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.6.0
+make verify-release TAG=v0.6.1
 ```
 
 `verify-generated` fails if `make generate manifests` changes checked-in source

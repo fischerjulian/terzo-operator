@@ -1,0 +1,196 @@
+summary: >
+  Completed Slice 18 (Terzo Operator v0.6.1 SSI/DBK Remediation, Cleanup-Job PVC
+  Isolation, Retain/Terminating Restore Guards, Transition-Only Events &
+  Test/Evidence Hardening): (1) updated the UC-SSI envtest spec in
+  internal/controller/terzo_controller_test.go so the first Reconcile asserts
+  RequeueAfter == requeueWorkloadDelay and Phase == Progressing (Reason ==
+  Suspending), then updates statefulSet.Status.ObservedGeneration =
+  statefulSet.Generation (with Replicas = 0, ReadyReplicas = 0) and asserts the
+  second Reconcile returns RequeueAfter == 0 and Phase == Suspended, and added an
+  envtest spec for UC-DBK ("guards TerzoBackup deletion against active
+  TerzoRestores and runs the archive cleanup Job (UC-DBK)"); (2) updated
+  desiredBackupCleanupJob and buildRestrictedDataJob in
+  internal/controller/terzobackup_controller.go so terzobackup-cleanup-<name>
+  mounts only the backup PVC (/backup, ReadOnly=false) and /tmp (EmptyDir) and
+  never mounts data-<instanceName>-0, eliminating RWO Multi-Attach or
+  missing-PVC deadlocks; (3) updated reconcileBackupCleanupJob so a failed
+  cleanup Job (Status.Failed > 0) sets Phase=Failed (Reason=JobFailed), emits
+  BackupCleanupFailed only on transition, and returns RequeueAfter:
+  requeuePrerequisiteDelay with documented recovery via deleting the failed
+  cleanup Job or patching spec.deletionPolicy: Retain; (4) attached
+  backupCleanupFinalizer (database.terzo.io/backup-cleanup) to all non-deleting
+  TerzoBackups (both Retain and Delete) so findActiveRestoreForBackup (DBK-2)
+  blocks deletion under both policies, checked for an existing restore Job
+  before validateRestorePrerequisites in TerzoRestoreReconciler.Reconcile so
+  in-flight restore Jobs converge cleanly, and rejected terminating source
+  backups (!backup.DeletionTimestamp.IsZero(), "source TerzoBackup <name> is
+  terminating") when creating a new restore Job; (5) emitted InstanceSuspended,
+  Ready, BackupSucceeded, BackupFailed, BackupCleanupFailed, RestoreSucceeded,
+  RestoreFailed, BackupInUseByRestore, and PrerequisiteMissing events only on
+  state transitions; (6) expanded TestControllerUnitSuite in
+  internal/controller/controller_unit_test.go (89.5% statement coverage with
+  -race) to cover status subresource updates on restore/backup fixtures,
+  WhenScaled=Retain, Suspended condition reasons, transition-only events,
+  BackupInUseByRestore Warning events, non-blocking terminal/other-backup
+  restores, cleanup-Job PVC isolation, Retain-policy active-restore blocking,
+  failed cleanup Job requeue + Retain recovery, and terminating-backup restore
+  rejection; (7) updated Makefile check-coverage to unconditionally run $(MAKE)
+  test-unit and aligned .datasmith/test-manifest.yaml, evidence/slice-17/bundle.yaml,
+  and evidence/slice-18/bundle.yaml so condition-status-truthfulness,
+  semantic-artifact-validation, and finalizer-and-delete-safety point to make
+  test-controller and race-safety to make test-race (marked SKIPPED in-sandbox
+  with explicit skip_reason); and (8) updated release-manifest.yaml to v0.6.1
+  and disclosed in release-manifest.yaml and evidence/slice-17..18/bundle.yaml
+  that image sha256:72593c6f... was built on 2026-11-13T10:12:00Z from v0.5.4
+  source (ac2863f) prior to the v0.6.0/v0.6.1 UC-SSI and UC-DBK code changes
+  until rebuilt on the host.
+changed_artifacts:
+  - api/v1alpha1/terzobackup_types.go
+  - config/crd/bases/database.terzo.io_terzobackups.yaml
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzobackup_controller.go
+  - internal/controller/terzorestore_controller.go
+  - internal/controller/controller_unit_test.go
+  - internal/controller/terzo_controller_test.go
+  - Makefile
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - README.md
+  - docs/architecture.md
+  - docs/testing.md
+  - dist/install.yaml
+  - release-manifest.yaml
+  - evidence/slice-17/bundle.yaml
+  - evidence/slice-18/bundle.yaml
+verification_result: >
+  PASS for module integrity (go mod verify), binary buildability (make build),
+  formatting (make fmt-check), static correctness (make vet), golangci-lint
+  (make lint), gosec (make security), generated artifact consistency (make
+  verify-generated), kustomize sample rendering (bin/kustomize build
+  config/samples), fast fake-client controller unit suite with race detector
+  (go test -v -race -run TestControllerUnitSuite ./internal/controller
+  -coverprofile cover.out: 5 subtests PASS), controller statement coverage
+  non-regression via fresh make test-unit execution (make check-coverage: 89.5%
+  actual + 0.0% tolerance >= 75.0% baseline), and release manifest render
+  consistency plus tamper rejection under GNU Make 3.81 (KUBECONFIG=/dev/null
+  make verify-release TAG=v0.6.1 and negative-path INSTALL_YAML tamper probe).
+  Full envtest suite (broader-package-non-regression, envtest-controller-behavior,
+  condition-status-truthfulness, semantic-artifact-validation,
+  finalizer-and-delete-safety, and race-safety via make test / make
+  test-controller / make test-race), govulncheck (dependency-vulnerability-scan),
+  Kind E2E (install-smoke, upgrade-smoke, end-to-end-behavior), and
+  manifest-quality are recorded as SKIPPED with explicit reasons because envtest
+  etcd and Kind Docker cannot bind ports or run containers inside the SanityPass
+  verification sandbox.
+verification_command: >-
+  go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out && go mod verify && make build fmt-check vet lint security verify-generated check-coverage && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null make verify-release TAG=v0.6.1 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.1 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+limitations_or_blockers:
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was built on the host at 2026-11-13T10:12:00Z from v0.5.4 source (ac2863f) prior to the v0.6.0/v0.6.1 UC-SSI (spec.suspended) and UC-DBK (spec.deletionPolicy, database.terzo.io/backup-cleanup, cleanup Job, and terminating-backup restore guard) code changes using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile; because the Docker daemon is inaccessible inside the verification sandbox, the pinned controller image binary does not yet include the v0.6.0/v0.6.1 UC-SSI and UC-DBK controller logic until rebuilt on the host."
+  - "envtest kube-apiserver/etcd (make test / make test-controller / make test-race) and Kind E2E (make test-e2e) cannot bind local ports or start containers inside the SanityPass verification sandbox; broader-package-non-regression, envtest-controller-behavior, condition-status-truthfulness, semantic-artifact-validation, finalizer-and-delete-safety, and race-safety are therefore marked SKIPPED in-sandbox, while controller reconcile, status, finalizer, race, and coverage behavior are verified in-sandbox via the stdlib fake.Client suite TestControllerUnitSuite (make test-unit) and make check-coverage."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "source_ref: slice-18 identifies the logical slice built on top of committed v0.6.0 release commit 6f76708 (6f767086fee5eeea8df22b475604469d0c4655d9, verified via git rev-parse v0.6.0^{commit}); terminal_gitops commits slice-18 and tags v0.6.1 after verification."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
+lane: release
+source_ref: slice-18
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: parsed successfully with all 22 standard DataSmithOS v0.117.0 use-case codes and reviewed on 2026-11-14 for v0.6.1
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-unit
+  - static-and-generated
+adversarial_probes:
+  - family: negative-path
+    command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out
+    observed: Deleting a TerzoBackup under both Retain and Delete policies while a referencing TerzoRestore is in phase Running blocked deletion, preserved finalizer database.terzo.io/backup-cleanup, set Degraded=True (Reason=BackupInUseByRestore), and emitted a single transition-only BackupInUseByRestore Warning event; creating a new TerzoRestore against a terminating TerzoBackup was rejected with Reason=PrerequisiteMissing ("source TerzoBackup rst-backup is terminating") while an already-running restore Job converged cleanly to Succeeded; and a failed cleanup Job set Phase=Failed (Reason=JobFailed), requeued after requeuePrerequisiteDelay, and recovered when spec.deletionPolicy was patched to Retain.
+    result: pass
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.1 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: verify-release passed on dist/install.yaml (sha256:8eaecbf41cb54d7708506c7509f0e5da87b56efb65245fb21c09140627a20d82) and exited non-zero under GNU Make 3.81 as soon as diff -u detected drift in a tampered install manifest.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in Slice 18 verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml), and go.mod/go.sum are unchanged.
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: SKIPPED
+    skip_reason: Full envtest suite (make test) requires envtest etcd local port binding which is restricted inside the SanityPass verification sandbox; controller package unit/functional non-regression was verified via go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out.
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: reconcile-safety
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: SKIPPED
+    skip_reason: envtest kube-apiserver/etcd cannot bind local ports inside the SanityPass verification sandbox; controller reconcile behavior was verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite and previously against envtest in Slice 10 and Slice 11.
+  - gate_id: condition-status-truthfulness
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller condition and status transitions were verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite (make test-unit) and previously against envtest in Slice 10 and Slice 11.
+  - gate_id: semantic-artifact-validation
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; rendered StatefulSet, Service, and restricted batch/v1 Job shapes were verified in-sandbox via TestControllerUnitSuite (make test-unit) and bin/kustomize build config/samples.
+  - gate_id: finalizer-and-delete-safety
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; PVC retention policy, backupCleanupFinalizer, DBK-2 active-restore guard, and cleanup-Job lifecycle were verified in-sandbox via TestControllerUnitSuite (make test-unit).
+  - gate_id: race-safety
+    verdict: SKIPPED
+    skip_reason: make test-race requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller concurrency and race safety were verified in-sandbox via go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out.
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; dist/install.yaml kustomize equivalence was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.6.1.
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: internal/controller/terzobackup_controller.go:167
+    category: bug
+    description: "TerzoBackupReconciler previously attached backupCleanupFinalizer only when DeletionPolicy=Delete, mounted the instance RWO data PVC data-<instanceName>-0 on the archive cleanup Job terzobackup-cleanup-<name>, and returned a zero RequeueAfter on cleanup Job failure."
+    disposition: "fixed by attaching backupCleanupFinalizer to all non-deleting TerzoBackups (Retain and Delete) so active restores block deletion under both policies, omitting the instance data volume/mount from desiredBackupCleanupJob, and returning RequeueAfter: requeuePrerequisiteDelay when cleanupJob.Status.Failed > 0."
+  - location: internal/controller/terzorestore_controller.go:75
+    category: bug
+    description: "TerzoRestoreReconciler previously validated backup prerequisites before checking for an already-running restore Job and did not check backup.DeletionTimestamp, allowing a new restore to start against a terminating backup or flipping an in-flight restore to Failed if the backup was touched."
+    disposition: "fixed by checking for an existing restore Job before validateRestorePrerequisites and rejecting !backup.DeletionTimestamp.IsZero() in validateRestorePrerequisites with 'source TerzoBackup <name> is terminating'."
+  - location: internal/controller/terzo_controller.go:142
+    category: quality
+    description: "Controllers previously emitted InstanceSuspended, Ready, BackupSucceeded, BackupFailed, BackupCleanupFailed, RestoreSucceeded, and RestoreFailed events on every steady-state reconcile rather than only on state transitions."
+    disposition: "fixed by guarding Normal and Warning lifecycle events across TerzoReconciler, TerzoBackupReconciler, and TerzoRestoreReconciler so they emit only on phase, image, or condition transitions."

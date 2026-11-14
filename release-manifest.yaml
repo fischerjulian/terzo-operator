@@ -4,9 +4,9 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.6.0
-  version: 0.6.0
-  source_ref: 9309e7e
+  tag: v0.6.1
+  version: 0.6.1
+  source_ref: 6f76708
   built_at: "2026-11-13T10:12:00Z"
   stack: operator-sdk-go-v1
 artifacts:
@@ -15,7 +15,7 @@ artifacts:
     digest: sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e
   - kind: install-manifest
     ref: dist/install.yaml
-    digest: sha256:73b2f5149796c2a27aed1daa4e407e6e372b40e65cd1c092a2b4d63903117760
+    digest: sha256:8eaecbf41cb54d7708506c7509f0e5da87b56efb65245fb21c09140627a20d82
 components:
   - name: terzo
     version: latest
@@ -66,8 +66,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.6.0
-evidence_ref: evidence/slice-17/bundle.yaml
+verify_command: make verify-release TAG=v0.6.1
+evidence_ref: evidence/slice-18/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -80,9 +80,9 @@ pipeline_stages:
 known_limitations:
   - "Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim."
   - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions."
-  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
-  - "release.source_ref records the committed v0.5.11 release commit 9309e7e (9309e7ec8b234854b3239a2d8369aab7b6aeb87f, verified via git rev-parse v0.5.11^{commit}), while dist/install.yaml (sha256:73b2f5149796c2a27aed1daa4e407e6e372b40e65cd1c092a2b4d63903117760) is rendered from the Slice 17 v0.6.0 CRD and RBAC definitions with controller image ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e; terminal_gitops commits slice-17 and tags v0.6.0 after verification."
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was built on the host at 2026-11-13T10:12:00Z from v0.5.4 source (ac2863f) prior to the v0.6.0/v0.6.1 UC-SSI (spec.suspended) and UC-DBK (spec.deletionPolicy, database.terzo.io/backup-cleanup, cleanup Job, and terminating-backup restore guard) code changes using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile; because the Docker daemon is inaccessible inside the verification sandbox, the pinned controller image binary does not yet include the v0.6.0/v0.6.1 UC-SSI and UC-DBK controller logic until rebuilt on the host, even though dist/install.yaml ships the updated v0.6.1 CRD and RBAC definitions."
+  - "release.source_ref records the committed v0.6.0 release commit 6f76708 (6f767086fee5eeea8df22b475604469d0c4655d9, verified via git rev-parse v0.6.0^{commit}), while dist/install.yaml (sha256:8eaecbf41cb54d7708506c7509f0e5da87b56efb65245fb21c09140627a20d82) is rendered from the Slice 18 v0.6.1 CRD and RBAC definitions with controller image ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e; terminal_gitops commits slice-18 and tags v0.6.1 after verification."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment)."
-  - "High availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.6.0."
+  - "High availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.6.1."
 notes:
-  - "make verify-release TAG=v0.6.0 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
+  - "make verify-release TAG=v0.6.1 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."

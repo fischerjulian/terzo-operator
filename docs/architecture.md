@@ -12,15 +12,23 @@ Three controllers reconcile three namespaced custom resource kinds in the
    target `Terzo` instance exists and creating an owned restricted `batch/v1`
    Job (`terzobackup-<name>`) that mounts `data-<instanceName>-0` read-only at
    `/var/lib/terzo` and `spec.storageClaimName` at `/backup`, archiving database
-   state to `/backup/<backupName>.tar.gz`. When `spec.deletionPolicy: Delete` is
-   set, `TerzoBackupReconciler` attaches finalizer
-   `database.terzo.io/backup-cleanup`, blocks deletion with
-   `Reason=BackupInUseByRestore` if any `TerzoRestore` referencing the backup is
-   active (`Pending` or `Running`), and runs owned cleanup Job
-   `terzobackup-cleanup-<name>` (`rm -f /backup/<name>.tar.gz`) to completion
-   before releasing the finalizer.
-3. `TerzoRestoreReconciler` reconciles a `TerzoRestore`, validating that both
-   the target `Terzo` instance and a `Succeeded` `TerzoBackup` exist before
+   state to `/backup/<backupName>.tar.gz`. `TerzoBackupReconciler` attaches
+   finalizer `database.terzo.io/backup-cleanup` to all non-deleting
+   `TerzoBackup` resources (both `Retain` and `Delete` policies), blocks
+   deletion with `Reason=BackupInUseByRestore` if any `TerzoRestore` referencing
+   the backup is active (`Pending` or `Running`), and once unblocked either
+   releases the finalizer immediately (`Retain`) or runs owned cleanup Job
+   `terzobackup-cleanup-<name>` (`rm -f /backup/<name>.tar.gz`, mounting only
+   `/backup` and `/tmp` and never `data-<instanceName>-0`) to completion before
+   releasing the finalizer (`Delete`). If the cleanup Job fails, the controller
+   sets `Phase=Failed (Reason=JobFailed)` and requeues after
+   `requeuePrerequisiteDelay` (recoverable by deleting the failed cleanup Job or
+   patching `spec.deletionPolicy: Retain`).
+3. `TerzoRestoreReconciler` reconciles a `TerzoRestore`, checking for an
+   existing owned restore Job before validating prerequisites (so an in-flight
+   restore Job converges cleanly even if its source backup later begins
+   terminating), rejecting terminating `TerzoBackup` resources
+   (`!backup.DeletionTimestamp.IsZero()`) when creating a new restore Job, and
    creating an owned restricted `batch/v1` Job (`terzorestore-<name>`) that
    extracts `/backup/<backupName>.tar.gz` onto `data-<instanceName>-0` at
    `/var/lib/terzo`.
@@ -30,8 +38,8 @@ references, Principle 11 contract doc-blocks (`Pre-conditions:`,
 `Post-conditions:`, `Invariants:`, `Reconcile-trigger conditions:`), named
 requeue duration constants (`requeuePrerequisiteDelay`, `requeueWorkloadDelay`,
 `requeueProgressDelay`), `// IRREVERSIBLE:` + CEL `XValidation` immutability on
-storage and backup/restore target fields, and conflict-safe status updates
-(`retry.RetryOnConflict`).
+storage and backup/restore target fields, transition-only Kubernetes Events, and
+conflict-safe status updates (`retry.RetryOnConflict`).
 `TerzoReconciler` uses server-side apply under the `terzo-operator` field
 manager and watches the CR, owned Services/StatefulSets, and Secrets referenced
 by a CR. Missing Secret, instance, or backup prerequisites produce a
@@ -40,9 +48,9 @@ requeue; they do not create a predictably failing workload or Job.
 
 No finalizer is used on `Terzo` or `TerzoRestore` because every managed
 resource is inside Kubernetes and carries an owner reference; `TerzoBackup`
-attaches `database.terzo.io/backup-cleanup` only when `spec.deletionPolicy` is
-`Delete` so on-PVC archive deletion and active-restore dependency checks
-complete before CR removal. PVC retention semantics on instance deletion
+attaches `database.terzo.io/backup-cleanup` to all non-deleting backups so
+active-restore dependency checks (`DBK-2`) and optional on-PVC archive deletion
+(`DeletionPolicy=Delete`) complete before CR removal. PVC retention semantics on instance deletion
 are explicitly controlled via `spec.storage.retentionPolicy` (`Retain` by
 default, or `Delete` when configured), which maps to the StatefulSet
 `persistentVolumeClaimRetentionPolicy.whenDeleted` setting (`whenScaled` is

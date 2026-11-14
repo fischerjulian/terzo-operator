@@ -74,15 +74,18 @@ type TerzoBackupReconciler struct {
 //
 // Pre-conditions: the TerzoBackup CR has passed structural API validation and
 // references an existing Terzo instance in the same namespace; when deleting a
-// finalizer-guarded backup, no TerzoRestore referencing the backup is in a
-// non-terminal phase (Pending or Running).
+// finalizer-guarded backup (under both Retain and Delete policies), no
+// TerzoRestore referencing the backup is in a non-terminal phase (Pending or
+// Running).
 // Post-conditions: an owned restricted batch/v1 backup Job archives
 // /var/lib/terzo to /backup/<name>.tar.gz and status records Succeeded,
-// Running, or Failed; on deletion with DeletionPolicy=Delete, an owned cleanup
-// Job removes /backup/<name>.tar.gz before the finalizer is released.
+// Running, or Failed; on deletion, active restores are guarded before releasing
+// the finalizer immediately (Retain) or after an owned cleanup Job mounting only
+// the backup PVC removes /backup/<name>.tar.gz (Delete).
 // Invariants: immutable spec fields (instanceName, storageClaimName) are never
-// mutated, active restores block backup deletion with Reason=BackupInUseByRestore,
-// and status updates use retry.RetryOnConflict.
+// mutated, active restores block backup deletion under both Retain and Delete
+// policies with Reason=BackupInUseByRestore, cleanup Jobs never mount the
+// instance data PVC, and status updates use retry.RetryOnConflict.
 // Reconcile-trigger conditions: TerzoBackup CR create/update/delete, owned
 // batch/v1 Job status changes, or TerzoRestore status transitions.
 func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -108,7 +111,9 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			msg = fmt.Sprintf("read Terzo instance %s: %v", backup.Spec.InstanceName, err)
 		}
 		log.Info("backup blocked by missing prerequisite", "reason", msg)
-		r.event(backup, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+		if !hasDegradedReasonAndMessage(backup.Status.Conditions, reasonPrerequisiteMissing, msg) {
+			r.event(backup, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+		}
 		if statusErr := r.setBackupFailedStatus(ctx, req.NamespacedName, backup.Generation, reasonPrerequisiteMissing, msg); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
@@ -133,18 +138,25 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 
 	artifactPath := backupArtifactPath(backup.Name)
 	if job.Status.Succeeded > 0 {
+		wasSucceeded := backup.Status.Phase == databasev1alpha1.TerzoBackupPhaseSucceeded
 		if err := r.setBackupSucceededStatus(ctx, req.NamespacedName, backup.Generation, artifactPath); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.event(backup, corev1.EventTypeNormal, "BackupSucceeded", fmt.Sprintf("Archived Terzo data to %s", artifactPath))
+		if !wasSucceeded {
+			r.event(backup, corev1.EventTypeNormal, "BackupSucceeded", fmt.Sprintf("Archived Terzo data to %s", artifactPath))
+		}
 		return ctrl.Result{}, nil
 	}
 	if job.Status.Failed > 0 {
 		msg := fmt.Sprintf("backup Job %s failed", job.Name)
+		wasFailed := backup.Status.Phase == databasev1alpha1.TerzoBackupPhaseFailed &&
+			hasDegradedReasonAndMessage(backup.Status.Conditions, reasonJobFailed, msg)
 		if err := r.setBackupFailedStatus(ctx, req.NamespacedName, backup.Generation, reasonJobFailed, msg); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.event(backup, corev1.EventTypeWarning, "BackupFailed", msg)
+		if !wasFailed {
+			r.event(backup, corev1.EventTypeWarning, "BackupFailed", msg)
+		}
 		return ctrl.Result{}, nil
 	}
 
@@ -155,18 +167,12 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 }
 
 func (r *TerzoBackupReconciler) ensureBackupFinalizer(ctx context.Context, backup *databasev1alpha1.TerzoBackup) error {
-	wantFinalizer := backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete
-	hasFinalizer := controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer)
-	if wantFinalizer && !hasFinalizer {
-		controllerutil.AddFinalizer(backup, backupCleanupFinalizer)
-		if err := r.Update(ctx, backup); err != nil {
-			return fmt.Errorf("add backup cleanup finalizer: %w", err)
-		}
-	} else if !wantFinalizer && hasFinalizer {
-		controllerutil.RemoveFinalizer(backup, backupCleanupFinalizer)
-		if err := r.Update(ctx, backup); err != nil {
-			return fmt.Errorf("remove backup cleanup finalizer: %w", err)
-		}
+	if controllerutil.ContainsFinalizer(backup, backupCleanupFinalizer) {
+		return nil
+	}
+	controllerutil.AddFinalizer(backup, backupCleanupFinalizer)
+	if err := r.Update(ctx, backup); err != nil {
+		return fmt.Errorf("add backup cleanup finalizer: %w", err)
 	}
 	return nil
 }
@@ -188,7 +194,9 @@ func (r *TerzoBackupReconciler) reconcileBackupDeletion(
 	if activeRestore != nil {
 		msg := fmt.Sprintf("cannot delete backup %s while TerzoRestore %s is active", backup.Name, activeRestore.Name)
 		log.Info("backup deletion blocked by active restore", "restore", activeRestore.Name, "reason", msg)
-		r.event(backup, corev1.EventTypeWarning, reasonBackupInUseByRestore, msg)
+		if !hasDegradedReasonAndMessage(backup.Status.Conditions, reasonBackupInUseByRestore, msg) {
+			r.event(backup, corev1.EventTypeWarning, reasonBackupInUseByRestore, msg)
+		}
 		if statusErr := r.setBackupDeletionBlockedStatus(ctx, key, backup.Generation, msg); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
@@ -257,12 +265,16 @@ func (r *TerzoBackupReconciler) reconcileBackupCleanupJob(
 		return true, ctrl.Result{}, nil
 	}
 	if cleanupJob.Status.Failed > 0 {
-		msg := fmt.Sprintf("backup cleanup Job %s failed", cleanupJob.Name)
+		msg := fmt.Sprintf("backup cleanup Job %s failed; delete the failed Job to retry cleanup or patch spec.deletionPolicy to Retain to release finalizer", cleanupJob.Name)
+		wasCleanupFailed := backup.Status.Phase == databasev1alpha1.TerzoBackupPhaseFailed &&
+			hasDegradedReasonAndMessage(backup.Status.Conditions, reasonJobFailed, msg)
 		if err := r.setBackupFailedStatus(ctx, key, backup.Generation, reasonJobFailed, msg); err != nil {
 			return false, ctrl.Result{}, err
 		}
-		r.event(backup, corev1.EventTypeWarning, "BackupCleanupFailed", msg)
-		return false, ctrl.Result{}, nil
+		if !wasCleanupFailed {
+			r.event(backup, corev1.EventTypeWarning, "BackupCleanupFailed", msg)
+		}
+		return false, ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 	}
 	return false, ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
 }
@@ -292,7 +304,7 @@ func (r *TerzoBackupReconciler) desiredBackupCleanupJob(
 		instance,
 		"backup-cleanup",
 		shellCommand(fmt.Sprintf("rm -f %s", artifactPath)),
-		backup.Spec.InstanceName,
+		"",
 		true,
 		backup.Spec.StorageClaimName,
 		false,
@@ -473,6 +485,11 @@ func labelsForBackup(backup *databasev1alpha1.TerzoBackup) map[string]string {
 	}
 }
 
+func hasDegradedReasonAndMessage(conditions []metav1.Condition, reason, message string) bool {
+	cond := apimeta.FindStatusCondition(conditions, databasev1alpha1.ConditionDegraded)
+	return cond != nil && cond.Reason == reason && cond.Message == message
+}
+
 func buildRestrictedDataJob(
 	jobName, namespace string,
 	labels map[string]string,
@@ -490,6 +507,44 @@ func buildRestrictedDataJob(
 	runAsNonRoot := true
 	automountToken := false
 	backoffLimit := int32(1)
+
+	volumeMounts := make([]corev1.VolumeMount, 0, 3)
+	volumes := make([]corev1.Volume, 0, 3)
+	if instanceName != "" {
+		volumeMounts = append(volumeMounts, corev1.VolumeMount{
+			Name:      dataVolumeName,
+			MountPath: dataMountPath,
+			ReadOnly:  dataReadOnly,
+		})
+		volumes = append(volumes, corev1.Volume{
+			Name: dataVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+					ClaimName: dataPVCName(instanceName),
+					ReadOnly:  dataReadOnly,
+				},
+			},
+		})
+	}
+	volumeMounts = append(volumeMounts,
+		corev1.VolumeMount{Name: backupVolumeName, MountPath: backupMountPath, ReadOnly: backupReadOnly},
+		corev1.VolumeMount{Name: tmpVolumeName, MountPath: "/tmp"},
+	)
+	volumes = append(volumes,
+		corev1.Volume{
+			Name: backupVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+					ClaimName: storageClaimName,
+					ReadOnly:  backupReadOnly,
+				},
+			},
+		},
+		corev1.Volume{
+			Name:         tmpVolumeName,
+			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+		},
+	)
 
 	return &batchv1.Job{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
@@ -522,36 +577,9 @@ func buildRestrictedDataJob(
 							RunAsUser:                &nonRootUser,
 							RunAsGroup:               &nonRootUser,
 						},
-						VolumeMounts: []corev1.VolumeMount{
-							{Name: dataVolumeName, MountPath: dataMountPath, ReadOnly: dataReadOnly},
-							{Name: backupVolumeName, MountPath: backupMountPath, ReadOnly: backupReadOnly},
-							{Name: tmpVolumeName, MountPath: "/tmp"},
-						},
+						VolumeMounts: volumeMounts,
 					}},
-					Volumes: []corev1.Volume{
-						{
-							Name: dataVolumeName,
-							VolumeSource: corev1.VolumeSource{
-								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-									ClaimName: dataPVCName(instanceName),
-									ReadOnly:  dataReadOnly,
-								},
-							},
-						},
-						{
-							Name: backupVolumeName,
-							VolumeSource: corev1.VolumeSource{
-								PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-									ClaimName: storageClaimName,
-									ReadOnly:  backupReadOnly,
-								},
-							},
-						},
-						{
-							Name:         tmpVolumeName,
-							VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
-						},
-					},
+					Volumes: volumes,
 				},
 			},
 		},

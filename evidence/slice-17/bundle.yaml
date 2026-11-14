@@ -80,8 +80,8 @@ verification_result: >
 verification_command: >-
   go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out && go mod verify && make build fmt-check vet lint security verify-generated check-coverage && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null make verify-release TAG=v0.6.0 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.0 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
 limitations_or_blockers:
-  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
-  - "envtest kube-apiserver/etcd (make test / make test-controller) and Kind E2E (make test-e2e) cannot bind local ports or start containers inside the SanityPass verification sandbox; controller reconcile, status, finalizer, race, and coverage gates are therefore verified in-sandbox via the stdlib fake.Client suite TestControllerUnitSuite (make test-unit) and make check-coverage."
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was built on the host at 2026-11-13T10:12:00Z from v0.5.4 source (ac2863f) prior to the v0.6.0/v0.6.1 UC-SSI (spec.suspended) and UC-DBK (spec.deletionPolicy, database.terzo.io/backup-cleanup, cleanup Job, and terminating-backup restore guard) code changes using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile; because the Docker daemon is inaccessible inside the verification sandbox, the pinned controller image binary does not yet include the v0.6.0/v0.6.1 UC-SSI and UC-DBK controller logic until rebuilt on the host."
+  - "envtest kube-apiserver/etcd (make test / make test-controller / make test-race) and Kind E2E (make test-e2e) cannot bind local ports or start containers inside the SanityPass verification sandbox; broader-package-non-regression, envtest-controller-behavior, condition-status-truthfulness, semantic-artifact-validation, finalizer-and-delete-safety, and race-safety are therefore marked SKIPPED in-sandbox, while controller reconcile, status, finalizer, race, and coverage behavior are verified in-sandbox via the stdlib fake.Client suite TestControllerUnitSuite (make test-unit) and make check-coverage."
   - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
   - "source_ref: slice-17 identifies the logical slice built on top of committed v0.5.11 release commit 9309e7e (9309e7ec8b234854b3239a2d8369aab7b6aeb87f, verified via git rev-parse v0.5.11^{commit}); terminal_gitops commits slice-17 and tags v0.6.0 after verification."
@@ -151,13 +151,17 @@ quality_gate_results:
     verdict: SKIPPED
     skip_reason: envtest kube-apiserver/etcd cannot bind local ports inside the SanityPass verification sandbox; controller reconcile behavior was verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite and previously against envtest in Slice 10 and Slice 11.
   - gate_id: condition-status-truthfulness
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller condition and status transitions were verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite (make test-unit) and previously against envtest in Slice 10 and Slice 11.
   - gate_id: semantic-artifact-validation
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; rendered StatefulSet, Service, and restricted batch/v1 Job shapes were verified in-sandbox via TestControllerUnitSuite (make test-unit) and bin/kustomize build config/samples.
   - gate_id: finalizer-and-delete-safety
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; PVC retention policy, backupCleanupFinalizer, DBK-2 active-restore guard, and cleanup-Job lifecycle were verified in-sandbox via TestControllerUnitSuite (make test-unit).
   - gate_id: race-safety
-    verdict: PASS
+    verdict: SKIPPED
+    skip_reason: make test-race requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller concurrency and race safety were verified in-sandbox via go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out.
   - gate_id: engineering-discipline-posture
     verdict: PASS
   - gate_id: install-smoke

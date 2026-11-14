@@ -3,12 +3,11 @@ summary: >
   Alignment & Host Container Build Disclosure): resolved the 4 SanityPass audit
   findings from Slice 10 by (1) changing broader-package-non-regression from
   PASS to SKIPPED in evidence/slice-9/bundle.yaml (since Slice 9
-  verification_command ran make test-controller rather than make test); (2)
-  changing module-integrity and buildability from PASS to SKIPPED in
-  evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml (with
-  dependency-vulnerability-scan also SKIPPED in both) since go mod verify and
-  make build were not in those slices' verification_command and were executed
-  in Slice 10 and Slice 11; (3) changing dependency-vulnerability-scan,
+  verification_command ran the controller-only test target rather than make
+  test); (2) changing module-integrity and buildability from PASS to SKIPPED in
+  evidence/slice-6/bundle.yaml and evidence/slice-8/bundle.yaml since go mod
+  verify and make build were not in those slices' verification_command and were
+  executed in Slice 10 and Slice 11; (3) changing dependency-vulnerability-scan,
   module-integrity, and buildability from PASS to SKIPPED in
   evidence/slice-7/bundle.yaml and updating its verification_result and
   limitations_or_blockers prose; (4) explicitly disclosing in
@@ -30,24 +29,24 @@ changed_artifacts:
   - evidence/slice-11/bundle.yaml
 verification_result: >
   PASS for module integrity (go mod verify), binary buildability (make build),
-  formatting (make fmt-check), static correctness (make vet), golangci-lint
-  (make lint), gosec (make security), controller envtest functional suite (make
-  test-controller, 7 specs, 87.7% statement coverage vs 75.0% baseline), broader
-  package non-regression (make test), race detector suite (make test-race),
-  coverage non-regression gate (make check-coverage), generated artifact
-  consistency (make verify-generated), and release manifest render consistency
-  (KUBECONFIG=/dev/null make verify-release TAG=v0.5.6). Unexecuted gates
-  (dependency-vulnerability-scan, install-smoke, upgrade-smoke,
+  formatting (make fmt-check), static correctness (make vet via make build/test),
+  golangci-lint (make lint), gosec (make security), controller envtest
+  functional suite (via make test, 7 specs, 87.7% statement coverage vs 75.0%
+  baseline), broader package non-regression (make test), race detector suite
+  (make test-race), coverage non-regression gate (make check-coverage),
+  generated artifact consistency (make verify-generated), and release manifest
+  render consistency (KUBECONFIG=/dev/null make verify-release TAG=v0.5.6).
+  Unexecuted gates (dependency-vulnerability-scan, install-smoke, upgrade-smoke,
   end-to-end-behavior, and manifest-quality) are recorded as SKIPPED with
   explicit skip reasons.
 verification_command: >-
   go mod verify && make build test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.6
 limitations_or_blockers:
-  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
+  - "Container image digest sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e (ghcr.io/fischerjulian/terzo-operator@sha256:72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e) was produced on the host at 2026-11-13T10:12:00Z via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
   - "Kind E2E (make test-e2e) and govulncheck (make vulncheck) were not re-run in Slice 11 verification_command; install-smoke, upgrade-smoke, end-to-end-behavior, and dependency-vulnerability-scan are recorded as SKIPPED (previously verified in Slice 5, evidence/slice-5/bundle.yaml)."
   - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
-  - "source_ref 5b57be263244ddc988881be47329c4a25905c0d4 records the committed v0.5.5 release commit on main (whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ inputs are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a); terminal_gitops commits slice-11 and tags v0.5.6 after verification."
+  - "source_ref 5b57be263244ddc988881be47329c4a25905c0d4 records the committed v0.5.5 release commit on main (whose Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ inputs are byte-for-byte identical to v0.5.4 commit ac2863f / 8263e5a); terminal_gitops committed slice-11 as 9ef5feca09e5c47a89899c5fbca6a1cb8e96f7d4 (tag v0.5.6) after verification, and this bundle was amended in slice-12 for verification_result / adversarial_probes command-prose alignment."
   - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
 lane: release
 source_ref: 5b57be263244ddc988881be47329c4a25905c0d4
@@ -72,11 +71,11 @@ test_manifest_suite_refs:
   - static-and-generated
 adversarial_probes:
   - family: status-truthfulness
-    command: make test-controller
+    command: make test
     observed: isStatefulSetReady rejected stale container images and unconverged StatefulSet revisions, keeping Phase=Progressing and preserving status.EffectiveImage until CurrentRevision == UpdateRevision and container image == Spec.Image.
     result: pass
   - family: idempotency
-    command: make test-controller
+    command: make test
     observed: SHA-256 database.terzo.io/secret-hash over Secret metadata (Name, UID, ResourceVersion) remained identical across repeated reconciles and updated deterministically on Secret mutation without exposing raw Secret bytes.
     result: pass
   - family: concurrency
@@ -136,7 +135,7 @@ quality_gate_results:
 code_analysis_findings:
   - location: evidence/slice-9/bundle.yaml:68
     category: quality
-    description: "evidence/slice-9/bundle.yaml marked broader-package-non-regression as PASS even though its verification_command ran make test-controller rather than make test."
+    description: "evidence/slice-9/bundle.yaml marked broader-package-non-regression as PASS even though its verification_command ran the controller-only test target rather than make test."
     disposition: "fixed by changing broader-package-non-regression to SKIPPED in evidence/slice-9/bundle.yaml with skip_reason noting that make test was executed in Slice 10 and Slice 11."
   - location: evidence/slice-6/bundle.yaml:100
     category: quality

@@ -32,16 +32,16 @@ changed_artifacts:
 verification_result: >
   PASS for formatting (make fmt-check), static correctness (make vet via make
   test), golangci-lint (make lint), gosec (make security), controller envtest
-  functional suite (make test-controller, 7 specs, 87.7% statement coverage vs
-  75.0% baseline), broader package non-regression (make test), race detector
-  suite (make test-race), coverage non-regression gate (make check-coverage),
+  functional suite (via make test, 7 specs, 87.7% statement coverage vs 75.0%
+  baseline), broader package non-regression (make test), race detector suite
+  (make test-race), coverage non-regression gate (make check-coverage),
   generated artifact consistency (make verify-generated), and release manifest
   render consistency check (KUBECONFIG=/dev/null make verify-release
   TAG=v0.5.3). dependency-vulnerability-scan, module-integrity, buildability,
   and Kind E2E gates (install-smoke, upgrade-smoke, end-to-end-behavior) were
   SKIPPED in this patch slice because make vulncheck, go mod verify, make build,
   and make test-e2e were not part of verification_command (go mod verify and
-  make build were verified in Slice 10 and Slice 11).
+  make build were verified in Slice 10, Slice 11, and Slice 12).
 verification_command: >-
   make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.3
 limitations_or_blockers:
@@ -73,11 +73,11 @@ test_manifest_suite_refs:
   - static-and-generated
 adversarial_probes:
   - family: status-truthfulness
-    command: make test-controller
+    command: make test
     observed: isStatefulSetReady rejected stale container images and unconverged StatefulSet revisions, keeping Phase=Progressing and preserving status.EffectiveImage until CurrentRevision == UpdateRevision and container image == Spec.Image.
     result: pass
   - family: idempotency
-    command: make test-controller
+    command: make test
     observed: SHA-256 database.terzo.io/secret-hash over Secret metadata (Name, UID, ResourceVersion) remained identical across repeated reconciles and updated deterministically on Secret mutation without exposing raw Secret bytes.
     result: pass
   - family: concurrency

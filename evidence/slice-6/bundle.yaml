@@ -27,16 +27,16 @@ changed_artifacts:
 verification_result: >
   PASS for formatting (make fmt-check), static correctness (make vet via make
   test), golangci-lint (make lint), gosec (make security), controller envtest
-  functional suite (make test-controller, 7 specs, 88.0% statement coverage vs
-  75.0% baseline), broader package non-regression (make test), race detector
-  suite (make test-race), coverage non-regression gate (make check-coverage),
+  functional suite (via make test, 7 specs, 88.0% statement coverage vs 75.0%
+  baseline), broader package non-regression (make test), race detector suite
+  (make test-race), coverage non-regression gate (make check-coverage),
   generated artifact consistency (make verify-generated), and offline release
   installer check (KUBECONFIG=/dev/null make verify-release TAG=v0.5.1).
   dependency-vulnerability-scan, module-integrity, buildability, and Kind E2E
   gates (install-smoke, upgrade-smoke, end-to-end-behavior) were SKIPPED in this
   patch slice because make vulncheck, go mod verify, make build, and make
   test-e2e were not part of verification_command (go mod verify and make build
-  were verified in Slice 10 and Slice 11).
+  were verified in Slice 10, Slice 11, and Slice 12).
 verification_command: >-
   grep -q "ca.crt" internal/controller/terzo_controller_test.go && make test test-race check-coverage lint security fmt-check verify-generated && KUBECONFIG=/dev/null make verify-release TAG=v0.5.1
 limitations_or_blockers:
@@ -66,11 +66,11 @@ test_manifest_suite_refs:
   - static-and-generated
 adversarial_probes:
   - family: status-truthfulness
-    command: make test-controller
+    command: make test
     observed: During in-place upgrade and rollback when StatefulSet CurrentRevision != UpdateRevision, Terzo reported Phase=Progressing and Available=False while preserving status.EffectiveImage on the active image until CurrentRevision == UpdateRevision converged to Ready.
     result: pass
   - family: idempotency
-    command: make test-controller
+    command: make test
     observed: database.terzo.io/secret-hash remained identical across repeated reconciles and changed deterministically when tls.crt, users.txt, or an extra mounted key (ca.crt) was updated.
     result: pass
   - family: concurrency

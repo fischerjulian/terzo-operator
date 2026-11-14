@@ -170,13 +170,13 @@ slices:
 - id: slice-16
   title: Terzo Operator v0.5.11 CI Workflow Gate Parity (.github/workflows/*) & Complete
     CRD Samples (config/samples/*)
-  status: in-flight
+  status: done
   handoff_id: 016-slice-16-ci-workflow-gates-and-crd-samples
   depends_on: slice-15
   workspace_id: wksp-slice-16-e30f1bcb
   change_kind: bugfix
-  tag: null
-  completed_at: null
+  tag: v0.5.11
+  completed_at: '2026-11-14T19:48:39Z'
   barrier_reason: null
 ---
 # Mission Plan

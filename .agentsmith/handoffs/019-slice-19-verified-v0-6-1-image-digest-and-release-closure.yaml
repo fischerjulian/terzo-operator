@@ -1,0 +1,153 @@
+schema_version: 3
+handoff_id: 019-slice-19-verified-v0-6-1-image-digest-and-release-closure
+from: arch
+to: devctl
+slice_id: slice-19
+title: Terzo Operator v0.6.2 Verified v0.6.1 Host-Built Controller Image Digest Pinning
+  & Release/Evidence Closure
+intent: 'Complete the v0.6.2 release-closure slice (slice-19) by pinning the host-built
+  v0.6.1 controller manager container image digest (`ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94`,
+  built on the host at `2026-11-14T20:59:49Z` from committed `v0.6.1` tag commit `8d5afdc2db5f6dd03521badca118f1188d316ccb`
+  / `8d5afdc`) across `dist/install.yaml`, `release-manifest.yaml`, `.datasmith/*`,
+  docs, and `evidence/slice-19/bundle.yaml`: (1) Render `dist/install.yaml` via `make
+  build-installer IMG=ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94`
+  (and ensure `config/manager/kustomization.yaml` is restored if modified) while keeping
+  `Dockerfile`, `go.mod`, `go.sum`, `cmd/`, `api/`, `internal/`, and `config/` 100%
+  byte-for-byte identical to `v0.6.1` commit `8d5afdc` (`git diff --exit-code v0.6.1
+  -- Dockerfile go.mod go.sum cmd api internal config`); (2) Update `release-manifest.yaml`
+  for `v0.6.2` (`release.tag: v0.6.2`, `release.version: 0.6.2`, `release.source_ref:
+  8d5afdc`, `release.built_at: "2026-11-14T20:59:49Z"`, `artifacts[0].digest: sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94`,
+  `artifacts[1].digest: sha256:<exact sha256 of dist/install.yaml>`, `verify_command:
+  make verify-release TAG=v0.6.2`, `evidence_ref: evidence/slice-19/bundle.yaml`,
+  and updated `known_limitations` and `notes` removing the superseded `v0.5.4` image
+  caveat); (3) Synchronize `.datasmith/use-case-tree.yaml`, `.datasmith/test-manifest.yaml`,
+  `README.md`, and `docs/testing.md` to `v0.6.2` and `evidence/slice-19/bundle.yaml`;
+  and (4) Create `evidence/slice-19/bundle.yaml` recording the `v0.6.2` release verification
+  and host image digest provenance.
+
+  '
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- 'dist/install.yaml: render via make build-installer IMG=ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+  while keeping Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ 100%
+  byte-identical to v0.6.1 commit 8d5afdc.'
+- 'release-manifest.yaml: update release.tag to v0.6.2, release.version to 0.6.2,
+  release.source_ref to 8d5afdc, release.built_at to "2026-11-14T20:59:49Z", artifacts[0].digest
+  to sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94, artifacts[1].digest
+  to the new dist/install.yaml sha256, verify_command to make verify-release TAG=v0.6.2,
+  evidence_ref to evidence/slice-19/bundle.yaml, and update known_limitations/notes
+  for the v0.6.1 host-built image.'
+- '.datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, README.md, docs/testing.md,
+  and evidence/slice-19/bundle.yaml: synchronize version/release references to v0.6.2
+  and evidence/slice-19/bundle.yaml and record evidence/slice-19/bundle.yaml.'
+constraints_invariants:
+- id: v061-verified-image-digest-and-zero-code-drift
+  description: dist/install.yaml, release-manifest.yaml, .datasmith/*, README.md,
+    docs/testing.md, and evidence/slice-19/bundle.yaml must be synchronized to v0.6.2
+    and sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94, with
+    zero diff against v0.6.1 on Dockerfile, go.mod, go.sum, cmd, api, internal, and
+    config.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import hashlib, pathlib, re, subprocess, yaml\nimg_digest\
+      \ = \"sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94\"\
+      \nimg_ref = f\"ghcr.io/fischerjulian/terzo-operator@{img_digest}\"\nold_digest\
+      \ = \"72593c6f43a73421fc0dad00998895bacb4f9762320c446365680c8351b3978e\"\nv061_sha\
+      \ = subprocess.check_output([\"git\", \"rev-parse\", \"--short=7\", \"v0.6.1^{commit}\"\
+      ], text=True).strip()\nassert v061_sha == \"8d5afdc\", v061_sha\nsubprocess.check_call([\"\
+      git\", \"diff\", \"--exit-code\", \"v0.6.1\", \"--\", \"Dockerfile\", \"go.mod\"\
+      , \"go.sum\", \"cmd\", \"api\", \"internal\", \"config\"])\ninstall_bytes =\
+      \ pathlib.Path(\"dist/install.yaml\").read_bytes()\ninstall_txt = install_bytes.decode()\n\
+      assert img_ref in install_txt and old_digest not in install_txt\ninstall_digest\
+      \ = \"sha256:\" + hashlib.sha256(install_bytes).hexdigest()\nrm = yaml.safe_load(pathlib.Path(\"\
+      release-manifest.yaml\").read_text())\nassert rm[\"release\"][\"tag\"] == \"\
+      v0.6.2\" and rm[\"release\"][\"version\"] == \"0.6.2\", rm[\"release\"]\nassert\
+      \ rm[\"release\"][\"source_ref\"] == \"8d5afdc\", rm[\"release\"]\nassert rm[\"\
+      release\"][\"built_at\"] == \"2026-11-14T20:59:49Z\", rm[\"release\"]\nassert\
+      \ rm[\"verify_command\"] == \"make verify-release TAG=v0.6.2\", rm[\"verify_command\"\
+      ]\nassert rm[\"evidence_ref\"] == \"evidence/slice-19/bundle.yaml\", rm[\"evidence_ref\"\
+      ]\nassert rm[\"artifacts\"][0][\"digest\"] == img_digest, rm[\"artifacts\"][0]\n\
+      assert rm[\"artifacts\"][1][\"digest\"] == install_digest, (rm[\"artifacts\"\
+      ][1], install_digest)\nrm_txt = pathlib.Path(\"release-manifest.yaml\").read_text()\n\
+      assert old_digest not in rm_txt and \"lacks the\" not in rm_txt and \"does not\
+      \ yet include\" not in rm_txt\nuct = yaml.safe_load(pathlib.Path(\".datasmith/use-case-tree.yaml\"\
+      ).read_text())\nassert uct[\"review_state\"][\"review_reason\"] == \"release-v0.6.2\"\
+      \ and uct[\"review_state\"][\"last_release_ref_checked\"] == \"v0.6.2\"\nassert\
+      \ not re.search(r\"\\bv0\\.6\\.1\\b\", pathlib.Path(\".datasmith/use-case-tree.yaml\"\
+      ).read_text())\ntm = yaml.safe_load(pathlib.Path(\".datasmith/test-manifest.yaml\"\
+      ).read_text())\nassert tm[\"review_state\"][\"review_reason\"] == \"release-v0.6.2\"\
+      \ and tm[\"review_state\"][\"last_release_ref_checked\"] == \"v0.6.2\"\nfor\
+      \ p in (\"README.md\", \"docs/testing.md\"):\n  t = pathlib.Path(p).read_text()\n\
+      \  assert \"v0.6.2\" in t and not re.search(r\"\\bv0\\.6\\.1\\b\", t), p\nb19\
+      \ = yaml.safe_load(pathlib.Path(\"evidence/slice-19/bundle.yaml\").read_text())\n\
+      assert b19[\"source_ref\"] == \"slice-19\" and b19[\"verdict\"] == \"PASS\"\n\
+      assert b19[\"artifact_identity\"] == img_ref, b19[\"artifact_identity\"]\nassert\
+      \ \"TAG=v0.6.2\" in b19[\"verification_command\"] and old_digest not in \"\\\
+      n\".join(b19[\"limitations_or_blockers\"])\n' && KUBECONFIG=/dev/null make verify-release\
+      \ TAG=v0.6.2"
+    expected_exit_code: 0
+- id: static-build-and-module-gates-green
+  description: go mod verify, make build, kustomize build config/samples, and all
+    static/security/generated gates must pass.
+  linter_check:
+    type: shell_assertion
+    command: go mod verify && make build fmt-check vet lint security verify-generated
+      && bin/kustomize build config/samples >/dev/null
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: coverage-release-and-evidence-verification
+  type: shell_assertion
+  command: go mod verify && make build fmt-check vet lint security verify-generated
+    check-coverage && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null
+    make verify-release TAG=v0.6.2 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet
+    workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null
+    make verify-release TAG=v0.6.2 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?;
+    rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- dist/install.yaml
+- release-manifest.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- README.md
+- docs/testing.md
+- evidence/slice-18/bundle.yaml
+notes: 'Constraint `v061-verified-image-digest-and-zero-code-drift` fails immediately
+  on the pre-slice-19 repo state (Phase A RED check) and proves that `Dockerfile`,
+  `go.mod`, `go.sum`, `cmd/`, `api/`, `internal/`, and `config/` have zero diff against
+  `v0.6.1` (`8d5afdc`), from which container image `sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94`
+  was built on the host at `2026-11-14T20:59:49Z`.
+
+  '

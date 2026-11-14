@@ -200,5 +200,16 @@ slices:
   tag: v0.6.1
   completed_at: '2026-11-14T20:57:57Z'
   barrier_reason: null
+- id: slice-19
+  title: Terzo Operator v0.6.2 Verified v0.6.1 Image Digest Pin (sha256:81cf4f15...),
+    Release Manifest Sync & Final Evidence Closure
+  status: pending
+  handoff_id: null
+  depends_on: slice-18
+  workspace_id: null
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

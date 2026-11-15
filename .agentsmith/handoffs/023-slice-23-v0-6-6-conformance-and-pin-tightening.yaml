@@ -1,0 +1,189 @@
+schema_version: 3
+handoff_id: 023-slice-23-v0-6-6-conformance-and-pin-tightening
+from: arch
+to: devctl
+slice_id: slice-23
+title: Terzo Operator v0.6.6 Conformance Record 31f4f10 Strict Blob Fidelity & Makefile
+  Pin-Integrity +meta/Unprefixed/.gitmodules Tightening
+intent: 'Close the 3 remaining SanityPass items from slice-22 (v0.6.5) in slice-23
+  (v0.6.6) while keeping 31f4f10 PO ratification files (docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml,
+  and handoffs/slice-22__po-to-devctl.yaml), v0.6.1 (8d5afdc) controller/CRD sources,
+  and v0.6.2 (384bf5f) dist/install.yaml 100% untouched: (1) In docs/compliance/records/2026-11-15-31f4f10.yaml,
+  ensure strict 31f4f10 blob fidelity by (a) updating canon_delta DS-21 so 31f4f10:release-manifest.yaml
+  components[name=terzo].upstream is cited as {repo: https://github.com/fischerjulian/terzo,
+  ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c} (without digest: sha256:fe815609...),
+  (b) updating canon_delta DS-24 to list only artifacts present in 31f4f10 (removing
+  evidence/slice-22/bundle.yaml), and (c) updating M1.command, M1.notes, and predicates[id=pin-integrity].evidence
+  to use a reproducible git show 31f4f10:<surface> Python command over the 10 blobs
+  in 31f4f10 and noting that 31f4f10:Makefile checked the 6 original surfaces with
+  substring matching while the hardened 10-surface exact-token checker was run directly
+  against 31f4f10 blobs; (2) In Makefile verify-pin-integrity, tighten the Python
+  token regex to include + in the suffix character class and optional v? prefix so
+  that v0.119.0+meta and unprefixed DataSmithOS 0.116.0 are rejected non-zero; (3)
+  In Makefile verify-pin-integrity, require that $(GITMODULES_FILE) explicitly declares
+  submodule..datasmithos.path = .datasmithos and a non-empty submodule..datasmithos.url,
+  rejecting a .gitmodules file that declares only an unrelated submodule; and (4)
+  Synchronize .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml,
+  .datasmith/test-manifest.yaml, AGENTS.md, README.md, docs/architecture.md, docs/testing.md,
+  release-manifest.yaml, and evidence/slice-23/bundle.yaml to v0.6.6 / slice-23.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- '**Preserve 31f4f10 PO Ratification Files, v0.6.1 Source Inputs, and v0.6.2 dist/install.yaml**:
+  Do NOT modify docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, handoffs/slice-22__po-to-devctl.yaml,
+  Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, or dist/install.yaml.'
+- "**Item 1 \u2014 docs/compliance/records/2026-11-15-31f4f10.yaml Strict 31f4f10\
+  \ Blob Fidelity**: Remove post-31f4f10 references (fe815609 and evidence/slice-22/bundle.yaml)\
+  \ from canon_delta DS-21 and DS-24; set M1.command to a reproducible git show 31f4f10:<surface>\
+  \ Python check over all 10 blobs in 31f4f10; and note in M1.notes and predicates[id=pin-integrity].evidence\
+  \ that 31f4f10:Makefile checked the 6 original surfaces with substring matching\
+  \ while the hardened 10-surface exact-token check was evaluated on the 10 blobs\
+  \ extracted from commit 31f4f10."
+- "**Item 2 & Item 3 \u2014 Makefile verify-pin-integrity Tightening (+meta, Unprefixed\
+  \ Stale Pins, and .gitmodules .datasmithos Path/URL)**: Require submodule..datasmithos.path\
+  \ = .datasmithos and non-empty submodule..datasmithos.url in $(GITMODULES_FILE);\
+  \ update tok and exact_re in Makefile verify-pin-integrity to include + in suffix\
+  \ character classes and optional v? prefix so v0.119.0+meta and DataSmithOS 0.116.0\
+  \ fail non-zero."
+- '**Synchronize v0.6.6 Release & Evidence Surfaces**: Update .datasmith/repo-layout.yaml,
+  .datasmith/layout.yaml, AGENTS.md, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml,
+  README.md, docs/architecture.md, docs/testing.md, release-manifest.yaml, and evidence/slice-23/bundle.yaml
+  to v0.6.6 / slice-23.'
+constraints_invariants:
+- id: C23-1
+  description: All 3 SanityPass items from slice-22 are resolved and verified.
+  linter_check:
+    type: shell_assertion
+    command: 'python3 -c ''import pathlib, subprocess, yaml
+
+      subprocess.check_call(["git", "diff", "--exit-code", "31f4f10", "--", "docs/decision-log.md",
+      "handoffs/slice-21__po-to-devctl.yaml", "handoffs/slice-22__po-to-devctl.yaml"])
+
+      subprocess.check_call(["git", "diff", "--exit-code", "v0.6.1", "--", "Dockerfile",
+      "go.mod", "go.sum", "cmd", "api", "internal", "config"])
+
+      subprocess.check_call(["git", "diff", "--exit-code", "v0.6.2", "--", "dist/install.yaml"])
+
+      ccr_txt = pathlib.Path("docs/compliance/records/2026-11-15-31f4f10.yaml").read_text()
+
+      ccr = yaml.safe_load(ccr_txt)
+
+      assert "fe815609" not in ccr_txt and "evidence/slice-22/bundle.yaml" not in
+      ccr_txt, "31f4f10 record must not cite post-31f4f10 artifacts"
+
+      assert "git show" in ccr["metrics"]["M1"]["command"] and "31f4f10" in ccr["metrics"]["M1"]["command"],
+      ccr["metrics"]["M1"]["command"]
+
+      assert "31f4f10:Makefile" in ccr["metrics"]["M1"]["notes"] and "31f4f10:Makefile"
+      in [p for p in ccr["predicates"] if p["id"] == "pin-integrity"][0]["evidence"]
+
+      rm = yaml.safe_load(pathlib.Path("release-manifest.yaml").read_text())
+
+      assert rm["release"]["tag"] == "v0.6.6" and rm["release"]["version"] == "0.6.6"
+
+      assert rm["verify_command"] == "make verify-release TAG=v0.6.6" and rm["evidence_ref"]
+      == "evidence/slice-23/bundle.yaml"
+
+      b23 = yaml.safe_load(pathlib.Path("evidence/slice-23/bundle.yaml").read_text())
+
+      assert b23["source_ref"] == "slice-23" and b23["verdict"] == "PASS" and "TAG=v0.6.6"
+      in b23["verification_command"]
+
+      print("slice-23 v0.6.6 conformance & pin-tightening checks passed")'' && make
+      verify-pin-integrity && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin" && printf
+      "\nDataSmithOS v0.119.0+meta\n" >> "$tmp_pin" && ! make verify-pin-integrity
+      PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+      0) && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin" && printf "\nDataSmithOS
+      0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin"
+      >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_gm="$(mktemp)"
+      && git config -f "$tmp_gm" submodule.other.path other && git config -f "$tmp_gm"
+      submodule.other.url https://example.com/other.git && ! make verify-pin-integrity
+      GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1; rc=$?; rm -f "$tmp_gm"; test $rc
+      -eq 0) && KUBECONFIG=/dev/null make verify-release TAG=v0.6.6
+
+      '
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: v066-conformance-and-pin-tightening-probes
+  type: shell_assertion
+  command: git diff --exit-code 31f4f10 -- docs/decision-log.md handoffs/slice-21__po-to-devctl.yaml
+    handoffs/slice-22__po-to-devctl.yaml && git diff --exit-code v0.6.1 -- Dockerfile
+    go.mod go.sum cmd api internal config && git diff --exit-code v0.6.2 -- dist/install.yaml
+    && make verify-pin-integrity && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin"
+    && printf "\nDataSmithOS v0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity
+    PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+    0) && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin" && printf "\nDataSmithOS
+    0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_pin="$(mktemp)"
+    && sed "s/v0\.119\.0/v0.119.01/g" AGENTS.md > "$tmp_pin" && ! make verify-pin-integrity
+    PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+    0) && (tmp_pin="$(mktemp)" && sed "s/v0\.119\.0/v0.119.0-rc1/g" AGENTS.md > "$tmp_pin"
+    && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?;
+    rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin"
+    && printf "\nDataSmithOS v0.119.0+meta\n" >> "$tmp_pin" && ! make verify-pin-integrity
+    PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+    0) && (tmp_pin="$(mktemp)" && grep -Fv "v0.119.0" AGENTS.md > "$tmp_pin" && !
+    make verify-pin-integrity PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f
+    "$tmp_pin"; test $rc -eq 0) && (tmp_gm="$(mktemp)" && cp .gitmodules "$tmp_gm"
+    && git config -f "$tmp_gm" submodule..datasmithos.branch main && ! make verify-pin-integrity
+    GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1; rc=$?; rm -f "$tmp_gm"; test $rc -eq
+    0) && (tmp_gm="$(mktemp)" && git config -f "$tmp_gm" submodule.other.path other
+    && git config -f "$tmp_gm" submodule.other.url https://example.com/other.git &&
+    ! make verify-pin-integrity GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1; rc=$?;
+    rm -f "$tmp_gm"; test $rc -eq 0) && (! make verify-pin-integrity GITMODULES_FILE=/nonexistent
+    >/dev/null 2>&1) && (! make verify-pin-integrity PIN_SURFACES="" >/dev/null 2>&1)
+    && (! make verify-pin-integrity PIN_REF_OVERRIDE=v0.117.0 >/dev/null 2>&1) &&
+    go mod verify && make build fmt-check vet lint security verify-generated check-coverage
+    && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null make
+    verify-release TAG=v0.6.6 && (! KUBECONFIG=/dev/null make verify-release TAG=v9.9.9
+    >/dev/null 2>&1) && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered
+    description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release
+    TAG=v0.6.6 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test
+    $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- docs/compliance/records/2026-11-15-31f4f10.yaml
+- Makefile
+- release-manifest.yaml
+- docs/architecture.md
+- docs/testing.md
+- AGENTS.md
+- README.md
+- .datasmith/repo-layout.yaml
+- .datasmith/layout.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- evidence/slice-22/bundle.yaml
+notes: C23-1 and v066-conformance-and-pin-tightening-probes fail immediately on the
+  pre-slice-23 repo state (Phase A RED check).

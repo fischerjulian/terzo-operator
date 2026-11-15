@@ -78,6 +78,8 @@ retention_class: release-lifetime
 promotion_relevance: promotion-relevant
 verdict: PASS
 approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-21__po-to-devctl.yaml
   - docs/architecture.md#lifecycle-policy-defaults-ds-24
 use_case_tree_node_refs:
   - terzo.create.prerequisites

@@ -235,16 +235,26 @@ build-installer: manifests generate kustomize ## Generate a consolidated YAML wi
 	cd - >/dev/null; \
 	$(KUSTOMIZE) build "$$tmp_dir/config/default" > dist/install.yaml
 
+PIN_REF_OVERRIDE ?=
+GITMODULES_FILE ?= .gitmodules
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml
+
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
 	@set -e; \
+	pin_ref="$(PIN_REF_OVERRIDE)"; \
+	if [ -z "$$pin_ref" ]; then \
+		pin_ref="$$(awk '/^[[:space:]]*pin_ref:/ {print $$2; exit}' .datasmith/repo-layout.yaml)"; \
+	fi; \
+	case "$$pin_ref" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "invalid canon pin_ref: $$pin_ref"; exit 1 ;; esac; \
 	gitlink="$$(git ls-files -s .datasmithos | awk '{print $$2}')"; \
-	expected="$$(git -C .datasmithos rev-parse v0.119.0^{commit})"; \
-	test -n "$$gitlink" && test "$$gitlink" = "$$expected" || { echo ".datasmithos gitlink ($$gitlink) does not match v0.119.0 ($$expected)"; exit 1; }; \
-	! git config -f .gitmodules --get-regexp 'submodule\..*\.branch' >/dev/null 2>&1 || { echo ".gitmodules must not declare a submodule branch key"; exit 1; }; \
-	for f in AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml; do \
-		grep -Fq 'v0.119.0' "$$f" || { echo "$$f is missing canon pin v0.119.0"; exit 1; }; \
-		! grep -Eq 'v0\.11[78]\.0' "$$f" || { echo "$$f contains stale canon pin v0.117.0 or v0.118.0"; exit 1; }; \
+	expected="$$(git -C .datasmithos rev-parse "$${pin_ref}^{commit}")"; \
+	test -n "$$gitlink" && test "$$gitlink" = "$$expected" || { echo ".datasmithos gitlink ($$gitlink) does not match $$pin_ref ($$expected)"; exit 1; }; \
+	! git config -f "$(GITMODULES_FILE)" --get-regexp 'submodule\..*\.branch' >/dev/null 2>&1 || { echo "$(GITMODULES_FILE) must not declare a submodule branch key"; exit 1; }; \
+	for f in $(PIN_SURFACES); do \
+		grep -Fq "$$pin_ref" "$$f" || { echo "$$f is missing canon pin $$pin_ref"; exit 1; }; \
+		stale="$$( (grep -Eo 'v0\.[1-9][0-9]+\.[0-9]+' "$$f" || true; grep -Eo '(applies_to_canon_version|pin_ref|release_ref):[[:space:]]*v[0-9]+\.[0-9]+\.[0-9]+' "$$f" | grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+' || true; grep -Eo 'DataSmithOS[^v\n]*v[0-9]+\.[0-9]+\.[0-9]+' "$$f" | grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+' || true) | grep -Fv "$$pin_ref" || true )"; \
+		test -z "$$stale" || { echo "$$f contains non-matching canon pin(s): $$stale (expected $$pin_ref)"; exit 1; }; \
 	done
 
 .PHONY: verify-generated

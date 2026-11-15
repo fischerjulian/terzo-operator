@@ -1,0 +1,79 @@
+# Decision Log (`terzo-operator`)
+
+This document records durable product-owner (`po`) and maintainer design-gate
+decisions and approved `v1alpha1` canon deviations for `terzo-operator` under
+`.datasmithos/reference-model/lifecycle-policy-defaults.md` (`DS-24`) and
+`.datasmithos/product-teams/product-team-uno/roles/devctl/DESIGN_RULES.md`.
+
+Each approved waiver is cross-referenced in:
+- `handoffs/slice-21__po-to-devctl.yaml` (`po -> devctl` design-gate handoff),
+- `docs/architecture.md#lifecycle-policy-defaults-ds-24` (architectural disposition table),
+- `evidence/slice-20/bundle.yaml` and `evidence/slice-21/bundle.yaml` (`approval_or_waiver_refs`).
+
+---
+
+## Summary Table
+
+| Decision ID | Date | Decided By | Canon Reference | Summary | Scope / Expiration |
+| --- | --- | --- | --- | --- | --- |
+| `DL-001` | `2026-11-15` | `po` (`product-team-uno`) & Maintainer | `lifecycle-policy-defaults.md` Entry 1 (Deletion protection) | Keep instance deletion unguarded by default (`ownerReferences` garbage collection on `Terzo`/`TerzoRestore`; `database.terzo.io/backup-cleanup` finalizer on `TerzoBackup` strictly for `DBK-2` active-restore safety and `DeletionPolicy=Delete` archive cleanup); waive exposing an operator-overridable `deletionProtection` spec/status field on `Terzo` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
+| `DL-002` | `2026-11-15` | `po` (`product-team-uno`) & Maintainer | `lifecycle-policy-defaults.md` Entry 2 (Data on instance deletion) | Retain `Retain` as the safe default for `Terzo.spec.storage.retentionPolicy` and `TerzoBackup.spec.deletionPolicy` (with consumer-overridable `Delete` opt-in recorded on the CR spec) and preserve `Terzo.spec.storage` immutability (`// IRREVERSIBLE:` + CEL `XValidation`) in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
+| `DL-003` | `2026-11-15` | `po` (`product-team-uno`) & Maintainer | `lifecycle-policy-defaults.md` Entry 3 (Retained data and a new same-name instance) | Enforce active-restore dependency refusal on `TerzoBackup` (`DBK-2`, `Reason=BackupInUseByRestore`) and terminating-backup refusal on `TerzoRestore`; waive an explicit pre-existing PVC refusal check and `adoptExistingPVC` field when a new same-name `Terzo` instance re-binds retained `data-<name>-0` via StatefulSet `volumeClaimTemplates` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
+| `DL-004` | `2026-11-15` | `po` (`product-team-uno`) & Maintainer | `lifecycle-policy-defaults.md` Entry 8 (Stuck cleanup warning) | Emit immediate transition-only Warning events (`BackupInUseByRestore`, `BackupCleanupFailed`) and status conditions with bounded requeue (`requeuePrerequisiteDelay`) on `TerzoBackup` without ever dropping `database.terzo.io/backup-cleanup` early; waive an operator-overridable 10-minute stuck-cleanup timer recorded on `Terzo` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
+
+---
+
+## Detailed Decisions
+
+### `DL-001` — Entry 1 (`DS-24`): Deletion Protection Spec/Status Field Waived in `v1alpha1`
+
+- **Date:** `2026-11-15`
+- **Status:** Approved `v1alpha1` waiver
+- **Decided by:** `po` (`product-team-uno`) and Repository Maintainer (`handoffs/slice-21__po-to-devctl.yaml`)
+- **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 1 (*Deletion protection: Protection exists; off by default; operator-overridable; record on instance: yes*)
+- **Context & Rationale:**
+  - `Terzo` and `TerzoRestore` manage only in-cluster Kubernetes child resources (`StatefulSet`, `Service`, `batch/v1` `Job`) owned via `ownerReferences` and therefore carry no deletion-blocking finalizer. `TerzoBackup` attaches `database.terzo.io/backup-cleanup` strictly to enforce the `DBK-2` active-restore guard and optional `DeletionPolicy=Delete` archive cleanup, releasing immediately under `Retain` when unblocked.
+  - While routine deletion is direct (matching the canon's "off by default" posture), `api/v1alpha1/terzo_types.go` does not expose an operator-overridable `deletionProtection` spec field or status reflection, and `v0.6.1`..`v0.6.4` freeze the `v1alpha1` Go API and CRD schemas byte-for-byte against `v0.6.1` commit `8d5afdc`.
+- **Decision:**
+  - Approve keeping deletion unguarded by default in `v1alpha1` without adding a `deletionProtection` spec/status field on `Terzo`.
+  - Defer introducing an operator-overridable `spec.deletionProtection` / `status.deletionProtection` field and accompanying admission/finalizer gate to `v1beta1`.
+
+### `DL-002` — Entry 2 (`DS-24`): `Retain` Default and Immutable `spec.storage` in `v1alpha1`
+
+- **Date:** `2026-11-15`
+- **Status:** Approved `v1alpha1` waiver
+- **Decided by:** `po` (`product-team-uno`) and Repository Maintainer (`handoffs/slice-21__po-to-devctl.yaml`)
+- **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 2 (*Data on instance deletion: Delete by default, consumer-overridable to Retain or back at any time; record on instance: yes*)
+- **Context & Rationale:**
+  - In `terzo-operator` `v1alpha1`, `Terzo.spec.storage.retentionPolicy` (`+kubebuilder:default=Retain`) and `TerzoBackup.spec.deletionPolicy` (`+kubebuilder:default=Retain`) default to `Retain` while supporting consumer-overridable `Delete` opt-in (`persistentVolumeClaimRetentionPolicy.whenDeleted: Delete` on the owned StatefulSet and cleanup Job `terzobackup-cleanup-<name>` on `TerzoBackup`).
+  - Because `terzo-operator` is currently at `service_class: development` and automated scheduled backups (`UC-SBK`) and off-site disaster recovery (`UC-DR`) are deferred, defaulting to `Delete` would risk accidental irreversible data loss when an instance or backup CR is deleted.
+  - Furthermore, `Terzo.spec.storage` carries `// IRREVERSIBLE:` + CEL `XValidation` (`self == oldSelf`) in `v1alpha1` because Kubernetes `StatefulSet` `volumeClaimTemplates` are immutable after creation; `TerzoBackup.spec.deletionPolicy` remains mutable at any time (and is a documented recovery path when a cleanup Job fails).
+- **Decision:**
+  - Approve `Retain` as the default for `Terzo.spec.storage.retentionPolicy` and `TerzoBackup.spec.deletionPolicy` (with consumer-overridable `Delete` opt-in recorded on the CR spec) and approve keeping `Terzo.spec.storage` immutable in `v1alpha1`.
+  - Defer separating mutable `retentionPolicy` from immutable PVC size/storageClass and re-evaluating the `Delete` default once `UC-SBK` is realized in `v1beta1`.
+
+### `DL-003` — Entry 3 (`DS-24`): Same-Name Retained PVC Re-Binding in `v1alpha1`
+
+- **Date:** `2026-11-15`
+- **Status:** Approved `v1alpha1` waiver
+- **Decided by:** `po` (`product-team-uno`) and Repository Maintainer (`handoffs/slice-21__po-to-devctl.yaml`)
+- **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 3 (*Retained data and a new same-name instance: Refuse visibly unless the user declares adoption on the new instance; fixed; record on instance: no*)
+- **Context & Rationale:**
+  - For backup and restore resources, `TerzoBackupReconciler` enforces the `DBK-2` active-restore guard (`Degraded=True`, `Reason=BackupInUseByRestore`, transition-only Warning event `BackupInUseByRestore`) before finalizer removal whenever any referencing `TerzoRestore` is non-terminal (`Pending` or `Running`), and `TerzoRestoreReconciler` requires an explicit `TerzoRestore` CR and rejects newly created restores targeting a terminating backup.
+  - For `Terzo` instances, Kubernetes `StatefulSet` `volumeClaimTemplates` deterministically name the data PVC `data-<name>-0`. When a `Terzo` CR with `retentionPolicy: Retain` is deleted and a new `Terzo` CR with the same name is created in the same namespace, Kubernetes StatefulSet semantics automatically re-bind `data-<name>-0`, and `Terzo.spec.storage` in `v1alpha1` does not expose an explicit PVC-adoption field or pre-existing PVC refusal gate.
+- **Decision:**
+  - Approve standard Kubernetes `StatefulSet` `volumeClaimTemplates` re-binding of retained `data-<name>-0` PVCs for same-name `Terzo` instances in `v1alpha1` alongside the enforced `DBK-2` active-restore guard on `TerzoBackup`/`TerzoRestore`.
+  - Defer an explicit pre-existing `data-<name>-0` PVC refusal check and declarative `adoptExistingPVC` opt-in field on `Terzo` to `v1beta1`.
+
+### `DL-004` — Entry 8 (`DS-24`): Immediate Cleanup Failure Surfacing in Place of 10-Minute Instance Timer in `v1alpha1`
+
+- **Date:** `2026-11-15`
+- **Status:** Approved `v1alpha1` waiver
+- **Decided by:** `po` (`product-team-uno`) and Repository Maintainer (`handoffs/slice-21__po-to-devctl.yaml`)
+- **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 8 (*Stuck cleanup warning: Ten minutes after deletion begins, if cleanup is incomplete. Warn and continue retrying; never drop finalizers or claim success because time elapsed; operator-overridable; record on instance: yes*)
+- **Context & Rationale:**
+  - `Terzo` and `TerzoRestore` carry no finalizers. On `TerzoBackup`, `database.terzo.io/backup-cleanup` is never dropped early because time elapsed, and cleanup operations (`terzobackup-cleanup-<name>`) mount only `/backup` and `/tmp` (never `data-<instanceName>-0`).
+  - Rather than waiting 10 minutes from `DeletionTimestamp` or recording an operator-overridable stuck-cleanup threshold on the CR, `TerzoBackupReconciler` surfaces deletion blocks immediately on the first blocked reconcile via transition-only Warning events (`BackupInUseByRestore`, `BackupCleanupFailed`), explicit status conditions (`Degraded=True` with `Reason=BackupInUseByRestore`, or `Phase=Failed` with `Reason=JobFailed`), and bounded requeues (`requeuePrerequisiteDelay`).
+- **Decision:**
+  - Approve immediate Warning event and condition surfacing with bounded requeue and non-destructive finalizer retention on `TerzoBackup` in `v1alpha1`, waiving an operator-overridable 10-minute stuck-cleanup threshold field recorded on the instance.
+  - Defer an operator-overridable stuck-cleanup warning threshold recorded on instance spec/status to `v1beta1`.

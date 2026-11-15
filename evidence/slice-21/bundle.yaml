@@ -1,0 +1,207 @@
+summary: >
+  Completed Slice 21 (Terzo Operator v0.6.4 DataSmithOS v0.119.0 SanityPass
+  Audit Remediation): (1) updated release-manifest.yaml for v0.6.4 and pinned
+  components[name=terzo].upstream to the immutable Terzo commit SHA
+  6deb7c88755a41a2b5d517792b6970444bd71a8c without a redundant upstream.digest
+  (DS-21) while preserving 100% byte-for-byte identity against v0.6.1 commit
+  8d5afdc across Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/
+  and preserving dist/install.yaml
+  (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6);
+  (2) created docs/decision-log.md (DL-001..DL-004) and schema-conformant
+  handoffs/slice-21__po-to-devctl.yaml recording po/maintainer design-gate
+  approval of the four v1alpha1 DS-24 lifecycle policy waivers (Entries 1, 2, 3,
+  and 8), updated docs/architecture.md#lifecycle-policy-defaults-ds-24 so
+  Entries 1, 2, 3, and 8 are marked Approved v1alpha1 waivers (DL-001..DL-004),
+  Entries 4-6 Deferred (not-applicable in v0.6.4, UC-CSB/UC-DSB deferred), and
+  Entry 7 Adopted for instance endpoints with per-binding Secret payloads
+  deferred alongside UC-CSB, and referenced docs/decision-log.md,
+  handoffs/slice-21__po-to-devctl.yaml, and
+  docs/architecture.md#lifecycle-policy-defaults-ds-24 in
+  approval_or_waiver_refs of evidence/slice-20/bundle.yaml and
+  evidence/slice-21/bundle.yaml; (3) replaced
+  docs/compliance/records/2026-11-15-v0.119.0.yaml with
+  docs/compliance/records/2026-11-15-8d5afdc.yaml carrying honest offline
+  predicate verdicts (pin-integrity: unknown with local_result: pass,
+  no-canon-fork: unknown with local_result: pass, slice-identity: fail with
+  follow_up_work FU-001 for the 3 pre-canonical evidence directories), exact M6
+  and M7 counts (21/21 = 1.00 for done slices in .agentsmith/plan.md upon
+  slice-21 completion, 20/20 prior to slice-21, and 23 of 24 across all 24
+  evidence/*/bundle.yaml files on disk), and recalculated compliance_index
+  (D1 = 0.4615, D4 = 0.8000, coverage = 0.6129, score = 63.3, level: L0); and
+  (4) hardened .github/workflows/lint.yml and .github/workflows/test.yml with
+  fetch-depth: 0, fetch-tags: true, and git -C .datasmithos fetch --tags --force,
+  hardened make verify-pin-integrity in Makefile (PIN_REF_OVERRIDE,
+  GITMODULES_FILE, PIN_SURFACES), and synchronized AGENTS.md, README.md,
+  docs/testing.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml,
+  .datasmith/use-case-tree.yaml, and .datasmith/test-manifest.yaml to v0.6.4 /
+  slice-21.
+changed_artifacts:
+  - release-manifest.yaml
+  - docs/decision-log.md
+  - handoffs/slice-21__po-to-devctl.yaml
+  - docs/architecture.md
+  - docs/compliance/records/2026-11-15-8d5afdc.yaml
+  - Makefile
+  - .github/workflows/lint.yml
+  - .github/workflows/test.yml
+  - AGENTS.md
+  - README.md
+  - docs/testing.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - evidence/slice-20/bundle.yaml
+  - evidence/slice-21/bundle.yaml
+verification_result: >
+  PASS for zero source/config drift against v0.6.1 (git diff --exit-code v0.6.1
+  -- Dockerfile go.mod go.sum cmd api internal config), DataSmithOS v0.119.0
+  pin-integrity mechanization (make verify-pin-integrity) and negative-path
+  pin-integrity rejection probes for stale surface pins (PIN_SURFACES with
+  DataSmithOS v0.116.0), forbidden .gitmodules branch keys (GITMODULES_FILE with
+  submodule..datasmithos.branch main), and gitlink tag mismatches
+  (PIN_REF_OVERRIDE=v0.117.0), fast fake-client controller unit suite with race
+  detector (go test -v -race -run TestControllerUnitSuite ./internal/controller
+  -coverprofile cover.out: 5 subtests PASS), module integrity (go mod verify),
+  binary buildability (make build), formatting (make fmt-check), static
+  correctness (make vet), golangci-lint (make lint), gosec (make security),
+  generated artifact and canon pin consistency (make verify-generated),
+  controller statement coverage non-regression via fresh make test-unit
+  execution (make check-coverage: 89.5% actual + 0.0% tolerance >= 75.0%
+  baseline), kustomize sample rendering (bin/kustomize build config/samples),
+  and release manifest render consistency plus tamper rejection under GNU Make
+  3.81 (KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 and negative-path
+  INSTALL_YAML tamper probe). Full envtest suite (broader-package-non-regression,
+  envtest-controller-behavior, condition-status-truthfulness,
+  semantic-artifact-validation, finalizer-and-delete-safety, and race-safety),
+  govulncheck (dependency-vulnerability-scan), Kind E2E (install-smoke,
+  upgrade-smoke, end-to-end-behavior), and manifest-quality are recorded as
+  SKIPPED with explicit reasons because envtest etcd and Kind Docker cannot bind
+  ports or run containers inside the SanityPass verification sandbox.
+verification_command: >-
+  git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal config && make verify-pin-integrity && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin" && printf "\nDataSmithOS v0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_gm="$(mktemp)" && cp .gitmodules "$tmp_gm" && git config -f "$tmp_gm" submodule..datasmithos.branch main && ! make verify-pin-integrity GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1; rc=$?; rm -f "$tmp_gm"; test $rc -eq 0) && (! make verify-pin-integrity PIN_REF_OVERRIDE=v0.117.0 >/dev/null 2>&1) && go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out && go mod verify && make build fmt-check vet lint security verify-generated check-coverage && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+limitations_or_blockers:
+  - "Container image digest sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 (ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94) was produced on the host at 2026-11-14T20:59:49Z from committed v0.6.1 tag commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb) via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
+  - "envtest kube-apiserver/etcd (make test / make test-controller / make test-race) and Kind E2E (make test-e2e) cannot bind local ports or start containers inside the SanityPass verification sandbox; broader-package-non-regression, envtest-controller-behavior, condition-status-truthfulness, semantic-artifact-validation, finalizer-and-delete-safety, and race-safety are therefore marked SKIPPED in-sandbox, while controller reconcile, status, finalizer, race, and coverage behavior are verified in-sandbox via the stdlib fake.Client suite TestControllerUnitSuite (make test-unit) and make check-coverage."
+  - "Operator-to-operator upgrade across release versions is not tested by automated E2E (upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a same-content re-tagged local image); release-manifest.yaml therefore sets upgrade.from: [], upgrade.tested_paths: [], and upgrade.rollback_tested: false."
+  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap in release-manifest.yaml)."
+  - "source_ref: slice-21 identifies the logical slice built on top of committed v0.6.1 release commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb, verified via git rev-parse v0.6.1^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ are 100% byte-for-byte identical to v0.6.1 commit 8d5afdc (from which the host Docker build produced sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 at 2026-11-14T20:59:49Z), while dist/install.yaml (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6) is rendered from config/default with controller image ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94; terminal_gitops commits slice-21 and tags v0.6.4 after verification."
+  - "kubeconform and kube-linter (manifest-quality) are not yet policy-bound in this repository."
+lane: release
+source_ref: slice-21
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-21__po-to-devctl.yaml
+  - docs/architecture.md#lifecycle-policy-defaults-ds-24
+use_case_tree_node_refs:
+  - terzo.create.prerequisites
+  - terzo.create.runtime
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.health
+  - terzo.transport-security
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: parsed successfully with all 22 standard DataSmithOS v0.119.0 use-case codes and reviewed on 2026-11-15 for v0.6.4
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-unit
+  - static-and-generated
+adversarial_probes:
+  - family: regression
+    command: git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal config
+    observed: Zero diff against v0.6.1 commit 8d5afdc across Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/, confirming the checked-in source and kustomize bases match the exact inputs of the host-built controller image sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94.
+    result: pass
+  - family: negative-path
+    command: >-
+      (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin" && printf "\nDataSmithOS v0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_gm="$(mktemp)" && cp .gitmodules "$tmp_gm" && git config -f "$tmp_gm" submodule..datasmithos.branch main && ! make verify-pin-integrity GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1; rc=$?; rm -f "$tmp_gm"; test $rc -eq 0) && (! make verify-pin-integrity PIN_REF_OVERRIDE=v0.117.0 >/dev/null 2>&1)
+    observed: >-
+      make verify-pin-integrity passed on the repository at v0.119.0 and exited non-zero on all three negative-path probes: (1) an injected stale DataSmithOS v0.116.0 pin alongside v0.119.0 in PIN_SURFACES, (2) a forbidden submodule..datasmithos.branch=main key in GITMODULES_FILE, and (3) a gitlink tag mismatch via PIN_REF_OVERRIDE=v0.117.0.
+    result: pass
+  - family: negative-path
+    command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out
+    observed: Deleting a TerzoBackup under both Retain and Delete policies while a referencing TerzoRestore is in phase Running blocked deletion, preserved finalizer database.terzo.io/backup-cleanup, set Degraded=True (Reason=BackupInUseByRestore), and emitted a single transition-only BackupInUseByRestore Warning event; creating a new TerzoRestore against a terminating TerzoBackup was rejected with Reason=PrerequisiteMissing ("source TerzoBackup rst-backup is terminating") while an already-running restore Job converged cleanly to Succeeded; and a failed cleanup Job set Phase=Failed (Reason=JobFailed), requeued after requeuePrerequisiteDelay, and recovered when spec.deletionPolicy was patched to Retain.
+    result: pass
+  - family: negative-path
+    command: tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0
+    observed: verify-release passed on dist/install.yaml (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6) pinned to sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 and exited non-zero under GNU Make 3.81 as soon as diff -u detected drift in a tampered install manifest.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: SKIPPED
+    skip_reason: make vulncheck (govulncheck) was not included in Slice 21 verification_command; Go 1.26.11 stdlib/module vulnerability scan was previously verified in Slice 4 and Slice 5 (evidence/slice-5/bundle.yaml), and go.mod/go.sum are unchanged.
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: SKIPPED
+    skip_reason: Full envtest suite (make test) requires envtest etcd local port binding which is restricted inside the SanityPass verification sandbox; controller package unit/functional non-regression was verified via go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out.
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: buildability
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: reconcile-safety
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: SKIPPED
+    skip_reason: envtest kube-apiserver/etcd cannot bind local ports inside the SanityPass verification sandbox; controller reconcile behavior was verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite and previously against envtest in Slice 10 and Slice 11.
+  - gate_id: condition-status-truthfulness
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller condition and status transitions were verified in-sandbox via the fake.Client unit suite TestControllerUnitSuite (make test-unit) and previously against envtest in Slice 10 and Slice 11.
+  - gate_id: semantic-artifact-validation
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; rendered StatefulSet, Service, and restricted batch/v1 Job shapes were verified in-sandbox via TestControllerUnitSuite (make test-unit) and bin/kustomize build config/samples.
+  - gate_id: finalizer-and-delete-safety
+    verdict: SKIPPED
+    skip_reason: make test-controller requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; PVC retention policy, backupCleanupFinalizer, DBK-2 active-restore guard, and cleanup-Job lifecycle were verified in-sandbox via TestControllerUnitSuite (make test-unit).
+  - gate_id: race-safety
+    verdict: SKIPPED
+    skip_reason: make test-race requires envtest kube-apiserver/etcd local port binding which is restricted inside the SanityPass verification sandbox; controller concurrency and race safety were verified in-sandbox via go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile cover.out.
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; dist/install.yaml kustomize equivalence with sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 was verified via KUBECONFIG=/dev/null make verify-release TAG=v0.6.4.
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Kind E2E suite (make test-e2e) cannot run in the SanityPass sandbox without Docker/Kind; previously verified in Slice 5 (evidence/slice-5/bundle.yaml).
+  - gate_id: manifest-quality
+    verdict: SKIPPED
+    skip_reason: kubeconform and kube-linter are not yet installed or policy-bound in this repository.
+code_analysis_findings:
+  - location: release-manifest.yaml:24
+    category: convention
+    description: "Slice 20 SanityPass noted that components[name=terzo].upstream.ref used a mutable branch name (main) and duplicated the operand image digest under upstream.digest."
+    disposition: "fixed by setting components[name=terzo].upstream to {repo: https://github.com/fischerjulian/terzo, ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c} without upstream.digest."
+  - location: docs/architecture.md:90
+    category: convention
+    description: "Slice 20 SanityPass noted that DS-24 Entries 1, 2, 3, and 8 required a formal po/maintainer decision log and po-to-devctl handoff artifact rather than self-referential Adopted/waiver labels."
+    disposition: "fixed by creating docs/decision-log.md (DL-001..DL-004) and handoffs/slice-21__po-to-devctl.yaml, updating docs/architecture.md#lifecycle-policy-defaults-ds-24, and referencing all three in approval_or_waiver_refs of evidence/slice-20/bundle.yaml and evidence/slice-21/bundle.yaml."
+  - location: Makefile:242
+    category: quality
+    description: "Slice 20 SanityPass noted that verify-pin-integrity only blocked v0.117.0/v0.118.0, lacked negative-path adversarial probes, and CI workflows lacked tag fetches for .datasmithos."
+    disposition: "fixed by hardening verify-pin-integrity in Makefile to reject any non-matching canon pin and support PIN_REF_OVERRIDE, GITMODULES_FILE, and PIN_SURFACES, adding negative-path probes to verification_command, and adding fetch-depth: 0, fetch-tags: true, and git -C .datasmithos fetch --tags --force to .github/workflows/lint.yml and .github/workflows/test.yml."

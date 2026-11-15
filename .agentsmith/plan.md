@@ -214,10 +214,10 @@ slices:
 - id: slice-20
   title: Terzo Operator v0.6.3 DataSmithOS v0.119.0 Canon Pin Upgrade, Repo-Layout,
     Release Manifest & Conformance Closure
-  status: pending
+  status: in-flight
   handoff_id: 020-slice-20-datasmithos-v0-119-0-adoption
   depends_on: slice-19
-  workspace_id: null
+  workspace_id: wksp-slice-20-10944a4b
   change_kind: bugfix
   tag: null
   completed_at: null

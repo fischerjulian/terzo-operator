@@ -1,0 +1,210 @@
+schema_version: 3
+handoff_id: 020-slice-20-datasmithos-v0-119-0-adoption
+from: arch
+to: devctl
+slice_id: slice-20
+title: Terzo Operator v0.6.3 DataSmithOS v0.119.0 Adoption, Repo-Layout/Canon-Update/Pin-Integrity
+  Mechanization, DS-18/21/24/25/27 & Conformance Review Closure
+intent: 'Upgrade `terzo-operator` from DataSmithOS `v0.117.0` (`62e8b29`) to `v0.119.0`
+  (`feed722`) for `v0.6.3` (`slice-20`) and satisfy all `v0.118.0` and `v0.119.0`
+  consumer obligations while preserving the verified `v0.6.1` controller image (`sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94`)
+  and `dist/install.yaml` (`sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6`):
+  (1) Advance `.datasmithos` submodule gitlink to `v0.119.0` (`feed7226ecea3f231390d38e1804a0ef88782627`)
+  via `git -C .datasmithos checkout v0.119.0 && git add .datasmithos`; (2) Create
+  `.datasmith/repo-layout.yaml` (`DS-17`) and synchronize `.datasmith/layout.yaml`
+  to `pin_ref: v0.119.0`, `slice_id: slice-20`, `planning`, and `canon_update`; (3)
+  Add `.github/workflows/canon-update.yml` implementing the weekly scheduled canon-update
+  signal check (`canon-update-signal`); (4) Add `verify-pin-integrity` to `Makefile`
+  (invoked by `verify-generated` and `.github/workflows/lint.yml`) to mechanically
+  enforce `DS-21` / `pin-integrity` across the `.datasmithos` gitlink, `.gitmodules`,
+  `AGENTS.md`, `README.md`, and `.datasmith/*.yaml`; (5) Update `AGENTS.md` (`DS-25`)
+  to `applies_to_version: v0.6.3`, `applies_to_canon_version: v0.119.0`, `last_reviewed:
+  "2026-11-15"`, `engagement_mode: brownfield`, naming `.datasmith/repo-layout.yaml`,
+  `.datasmith/use-case-tree.yaml`, `.agentsmith/plan.md`, `.github/workflows/canon-update.yml`
+  (`issue-label:canon-update`), and target bundle `anynines/a8s-ds-bundle` (`canon/BUNDLE_CONTRACT.md`
+  and `.datasmithos/product-teams/product-team-uno/shared/DELIVERY_CONTRACT.md`);
+  (6) Update `release-manifest.yaml` and `README.md#install` (`DS-18`, `DS-21`, `DS-25`,
+  `DS-27`) for `v0.6.3` with `components[name=terzo].version: "0.1.0"`, `components[name=terzo].upstream`,
+  `components[name=kubernetes].version: ">=1.31.0, <1.34.0"`, `components[name=kubernetes].tested:
+  "1.33.1"`, and `configuration_points: []`; (7) Add `## Lifecycle policy defaults
+  (DS-24)` to `docs/architecture.md` and record the `v0.117.0 -> v0.119.0` Consumer
+  Conformance Review in `docs/compliance/records/2026-11-15-v0.119.0.yaml`; and (8)
+  Update `.datasmith/use-case-tree.yaml`, `.datasmith/test-manifest.yaml`, `README.md`,
+  `docs/testing.md`, and `evidence/slice-20/bundle.yaml`.
+
+  '
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- "**Submodule Gitlink Upgrade (`.datasmithos` -> `v0.119.0`) & Zero Source/Install\
+  \ Drift**: - Run `git -C .datasmithos checkout v0.119.0 && git add .datasmithos`\
+  \ so\n  `git ls-files -s .datasmithos` records commit\n  `feed7226ecea3f231390d38e1804a0ef88782627`\
+  \ (`v0.119.0`).\n- Do NOT modify `Dockerfile`, `go.mod`, `go.sum`, `cmd/`, `api/`,\
+  \ `internal/`,\n  `config/`, or `dist/install.yaml`. `git diff --exit-code v0.6.1\
+  \ -- Dockerfile go.mod go.sum cmd api internal config`\n  must exit `0` and `dist/install.yaml`\
+  \ must keep SHA-256\n  `455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6`.\n"
+- "**`.datasmith/repo-layout.yaml` (`DS-17`) & `.datasmith/layout.yaml` Synchronization**:\
+  \ - Create `.datasmith/repo-layout.yaml` and update `.datasmith/layout.yaml`\n \
+  \ with identical content conforming to `schemas/execution/consumer-repo-layout.yaml`:\n\
+  \  - `canon_pin`: `{submodule_path: .datasmithos, pin_ref: v0.119.0, forbidden_keys:\
+  \ [branch]}`\n  - `instruction_surfaces`: `{agent_facing: AGENTS.md, instruction_budget_bytes:\
+  \ 32768}`\n  - `planning`: `{intent_surface: .datasmith/use-case-tree.yaml, flow_surfaces:\
+  \ [.agentsmith/plan.md], declared_in: AGENTS.md}`\n  - `canon_update`:\n    - `check_workflow:\
+  \ .github/workflows/canon-update.yml`\n    - `signal_surface: issue-label:canon-update`\n\
+  \    - `policy`:\n      - `breaking: {priority: next-slice-boundary, adopt_within:\
+  \ P30D}`\n      - `additive: {priority: backlog}`\n      - `fix: {priority: next-slice-boundary,\
+  \ adopt_within: P14D}`\n  - `slice_id: slice-20`\n  - `handoffs`: `{directory: handoffs/,\
+  \ artifact_grammar: \"handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml\"}`\n\
+  \  - `evidence`: `{directory: evidence/, bundle_path_grammar: \"evidence/<slice_id>/bundle.yaml\"\
+  }`\n"
+- "**`.github/workflows/canon-update.yml` (`canon-update-signal`) & `Makefile` `verify-pin-integrity`\
+  \ (`DS-21`)**: - Create `.github/workflows/canon-update.yml` with a weekly `schedule`\n\
+  \  (`cron: \"0 6 * * 1\"`) and `workflow_dispatch`, top-level `permissions: {}`,\n\
+  \  and a job (`permissions: {contents: read, issues: write}`) using\n  `actions/checkout@11d5960a326750d5838078e36cf38b85af677262`\
+  \ that reads\n  `canon_pin.pin_ref` from `.datasmith/repo-layout.yaml`, queries\n\
+  \  `git ls-remote --tags --refs https://github.com/anynines/DataSmithOS.git 'v*'`,\n\
+  \  determines the interval impact (`breaking` / `additive` / `fix`), and\n  creates\
+  \ or updates the single open `canon-update` issue (`DataSmithOS <pin> -> <latest>\
+  \ (<impact>)`).\n- In `Makefile`, add a `.PHONY: verify-pin-integrity` target that\
+  \ checks:\n  1. `git ls-files -s .datasmithos` gitlink SHA equals `git -C .datasmithos\
+  \ rev-parse v0.119.0^{commit}`;\n  2. `! git config -f .gitmodules --get-regexp\
+  \ 'submodule\\..*\\.branch' >/dev/null 2>&1`;\n  3. `AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,\
+  \ `.datasmith/layout.yaml`,\n     `.datasmith/use-case-tree.yaml`, and `.datasmith/test-manifest.yaml`\
+  \ each\n     contain `v0.119.0` and contain zero occurrences of `v0.117.0` or `v0.118.0`.\n\
+  - Invoke `$(MAKE) verify-pin-integrity` at the end of `verify-generated` in\n  `Makefile`\
+  \ and add `make verify-pin-integrity` to `.github/workflows/lint.yml`.\n"
+- "**`AGENTS.md`, `release-manifest.yaml`, `README.md`, `docs/architecture.md`, `docs/testing.md`,\
+  \ `.datasmith/*`, `docs/compliance/records/2026-11-15-v0.119.0.yaml`, and `evidence/slice-20/bundle.yaml`**:\
+  \ - Update all surfaces and record `docs/compliance/records/2026-11-15-v0.119.0.yaml`\n\
+  \  and `evidence/slice-20/bundle.yaml`.\n"
+constraints_invariants:
+- id: C20-1
+  description: '`.datasmithos` is pinned to `v0.119.0` (`feed7226ecea3f231390d38e1804a0ef88782627`),
+    `make verify-pin-integrity` passes, `.datasmith/repo-layout.yaml`, `.github/workflows/canon-update.yml`,
+    `AGENTS.md`, `release-manifest.yaml`, `docs/architecture.md`, `docs/compliance/records/2026-11-15-v0.119.0.yaml`,
+    `.datasmith/use-case-tree.yaml`, `.datasmith/test-manifest.yaml`, and `evidence/slice-20/bundle.yaml`
+    satisfy all DataSmithOS `v0.118.0`/`v0.119.0` obligations (`DS-17`, `DS-18`, `DS-21`,
+    `DS-24`, `DS-25`, `DS-27`), and `Dockerfile`, `go.mod`, `go.sum`, `cmd/`, `api/`,
+    `internal/`, `config/`, and `dist/install.yaml` remain byte-identical to `v0.6.1`/`v0.6.2`.
+
+    '
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import hashlib, pathlib, subprocess, yaml\ngitlink = subprocess.check_output([\"\
+      git\", \"ls-files\", \"-s\", \".datasmithos\"], text=True).split()[1]\nhead_sha\
+      \ = subprocess.check_output([\"git\", \"-C\", \".datasmithos\", \"rev-parse\"\
+      , \"HEAD\"], text=True).strip()\nv0119_sha = subprocess.check_output([\"git\"\
+      , \"-C\", \".datasmithos\", \"rev-parse\", \"v0.119.0^{commit}\"], text=True).strip()\n\
+      assert gitlink == head_sha == v0119_sha == \"feed7226ecea3f231390d38e1804a0ef88782627\"\
+      , (gitlink, head_sha, v0119_sha)\nsubprocess.check_call([\"git\", \"diff\",\
+      \ \"--exit-code\", \"v0.6.1\", \"--\", \"Dockerfile\", \"go.mod\", \"go.sum\"\
+      , \"cmd\", \"api\", \"internal\", \"config\"])\ninstall_digest = \"sha256:\"\
+      \ + hashlib.sha256(pathlib.Path(\"dist/install.yaml\").read_bytes()).hexdigest()\n\
+      assert install_digest == \"sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6\"\
+      , install_digest\nfor lp in (\".datasmith/repo-layout.yaml\", \".datasmith/layout.yaml\"\
+      ):\n  rl = yaml.safe_load(pathlib.Path(lp).read_text())\n  assert rl[\"canon_pin\"\
+      ][\"pin_ref\"] == \"v0.119.0\" and rl[\"canon_pin\"][\"submodule_path\"] ==\
+      \ \".datasmithos\", lp\n  assert rl[\"planning\"][\"intent_surface\"] == \"\
+      .datasmith/use-case-tree.yaml\", lp\n  assert \".agentsmith/plan.md\" in rl[\"\
+      planning\"][\"flow_surfaces\"] and rl[\"planning\"][\"declared_in\"] == \"AGENTS.md\"\
+      , lp\n  assert rl[\"canon_update\"][\"check_workflow\"] == \".github/workflows/canon-update.yml\"\
+      \ and rl[\"canon_update\"][\"signal_surface\"] == \"issue-label:canon-update\"\
+      , lp\n  assert set(rl[\"canon_update\"][\"policy\"].keys()) == {\"breaking\"\
+      , \"additive\", \"fix\"}, lp\ncu_wf = yaml.safe_load(pathlib.Path(\".github/workflows/canon-update.yml\"\
+      ).read_text())\nassert \"schedule\" in cu_wf.get(\"on\", cu_wf.get(True, {})),\
+      \ cu_wf\nagents_txt = pathlib.Path(\"AGENTS.md\").read_text()\nassert \"applies_to_version:\
+      \ v0.6.3\" in agents_txt and \"applies_to_canon_version: v0.119.0\" in agents_txt\
+      \ and \"engagement_mode: brownfield\" in agents_txt\nfor req_str in (\".datasmith/repo-layout.yaml\"\
+      , \".datasmith/use-case-tree.yaml\", \".agentsmith/plan.md\", \".github/workflows/canon-update.yml\"\
+      , \"issue-label:canon-update\", \"anynines/a8s-ds-bundle\", \"canon/BUNDLE_CONTRACT.md\"\
+      ):\n  assert req_str in agents_txt, req_str\nrm = yaml.safe_load(pathlib.Path(\"\
+      release-manifest.yaml\").read_text())\nassert rm[\"release\"][\"tag\"] == \"\
+      v0.6.3\" and rm[\"release\"][\"version\"] == \"0.6.3\" and rm[\"release\"][\"\
+      source_ref\"] == \"8d5afdc\"\nassert rm[\"verify_command\"] == \"make verify-release\
+      \ TAG=v0.6.3\" and rm[\"evidence_ref\"] == \"evidence/slice-20/bundle.yaml\"\
+      \nassert rm[\"configuration_points\"] == [], rm.get(\"configuration_points\"\
+      )\nc_terzo = [c for c in rm[\"components\"] if c[\"name\"] == \"terzo\"][0]\n\
+      assert c_terzo[\"version\"] == \"0.1.0\" and c_terzo[\"upstream\"][\"repo\"\
+      ] == \"https://github.com/fischerjulian/terzo\" and c_terzo[\"upstream\"][\"\
+      digest\"].startswith(\"sha256:7c29cd92\"), c_terzo\nc_k8s = [c for c in rm[\"\
+      components\"] if c[\"name\"] == \"kubernetes\"][0]\nassert c_k8s[\"version\"\
+      ] == \">=1.31.0, <1.34.0\" and c_k8s[\"tested\"] == \"1.33.1\", c_k8s\nassert\
+      \ \"configuration_points: []\" in pathlib.Path(\"README.md\").read_text()\n\
+      assert \"## Lifecycle policy defaults (DS-24)\" in pathlib.Path(\"docs/architecture.md\"\
+      ).read_text()\nccr = yaml.safe_load(pathlib.Path(\"docs/compliance/records/2026-11-15-v0.119.0.yaml\"\
+      ).read_text())\nassert ccr[\"canon_pin\"][\"from\"] == \"v0.117.0\" and ccr[\"\
+      canon_pin\"][\"to\"] == \"v0.119.0\", ccr\nuct = yaml.safe_load(pathlib.Path(\"\
+      .datasmith/use-case-tree.yaml\").read_text())\nassert uct[\"datasmithos\"][\"\
+      release_ref\"] == \"v0.119.0\" and uct[\"review_state\"][\"last_release_ref_checked\"\
+      ] == \"v0.6.3\"\ntm = yaml.safe_load(pathlib.Path(\".datasmith/test-manifest.yaml\"\
+      ).read_text())\nassert tm[\"datasmithos\"][\"release_ref\"] == \"v0.119.0\"\
+      \ and tm[\"review_state\"][\"last_release_ref_checked\"] == \"v0.6.3\"\ngep\
+      \ = {g[\"gate_id\"]: g[\"entry_point\"] for g in tm[\"gate_interface\"][\"gate_entry_points\"\
+      ]}\nassert gep.get(\"module-integrity\") == \"make verify-pin-integrity\", gep\n\
+      b20 = yaml.safe_load(pathlib.Path(\"evidence/slice-20/bundle.yaml\").read_text())\n\
+      assert b20[\"source_ref\"] == \"slice-20\" and b20[\"verdict\"] == \"PASS\"\n\
+      assert \"docs/architecture.md#lifecycle-policy-defaults-ds-24\" in b20.get(\"\
+      approval_or_waiver_refs\", [])\nprint(\"slice-20 DataSmithOS v0.119.0 adoption\
+      \ checks passed\")' && make verify-pin-integrity && KUBECONFIG=/dev/null make\
+      \ verify-release TAG=v0.6.3\n"
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: datasmithos-v01190-pin-release-and-evidence-verification
+  type: shell_assertion
+  command: git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal
+    config && make verify-pin-integrity && go mod verify && make build fmt-check vet
+    lint security verify-generated check-coverage && bin/kustomize build config/samples
+    >/dev/null && KUBECONFIG=/dev/null make verify-release TAG=v0.6.3 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.3 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- AGENTS.md
+- .datasmith/layout.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- release-manifest.yaml
+- README.md
+- docs/architecture.md
+- docs/testing.md
+- Makefile
+- .github/workflows/lint.yml
+- evidence/slice-19/bundle.yaml
+notes: '`C20-1` and `datasmithos-v01190-pin-release-and-evidence-verification` fail
+  immediately on the pre-slice-20 repo state (Phase A RED check) because `.datasmithos`
+  is at `v0.117.0` (`62e8b29`) before Iteration 1 runs `git -C .datasmithos checkout
+  v0.119.0 && git add .datasmithos`.
+
+  '

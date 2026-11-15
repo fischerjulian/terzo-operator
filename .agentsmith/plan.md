@@ -211,5 +211,16 @@ slices:
   tag: v0.6.2
   completed_at: '2026-11-14T21:11:57Z'
   barrier_reason: null
+- id: slice-20
+  title: Terzo Operator v0.6.3 DataSmithOS v0.119.0 Canon Pin Upgrade, Repo-Layout,
+    Release Manifest & Conformance Closure
+  status: pending
+  handoff_id: 020-slice-20-datasmithos-v0-119-0-adoption
+  depends_on: slice-19
+  workspace_id: null
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

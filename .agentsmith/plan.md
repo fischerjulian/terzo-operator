@@ -214,12 +214,24 @@ slices:
 - id: slice-20
   title: Terzo Operator v0.6.3 DataSmithOS v0.119.0 Canon Pin Upgrade, Repo-Layout,
     Release Manifest & Conformance Closure
-  status: needs-review
+  status: done
   handoff_id: 020-slice-20-datasmithos-v0-119-0-adoption
   depends_on: slice-19
   workspace_id: wksp-slice-20-10944a4b
   change_kind: bugfix
   tag: v0.6.3
+  completed_at: '2026-11-15T09:04:09Z'
+  barrier_reason: null
+- id: slice-21
+  title: Terzo Operator v0.6.4 DataSmithOS v0.119.0 SanityPass Remediation (Upstream
+    Commit Provenance, DS-24 Decision Log & Waivers, Honest Compliance Record & Pin-Integrity
+    Negative Probes)
+  status: pending
+  handoff_id: null
+  depends_on: slice-20
+  workspace_id: null
+  change_kind: bugfix
+  tag: null
   completed_at: null
   barrier_reason: null
 ---

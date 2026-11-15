@@ -3,7 +3,7 @@ audience: agent
 type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
-applies_to_version: v0.6.4
+applies_to_version: v0.6.5
 applies_to_canon_version: v0.119.0
 last_reviewed: "2026-11-15"
 engagement_mode: brownfield

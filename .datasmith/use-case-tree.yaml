@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-11-15"
   last_reviewed_by: po
-  review_reason: release-v0.6.4
+  review_reason: release-v0.6.5
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.4
+  last_release_ref_checked: v0.6.5
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -170,7 +170,7 @@ use_cases:
     title: Create a Terzo service binding
     applicability: deferred
     realization_status: absent
-    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.4.
+    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.5.
     service_design: >
       Consumers currently connect using the published status.flightEndpoint /
       status.secondoEndpoint and externally provisioned usersSecretName /
@@ -185,7 +185,7 @@ use_cases:
     realization_status: absent
     meaning: Per-binding credential revocation is deferred alongside UC-CSB.
     service_design: >
-      Because dedicated ServiceBinding resources are deferred in v0.6.4, access
+      Because dedicated ServiceBinding resources are deferred in v0.6.5, access
       revocation is currently performed by rotating the referenced usersSecretName
       or tlsSecretName Secret (which triggers an automatic StatefulSet rollout via
       database.terzo.io/secret-hash).
@@ -218,9 +218,9 @@ use_cases:
     title: Schedule recurring Terzo backups
     applicability: deferred
     realization_status: absent
-    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.4.
+    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.5.
     service_design: >
-      On-demand TerzoBackup CR creation is supported in v0.6.4; recurring
+      On-demand TerzoBackup CR creation is supported in v0.6.5; recurring
       schedule definitions and automated retention pruning are deferred.
   - id: terzo.delete-backup
     canon_ref:
@@ -315,7 +315,7 @@ use_cases:
     service_design: >
       While a new Terzo instance can be seeded from an existing TerzoBackup via
       TerzoRestore, first-class fork/clone/migration workflows and cutover
-      semantics are deferred beyond v0.6.4.
+      semantics are deferred beyond v0.6.5.
   - id: terzo.transport-security
     canon_ref:
       code: UC-TLS
@@ -406,7 +406,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-21/bundle.yaml
+      - evidence/slice-22/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -414,7 +414,7 @@ use_cases:
     title: Defer disruptive Terzo operations to declared maintenance windows
     applicability: deferred
     realization_status: absent
-    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.4.
+    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.5.
     service_design: >
       Spec updates (such as image changes or spec.suspended toggles) reconcile
       immediately upon CR update; declarative maintenance-window scheduling and
@@ -441,7 +441,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-21/bundle.yaml
+      - evidence/slice-22/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -462,7 +462,7 @@ use_cases:
       - dist/install.yaml
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-21/bundle.yaml
+      - evidence/slice-22/bundle.yaml
 notes:
-  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.4.
+  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.5.
   - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.

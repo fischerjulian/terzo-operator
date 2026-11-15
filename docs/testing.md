@@ -48,24 +48,27 @@ make verify-pin-integrity
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.6.4
+make verify-release TAG=v0.6.5
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
 pinned `v0.119.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
-contains no `branch` key, and `AGENTS.md`, `README.md`,
-`.datasmith/repo-layout.yaml`, `.datasmith/layout.yaml`,
-`.datasmith/use-case-tree.yaml`, and `.datasmith/test-manifest.yaml`
-(`PIN_SURFACES`) all agree on `v0.119.0` with zero non-matching canon pin
-references.
+exists, is valid, and contains no `branch` key, and all 10 tracked `PIN_SURFACES`
+(`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`, `.datasmith/layout.yaml`,
+`.datasmith/use-case-tree.yaml`, `.datasmith/test-manifest.yaml`, `docs/testing.md`,
+`docs/decision-log.md`, `handoffs/slice-21__po-to-devctl.yaml`, and
+`handoffs/slice-22__po-to-devctl.yaml`) are non-empty and agree on the exact
+token `v0.119.0` with zero stale, suffixed, or missing canon pin references.
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests, and then invokes `make verify-pin-integrity`. `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` checks
-that `dist/install.yaml` is non-empty, pins the controller manager image by
-`sha256` digest, matches a fresh `kustomize build` of `config/default` with that
-pinned image (with `@set -e;` on GNU Make 3.81), and runs
-`kubectl apply --dry-run=client` when a cluster is reachable. An unrun security
-tool is not a passed gate.
+that `dist/install.yaml` and `release-manifest.yaml` (`RELEASE_MANIFEST`) are
+non-empty, `dist/install.yaml` pins the controller manager image by `sha256`
+digest, `release-manifest.yaml` `release.tag`, `release.version`, `verify_command`,
+and `artifacts[0..1]` digests match `TAG` and `dist/install.yaml`, `dist/install.yaml`
+matches a fresh `kustomize build` of `config/default` with that pinned image
+(with `@set -e;` on GNU Make 3.81), and runs `kubectl apply --dry-run=client`
+when a cluster is reachable. An unrun security tool is not a passed gate.
 
 ## Cluster tests
 

@@ -237,7 +237,7 @@ build-installer: manifests generate kustomize ## Generate a consolidated YAML wi
 
 PIN_REF_OVERRIDE ?=
 GITMODULES_FILE ?= .gitmodules
-PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-21__po-to-devctl.yaml handoffs/slice-22__po-to-devctl.yaml
 
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
@@ -250,12 +250,11 @@ verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin
 	gitlink="$$(git ls-files -s .datasmithos | awk '{print $$2}')"; \
 	expected="$$(git -C .datasmithos rev-parse "$${pin_ref}^{commit}")"; \
 	test -n "$$gitlink" && test "$$gitlink" = "$$expected" || { echo ".datasmithos gitlink ($$gitlink) does not match $$pin_ref ($$expected)"; exit 1; }; \
-	! git config -f "$(GITMODULES_FILE)" --get-regexp 'submodule\..*\.branch' >/dev/null 2>&1 || { echo "$(GITMODULES_FILE) must not declare a submodule branch key"; exit 1; }; \
-	for f in $(PIN_SURFACES); do \
-		grep -Fq "$$pin_ref" "$$f" || { echo "$$f is missing canon pin $$pin_ref"; exit 1; }; \
-		stale="$$( (grep -Eo 'v0\.[1-9][0-9]+\.[0-9]+' "$$f" || true; grep -Eo '(applies_to_canon_version|pin_ref|release_ref):[[:space:]]*v[0-9]+\.[0-9]+\.[0-9]+' "$$f" | grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+' || true; grep -Eo 'DataSmithOS[^v\n]*v[0-9]+\.[0-9]+\.[0-9]+' "$$f" | grep -Eo 'v[0-9]+\.[0-9]+\.[0-9]+' || true) | grep -Fv "$$pin_ref" || true )"; \
-		test -z "$$stale" || { echo "$$f contains non-matching canon pin(s): $$stale (expected $$pin_ref)"; exit 1; }; \
-	done
+	test -f "$(GITMODULES_FILE)" || { echo "missing gitmodules file: $(GITMODULES_FILE)"; exit 1; }; \
+	git config -f "$(GITMODULES_FILE)" --get-regexp '^submodule\..*\.path$$' >/dev/null 2>&1 || { echo "invalid gitmodules file: $(GITMODULES_FILE)"; exit 1; }; \
+	! git config -f "$(GITMODULES_FILE)" --get-regexp '^submodule\..*\.branch$$' >/dev/null 2>&1 || { echo "$(GITMODULES_FILE) must not declare a submodule branch key"; exit 1; }; \
+	test -n "$(strip $(PIN_SURFACES))" || { echo "PIN_SURFACES must not be empty"; exit 1; }; \
+	python3 -c 'import pathlib, re, sys; pin_ref = sys.argv[1]; surfaces = sys.argv[2:]; assert surfaces, "PIN_SURFACES must not be empty"; tok = r"v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9A-Za-z_-]+|-[0-9A-Za-z_.-]+|[0-9A-Za-z_]+)*"; exact_re = re.compile(r"(?<![0-9A-Za-z_.-])" + re.escape(pin_ref) + r"(?!(?:\.[0-9A-Za-z_-]+|-[0-9A-Za-z_.-]+|[0-9A-Za-z_]+))"); [sys.exit(f"missing surface file: {s}") for s in surfaces if not pathlib.Path(s).is_file()]; [(lambda txt, s: (exact_re.search(txt) or sys.exit(f"{s} is missing exact canon pin {pin_ref}"), (lambda bad: bad and sys.exit(f"{s} contains non-matching canon pin(s): {bad} (expected {pin_ref})"))(sorted(({m.group(1) for m in re.finditer(r"(?<![0-9A-Za-z_.-])(v0\.[1-9][0-9]+\.[0-9]+(?:\.[0-9A-Za-z_-]+|-[0-9A-Za-z_.-]+|[0-9A-Za-z_]+)*)", txt)} | {m.group(1) for m in re.finditer(r"(?:applies_to_canon_version|pin_ref|release_ref):\s*[`\"\x27]?(" + tok + r")", txt)} | {m.group(1) for m in re.finditer(r"DataSmithOS(?:\s+canon|\s+operator\s+stack\s+pinned\s+at|\s+release|\s+is)?\s+[`\"\x27]?(" + tok + r")", txt)}) - {pin_ref}))))(pathlib.Path(s).read_text(), s) for s in surfaces]' "$$pin_ref" $(PIN_SURFACES)
 
 .PHONY: verify-generated
 verify-generated: ## Fail when generated Go, CRDs, or RBAC differ from checked-in artifacts.
@@ -285,14 +284,17 @@ release-candidate: ## Test and render dist/install.yaml using a digest-pinned IM
 	$(MAKE) test lint security vulncheck verify-generated build-installer IMG=$(IMG)
 
 INSTALL_YAML ?= dist/install.yaml
+RELEASE_MANIFEST ?= release-manifest.yaml
 
 .PHONY: verify-release
 verify-release: kustomize ## Verify a rendered release artifact; requires TAG=vX.Y.Z.
 	@case "$(TAG)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "TAG must look like vX.Y.Z"; exit 1 ;; esac
 	@test -s "$(INSTALL_YAML)"
+	@test -s "$(RELEASE_MANIFEST)"
 	@grep -Eq 'image: .+@sha256:[a-f0-9]{64}' "$(INSTALL_YAML)" || { echo "$(INSTALL_YAML) has no digest-pinned manager image"; exit 1; }
 	@set -e; \
 	pinned_img="$$(awk '/image: .+@sha256:[a-f0-9]{64}/ {print $$2; exit}' "$(INSTALL_YAML)")"; \
+	python3 -c 'import hashlib, pathlib, sys, yaml; rm = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text()); tag, install_yaml, pinned_img = sys.argv[2], sys.argv[3], sys.argv[4]; rel = rm["release"]; assert rel["tag"] == tag, (rel["tag"], tag); assert rel["version"] == tag.lstrip("v"), (rel["version"], tag.lstrip("v")); assert rm["verify_command"] == f"make verify-release TAG={tag}", rm["verify_command"]; arts = rm["artifacts"]; img_ref = arts[0]["ref"] + "@" + arts[0]["digest"]; assert img_ref == pinned_img, (img_ref, pinned_img); expected_digest = "sha256:" + hashlib.sha256(pathlib.Path(install_yaml).read_bytes()).hexdigest(); assert arts[1]["digest"] == expected_digest, (arts[1]["digest"], expected_digest)' "$(RELEASE_MANIFEST)" "$(TAG)" "$(INSTALL_YAML)" "$$pinned_img"; \
 	tmp_dir="$$(mktemp -d)"; \
 	trap 'rm -rf "$$tmp_dir"' EXIT; \
 	cp -R config "$$tmp_dir/config"; \

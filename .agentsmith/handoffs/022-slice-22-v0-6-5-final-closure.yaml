@@ -1,0 +1,185 @@
+schema_version: 3
+handoff_id: 022-slice-22-v0-6-5-final-closure
+from: arch
+to: devctl
+slice_id: slice-22
+title: Terzo Operator v0.6.5 DataSmithOS v0.119.0 Final Closure (Committed-Tree Conformance
+  Record 2026-11-15-31f4f10, 10-Surface Token-Boundary Pin-Integrity, Release-Manifest
+  Verification & Operand Provenance Disclosure)
+intent: 'Close all 6 SanityPass audit concerns from slice-21 (v0.6.4) in slice-22
+  (v0.6.5) while leaving the independent PO/Maintainer ratification artifacts on main
+  (31f4f10: docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, and handoffs/slice-22__po-to-devctl.yaml)
+  100% untouched, preserving 100% byte-for-byte identity of Dockerfile, go.mod, go.sum,
+  cmd/, api/, internal/, and config/ against v0.6.1 commit 8d5afdc, and preserving
+  100% byte-for-byte identity of dist/install.yaml against v0.6.2 commit 384bf5f:
+  (1) Replace docs/compliance/records/2026-11-15-8d5afdc.yaml with docs/compliance/records/2026-11-15-31f4f10.yaml
+  (source_ref: 31f4f10, release_tag: v0.6.4, slice_id: slice-21) measured strictly
+  against the committed git tree of 31f4f10 (git ls-tree -r -l 31f4f10), where .datasmithos
+  is v0.119.0 (feed7226ecea3f231390d38e1804a0ef88782627), M1 is 10/10 = 1.00 across
+  all 10 tracked pin-bearing files, M6 is 250198/91998 = 2.7196 across the 24 committed
+  bundles in 31f4f10:evidence/, and M7 is 21/21 = 1.00 across all 21 done slices (slice-1..slice-21)
+  in 31f4f10:.agentsmith/plan.md; (2) Harden verify-pin-integrity in Makefile across
+  all 10 tracked PIN_SURFACES (AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml
+  .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md
+  handoffs/slice-21__po-to-devctl.yaml handoffs/slice-22__po-to-devctl.yaml) so it
+  fails on empty PIN_SURFACES, missing/invalid GITMODULES_FILE, missing pins, stale
+  pins (v0.116.0), suffixed pins (v0.119.01, v0.119.0-rc1), .gitmodules branch keys,
+  and gitlink mismatches (PIN_REF_OVERRIDE=v0.117.0); (3) In release-manifest.yaml,
+  add digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+  (ubuntu:24.04 base image digest) to components[name=terzo].upstream and disclose
+  in known_limitations (and evidence/slice-22/bundle.yaml limitations_or_blockers)
+  the host-build attestation linking operand image ghcr.io/fischerjulian/terzo@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
+  to https://github.com/fischerjulian/terzo commit 6deb7c88755a41a2b5d517792b6970444bd71a8c;
+  (4) Distinguish v0.6.1 commit 8d5afdc (Go/CRD/Dockerfile inputs) from v0.6.2 commit
+  384bf5f (dist/install.yaml identity, verified via git diff --exit-code v0.6.2 --
+  dist/install.yaml), and harden Makefile verify-release (RELEASE_MANIFEST ?= release-manifest.yaml)
+  to verify release.tag == $(TAG), release.version == ${TAG#v}, verify_command ==
+  "make verify-release TAG=$(TAG)", and artifacts[0..1] digests against $(INSTALL_YAML);
+  and (5) Synchronize .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml,
+  .datasmith/test-manifest.yaml, AGENTS.md, README.md, docs/architecture.md, docs/testing.md,
+  release-manifest.yaml, and evidence/slice-22/bundle.yaml to v0.6.5 / slice-22.'
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- "**Concern 6 \u2014 Preserve Independent PO Ratification Provenance on main (31f4f10)**:\
+  \ Do NOT edit docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, or handoffs/slice-22__po-to-devctl.yaml\
+  \ (git diff --exit-code 31f4f10 -- docs/decision-log.md handoffs/slice-21__po-to-devctl.yaml\
+  \ handoffs/slice-22__po-to-devctl.yaml must exit 0). Do NOT edit Dockerfile, go.mod,\
+  \ go.sum, cmd/, api/, internal/, config/, or dist/install.yaml."
+- "**Concern 1 \u2014 Committed-Tree Conformance Record (docs/compliance/records/2026-11-15-31f4f10.yaml)**:\
+  \ Remove docs/compliance/records/2026-11-15-8d5afdc.yaml and create docs/compliance/records/2026-11-15-31f4f10.yaml\
+  \ measuring the committed tree of 31f4f10 (source_ref: 31f4f10, release_tag: v0.6.4,\
+  \ slice_id: slice-21, M1=10/10=1.00, M4=8311/32768=0.2536, M6=250198/91998=2.7196,\
+  \ M7=21/21=1.00 across all 21 done slices in 31f4f10:.agentsmith/plan.md)."
+- "**Concern 2 \u2014 Harden Makefile verify-pin-integrity Across All 10 PIN_SURFACES**:\
+  \ Set PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml\
+  \ .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md\
+  \ handoffs/slice-21__po-to-devctl.yaml handoffs/slice-22__po-to-devctl.yaml; fail\
+  \ on empty PIN_SURFACES, missing/invalid GITMODULES_FILE, missing pins, stale pins\
+  \ (v0.116.0), suffixed pins (v0.119.01, v0.119.0-rc1), .gitmodules branch keys,\
+  \ and gitlink mismatches."
+- "**Concern 3, 4 & 5 \u2014 release-manifest.yaml Provenance Disclosure & Makefile\
+  \ verify-release Hardening**: Set components[name=terzo].upstream.digest to sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852\
+  \ and disclose the host-build attestation for ghcr.io/fischerjulian/terzo@sha256:7c29cd92...\
+  \ (/usr/local/bin/terzo sha256:5e87568cbcc5b74bf6754d06b3eccecc5fb6e059b88696772f5be21ddc49abb3\
+  \ from fischerjulian/terzo commit 6deb7c88755a41a2b5d517792b6970444bd71a8c); distinguish\
+  \ v0.6.1 commit 8d5afdc from v0.6.2 commit 384bf5f for dist/install.yaml; harden\
+  \ verify-release to check release-manifest.yaml release.tag, release.version, verify_command,\
+  \ and artifacts[0..1] digests against TAG and $(INSTALL_YAML)."
+constraints_invariants:
+- id: C22-1
+  description: All 6 SanityPass concerns from slice-21 are resolved and verified.
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import hashlib, pathlib, subprocess, yaml\nsubprocess.check_call([\"\
+      git\", \"diff\", \"--exit-code\", \"31f4f10\", \"--\", \"docs/decision-log.md\"\
+      , \"handoffs/slice-21__po-to-devctl.yaml\", \"handoffs/slice-22__po-to-devctl.yaml\"\
+      ])\nsubprocess.check_call([\"git\", \"diff\", \"--exit-code\", \"v0.6.1\", \"\
+      --\", \"Dockerfile\", \"go.mod\", \"go.sum\", \"cmd\", \"api\", \"internal\"\
+      , \"config\"])\nsubprocess.check_call([\"git\", \"diff\", \"--exit-code\", \"\
+      v0.6.2\", \"--\", \"dist/install.yaml\"])\nassert not pathlib.Path(\"docs/compliance/records/2026-11-15-8d5afdc.yaml\"\
+      ).exists()\nccr = yaml.safe_load(pathlib.Path(\"docs/compliance/records/2026-11-15-31f4f10.yaml\"\
+      ).read_text())\nassert ccr[\"source_ref\"] == \"31f4f10\" and ccr[\"release_tag\"\
+      ] == \"v0.6.4\" and ccr[\"slice_id\"] == \"slice-21\"\nassert ccr[\"metrics\"\
+      ][\"M1\"][\"numerator\"] == 10 and ccr[\"metrics\"][\"M1\"][\"denominator\"\
+      ] == 10 and ccr[\"metrics\"][\"M1\"][\"value\"] == 1.0\nassert ccr[\"metrics\"\
+      ][\"M6\"][\"evidence_bytes\"] == 250198 and ccr[\"metrics\"][\"M6\"][\"source_go_bytes\"\
+      ] == 91998\nassert ccr[\"metrics\"][\"M7\"][\"numerator\"] == 21 and ccr[\"\
+      metrics\"][\"M7\"][\"denominator\"] == 21 and ccr[\"metrics\"][\"M7\"][\"value\"\
+      ] == 1.0\nrm = yaml.safe_load(pathlib.Path(\"release-manifest.yaml\").read_text())\n\
+      assert rm[\"release\"][\"tag\"] == \"v0.6.5\" and rm[\"release\"][\"version\"\
+      ] == \"0.6.5\"\nassert rm[\"verify_command\"] == \"make verify-release TAG=v0.6.5\"\
+      \ and rm[\"evidence_ref\"] == \"evidence/slice-22/bundle.yaml\"\nc_terzo = [c\
+      \ for c in rm[\"components\"] if c[\"name\"] == \"terzo\"][0]\nassert c_terzo[\"\
+      upstream\"] == {\n  \"repo\": \"https://github.com/fischerjulian/terzo\",\n\
+      \  \"ref\": \"6deb7c88755a41a2b5d517792b6970444bd71a8c\",\n  \"digest\": \"\
+      sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852\",\n\
+      }, c_terzo[\"upstream\"]\nrm_txt = pathlib.Path(\"release-manifest.yaml\").read_text()\n\
+      assert \"5e87568cbcc5b74bf6754d06b3eccecc5fb6e059b88696772f5be21ddc49abb3\"\
+      \ in rm_txt and \"384bf5f\" in rm_txt\nb22 = yaml.safe_load(pathlib.Path(\"\
+      evidence/slice-22/bundle.yaml\").read_text())\nassert b22[\"source_ref\"] ==\
+      \ \"slice-22\" and b22[\"verdict\"] == \"PASS\" and \"TAG=v0.6.5\" in b22[\"\
+      verification_command\"]\nassert set(b22.get(\"approval_or_waiver_refs\", []))\
+      \ >= {\"docs/decision-log.md\", \"handoffs/slice-21__po-to-devctl.yaml\", \"\
+      handoffs/slice-22__po-to-devctl.yaml\", \"docs/architecture.md#lifecycle-policy-defaults-ds-24\"\
+      }\nprint(\"slice-22 v0.6.5 final closure checks passed\")' && make verify-pin-integrity\
+      \ && KUBECONFIG=/dev/null make verify-release TAG=v0.6.5\n"
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: v065-final-closure-pin-and-release-negative-probes
+  type: shell_assertion
+  command: git diff --exit-code 31f4f10 -- docs/decision-log.md handoffs/slice-21__po-to-devctl.yaml
+    handoffs/slice-22__po-to-devctl.yaml && git diff --exit-code v0.6.1 -- Dockerfile
+    go.mod go.sum cmd api internal config && git diff --exit-code v0.6.2 -- dist/install.yaml
+    && make verify-pin-integrity && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin"
+    && printf "\nDataSmithOS v0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity
+    PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+    0) && (tmp_pin="$(mktemp)" && sed "s/v0\.119\.0/v0.119.01/g" AGENTS.md > "$tmp_pin"
+    && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?;
+    rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_pin="$(mktemp)" && sed "s/v0\.119\.0/v0.119.0-rc1/g"
+    AGENTS.md > "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_pin="$(mktemp)"
+    && grep -Fv "v0.119.0" AGENTS.md > "$tmp_pin" && ! make verify-pin-integrity PIN_SURFACES="$tmp_pin"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq 0) && (tmp_gm="$(mktemp)"
+    && cp .gitmodules "$tmp_gm" && git config -f "$tmp_gm" submodule..datasmithos.branch
+    main && ! make verify-pin-integrity GITMODULES_FILE="$tmp_gm" >/dev/null 2>&1;
+    rc=$?; rm -f "$tmp_gm"; test $rc -eq 0) && (! make verify-pin-integrity GITMODULES_FILE=/nonexistent
+    >/dev/null 2>&1) && (! make verify-pin-integrity PIN_SURFACES="" >/dev/null 2>&1)
+    && (! make verify-pin-integrity PIN_REF_OVERRIDE=v0.117.0 >/dev/null 2>&1) &&
+    go mod verify && make build fmt-check vet lint security verify-generated check-coverage
+    && bin/kustomize build config/samples >/dev/null && KUBECONFIG=/dev/null make
+    verify-release TAG=v0.6.5 && (! KUBECONFIG=/dev/null make verify-release TAG=v9.9.9
+    >/dev/null 2>&1) && (tmp_bad="$(mktemp)" && sed "s/converged StatefulSet workload/tampered
+    description/" dist/install.yaml > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release
+    TAG=v0.6.5 INSTALL_YAML="$tmp_bad" >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test
+    $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- docs/decision-log.md
+- handoffs/slice-21__po-to-devctl.yaml
+- handoffs/slice-22__po-to-devctl.yaml
+- docs/compliance/records/2026-11-15-8d5afdc.yaml
+- release-manifest.yaml
+- Makefile
+- docs/architecture.md
+- docs/testing.md
+- AGENTS.md
+- README.md
+- .datasmith/repo-layout.yaml
+- .datasmith/layout.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- evidence/slice-21/bundle.yaml
+notes: C22-1 and v065-final-closure-pin-and-release-negative-probes fail immediately
+  on the pre-slice-22 repo state (Phase A RED check).

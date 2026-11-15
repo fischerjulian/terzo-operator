@@ -234,5 +234,17 @@ slices:
   tag: v0.6.4
   completed_at: '2026-11-15T09:37:01Z'
   barrier_reason: null
+- id: slice-22
+  title: Terzo Operator v0.6.5 DataSmithOS v0.119.0 Final Closure (Committed-Tree
+    Conformance Record 2026-11-15-31f4f10, Hardened verify-pin-integrity & verify-release,
+    Operand Upstream Base-Image Digest & Provenance Disclosure)
+  status: pending
+  handoff_id: null
+  depends_on: slice-21
+  workspace_id: null
+  change_kind: bugfix
+  tag: null
+  completed_at: null
+  barrier_reason: null
 ---
 # Mission Plan

@@ -1,0 +1,77 @@
+problem_statement: >
+  The Slice 21 (v0.6.4) SanityPass audit raised six concrete findings: (1)
+  docs/compliance/records/2026-11-15-8d5afdc.yaml named v0.6.1 commit 8d5afdc
+  (which predated the DataSmithOS v0.119.0 upgrade and had 21 evidence bundles)
+  while reporting DataSmithOS v0.119.0 and uncommitted working-tree byte/slice
+  counts; (2) make verify-pin-integrity matched the pin ref as a substring
+  (allowing suffixed tag strings), succeeded on empty PIN_SURFACES or missing
+  GITMODULES_FILE, omitted docs/testing.md, docs/decision-log.md, and
+  handoffs/*.yaml from PIN_SURFACES, and lacked a missing-pin probe; (3)
+  components[name=terzo].upstream.ref in release-manifest.yaml lacked upstream
+  base-image digest and host-build provenance/limitation disclosure; (4)
+  slice-21 prose conflated dist/install.yaml identity (unchanged since v0.6.2
+  commit 384bf5f) with v0.6.1 commit 8d5afdc; (5) make verify-release did not
+  verify release-manifest.yaml release.tag or artifact digests against TAG and
+  dist/install.yaml (allowing TAG=v9.9.9 to exit 0); and (6) DL-001..DL-004
+  needed an independent PO/Maintainer ratification commit on main prior to
+  devctl execution.
+execution_goal: >
+  Ratify DL-001..DL-004 on main prior to slice-22 execution (leaving
+  docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, and
+  handoffs/slice-22__po-to-devctl.yaml untouched during devctl execution);
+  replace docs/compliance/records/2026-11-15-8d5afdc.yaml with a conformance
+  record named after and measured strictly against the committed PO-ratification
+  commit on main (where DataSmithOS is v0.119.0 feed7226ecea3f231390d38e1804a0ef88782627
+  and all 21 slices slice-1..slice-21 are status: done); harden Makefile
+  verify-pin-integrity and verify-release with positive and negative-path probes;
+  record components[name=terzo].upstream.digest (ubuntu:24.04 base image
+  sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852) and
+  honest host-build provenance disclosure in release-manifest.yaml; and close
+  v0.6.5 with evidence/slice-22/bundle.yaml.
+value_or_priority_signal: >
+  Resolving all six Slice 21 SanityPass findings with zero remaining concerns
+  completes the DataSmithOS v0.119.0 upgrade of terzo-operator at v0.6.5.
+acceptance_intent: >
+  docs/compliance/records/2026-11-15-<short-commit>.yaml measures an ancestor
+  commit on main that already pins DataSmithOS v0.119.0 and has 21/21 completed
+  slices; make verify-pin-integrity enforces non-empty PIN_SURFACES across all
+  tracked canon-pin files, existing GITMODULES_FILE, and exact token-boundary tag
+  matching for v0.119.0 (rejecting stale tags, suffixed tags, missing pins,
+  .gitmodules branch keys, and gitlink mismatches); make verify-release
+  TAG=v0.6.5 enforces release-manifest.yaml tag, version, and artifact digest
+  parity against TAG and dist/install.yaml (rejecting TAG=v9.9.9 and tampered
+  manifests); release-manifest.yaml records upstream base image digest
+  sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852 and
+  discloses the host-build attestation linking operand image
+  sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673 to
+  fischerjulian/terzo commit 6deb7c88755a41a2b5d517792b6970444bd71a8c; and
+  docs/decision-log.md and handoffs/*.yaml remain untouched from the prior PO
+  ratification commit on main.
+scope_boundaries:
+  - Do not modify Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, or dist/install.yaml; preserve 100% byte-for-byte identity of controller sources with v0.6.1 commit 8d5afdc and 100% byte-for-byte identity of dist/install.yaml with v0.6.2 commit 384bf5f (and v0.6.3/v0.6.4).
+  - Do not modify docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, or handoffs/slice-22__po-to-devctl.yaml inside the slice-22 devctl run so their independent PO/Maintainer commit provenance on main is preserved intact.
+  - Measure docs/compliance/records/2026-11-15-<short-commit>.yaml strictly against the committed git tree of <short-commit> via git ls-tree -r -l <short-commit>.
+sequencing_constraints:
+  - Commit PO/Maintainer ratification of docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, and handoffs/slice-22__po-to-devctl.yaml on main before upserting and dispatching slice-22.
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.transport-security
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - docs/decision-log.md
+  - docs/architecture.md
+  - .datasmith/use-case-tree.yaml
+  - release-manifest.yaml
+escalation_triggers:
+  - Reopen with po if any remediation requires changing v1alpha1 CRD schemas, controller Go code, or dist/install.yaml.
+autonomy_mode: full-auto
+engagement_mode: brownfield

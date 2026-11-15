@@ -8,37 +8,35 @@ problem_statement: >
   (DS-21), offline conformance-record accuracy, and CI/Makefile pin-integrity
   hardening gaps.
 execution_goal: >
-  Record formal po/maintainer design-gate approval for the four v1alpha1 DS-24
-  lifecycle policy waivers (DL-001 through DL-004) in docs/decision-log.md and
-  docs/architecture.md#lifecycle-policy-defaults-ds-24, link them via
-  approval_or_waiver_refs in evidence/slice-20/bundle.yaml and
+  Record formal po/maintainer design-gate approval (Julian Fischer
+  <julian.fischer@anynines.com>, Repository Maintainer & Product Owner) for the
+  four v1alpha1 DS-24 lifecycle policy waivers (DL-001 through DL-004) in
+  docs/decision-log.md and docs/architecture.md#lifecycle-policy-defaults-ds-24,
+  link them via approval_or_waiver_refs in evidence/slice-20/bundle.yaml and
   evidence/slice-21/bundle.yaml, pin components[name=terzo].upstream.ref to the
   immutable upstream Terzo commit SHA 6deb7c88755a41a2b5d517792b6970444bd71a8c
-  in release-manifest.yaml, replace docs/compliance/records/2026-11-15-v0.119.0.yaml
-  with docs/compliance/records/2026-11-15-8d5afdc.yaml carrying honest offline
-  predicate and compliance-index measurements, and harden CI and Makefile
-  verify-pin-integrity checks with negative-path adversarial probes for v0.6.4.
+  in release-manifest.yaml, and harden CI and Makefile verify-pin-integrity
+  checks with negative-path adversarial probes.
 value_or_priority_signal: >
-  Closing all 9 SanityPass audit findings from Slice 20 is the highest-priority
+  Closing all SanityPass audit findings from Slice 20 is the highest-priority
   step to establish truthful DataSmithOS v0.119.0 governance, provenance, and
-  evidence closure for v0.6.4 without altering the verified v0.6.1 controller
-  binary or CRD schema.
+  evidence closure without altering the verified v0.6.1 controller binary or
+  CRD schema.
 acceptance_intent: >
   Every DS-24 entry in docs/architecture.md accurately states whether it is an
   approved v1alpha1 waiver (Entries 1, 2, 3, 8 backed by DL-001..DL-004 in
   docs/decision-log.md and this handoff), deferred with UC-CSB/UC-DSB (Entries
   4-6), or adopted for instance endpoints with per-binding payloads deferred
   (Entry 7); release-manifest.yaml pins upstream Terzo commit
-  6deb7c88755a41a2b5d517792b6970444bd71a8c; docs/compliance/records/2026-11-15-8d5afdc.yaml
-  reports honest offline predicates, exact M7 counts, follow-up work FU-001, and
-  recalculated compliance index (score 63.3, L0); and make verify-pin-integrity
-  and make verify-release TAG=v0.6.4 pass all positive and negative-path probes
-  while preserving 100% byte-for-byte identity of Dockerfile, go.mod, go.sum,
-  cmd/, api/, internal/, config/, and dist/install.yaml.
+  6deb7c88755a41a2b5d517792b6970444bd71a8c; and make verify-pin-integrity
+  and make verify-release pass all positive and negative-path probes while
+  preserving 100% byte-for-byte identity of Dockerfile, go.mod, go.sum, cmd/,
+  api/, internal/, and config/ against v0.6.1 commit 8d5afdc and byte-for-byte
+  identity of dist/install.yaml against v0.6.2 commit 384bf5f.
 scope_boundaries:
-  - Do not modify Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, or dist/install.yaml; preserve 100% byte-for-byte identity with v0.6.1 commit 8d5afdc and the verified v0.6.2/v0.6.3 install manifest digest.
+  - Do not modify Dockerfile, go.mod, go.sum, cmd/, api/, internal/, config/, or dist/install.yaml; preserve 100% byte-for-byte identity of controller sources with v0.6.1 commit 8d5afdc and byte-for-byte identity of dist/install.yaml with v0.6.2 commit 384bf5f.
   - Approve DL-001 (Entry 1 deletionProtection spec/status field waived in v1alpha1), DL-002 (Entry 2 Retain default and immutable Terzo.spec.storage in v1alpha1), DL-003 (Entry 3 StatefulSet volumeClaimTemplates same-name PVC re-binding in v1alpha1), and DL-004 (Entry 8 immediate BackupInUseByRestore/BackupCleanupFailed warning events and bounded requeue in place of a 10-minute timer recorded on the instance in v1alpha1), deferring CRD schema additions to v1beta1.
-  - Do not claim online forge/remote verification in docs/compliance/records/2026-11-15-8d5afdc.yaml when evaluated in an offline sandbox; report pin-integrity and no-canon-fork as unknown with local_result: pass, and slice-identity as fail with bounded follow-up work FU-001.
+  - Do not claim online forge/remote verification in docs/compliance/records/*.yaml when evaluated in an offline sandbox; report pin-integrity and no-canon-fork as unknown with local_result: pass, and slice-identity as fail with bounded follow-up work FU-001.
 sequencing_constraints:
   - Land docs/decision-log.md and handoffs/slice-21__po-to-devctl.yaml before updating approval_or_waiver_refs in evidence/slice-20/bundle.yaml and evidence/slice-21/bundle.yaml.
 use_case_tree_node_refs:

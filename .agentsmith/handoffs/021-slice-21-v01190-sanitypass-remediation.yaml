@@ -1,0 +1,223 @@
+schema_version: 3
+handoff_id: 021-slice-21-v01190-sanitypass-remediation
+from: arch
+to: devctl
+slice_id: slice-21
+title: Terzo Operator v0.6.4 DataSmithOS v0.119.0 SanityPass Audit Remediation (DS-21
+  Commit Ref, DS-24 Decision Log & PO Handoff, Conformance Record 2026-11-15-8d5afdc
+  & Pin-Integrity Hardening)
+intent: "Remediate all 9 SanityPass findings from `slice-20` (`v0.6.3`) for `v0.6.4`\
+  \ (`slice-21`) while preserving 100% byte-for-byte identity of `Dockerfile`, `go.mod`,\
+  \ `go.sum`, `cmd/`, `api/`, `internal/`, `config/`, and `dist/install.yaml` against\
+  \ `v0.6.1` commit `8d5afdc`: (1) In `release-manifest.yaml`, set `components[name=terzo].upstream`\
+  \ to the immutable upstream Terzo commit SHA `6deb7c88755a41a2b5d517792b6970444bd71a8c`\
+  \ (`repo: https://github.com/fischerjulian/terzo`, `ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c`)\
+  \ without a redundant `upstream.digest` (`DS-21`); (2) Create `docs/decision-log.md`\
+  \ (`DL-001`..`DL-004`) and schema-conformant `handoffs/slice-21__po-to-devctl.yaml`\
+  \ recording PO/Maintainer approval of the four `v1alpha1` `DS-24` lifecycle policy\
+  \ waivers (Entries 1, 2, 3, and 8), update `docs/architecture.md#lifecycle-policy-defaults-ds-24`\
+  \ so Entries 1, 2, 3, and 8 are marked as Approved `v1alpha1` waivers (`DL-001`..`DL-004`),\
+  \ Entries 4\u20136 as Deferred (`not-applicable` in `v0.6.4`), and Entry 7 as Adopted\
+  \ for instance endpoints (`grpc://`, `grpc+tls://`, `tcp://` in `Terzo.status`,\
+  \ with per-binding Secret payloads deferred alongside `UC-CSB`), and reference `docs/decision-log.md`,\
+  \ `handoffs/slice-21__po-to-devctl.yaml`, and `docs/architecture.md#lifecycle-policy-defaults-ds-24`\
+  \ in `approval_or_waiver_refs` of both `evidence/slice-20/bundle.yaml` and `evidence/slice-21/bundle.yaml`;\
+  \ (3) Remove `docs/compliance/records/2026-11-15-v0.119.0.yaml` and create `docs/compliance/records/2026-11-15-8d5afdc.yaml`\
+  \ (`<YYYY-MM-DD>-<short-commit>.yaml`) with honest offline predicate verdicts (`pin-integrity:\
+  \ unknown` with `local_result: pass`, `no-canon-fork: unknown` with `local_result:\
+  \ pass`, `slice-identity: fail` due to the 3 pre-canonical directories `evidence/terzo-operator-bootstrap`,\
+  \ `evidence/terzo-operator-v0.4.0`, and `evidence/release-v0.5.0` tracked under\
+  \ `follow_up_work` `FU-001`), `M7` (`20/20 = 1.00` for already-`done` slices `slice-1`..`slice-20`\
+  \ in `.agentsmith/plan.md`, `21/21 = 1.00` including `slice-21`, and `23 of 24`\
+  \ across all 24 `evidence/*/bundle.yaml` files on disk because `evidence/terzo-operator-bootstrap/bundle.yaml`\
+  \ is `merge-only` without a `verdict` field), and recalculated `compliance_index`\
+  \ (`D1 = 6/13 = 0.4615`, `D4 = 4/5 = 0.8000`, `coverage = 19/31 = 0.6129`, `score\
+  \ = 63.3`, `level: L0`); (4) Add `fetch-depth: 0`, `fetch-tags: true`, and `git\
+  \ -C .datasmithos fetch --tags --force` to `.github/workflows/lint.yml` and `.github/workflows/test.yml`,\
+  \ harden `verify-pin-integrity` in `Makefile` (`PIN_REF_OVERRIDE`, `GITMODULES_FILE`,\
+  \ `PIN_SURFACES`), and execute negative-path `verify-pin-integrity` adversarial\
+  \ probes in `verification_command` and `evidence/slice-21/bundle.yaml`.\n"
+bootstrap_mode: none
+bootstrap_operator_subdir: ''
+domain: terzo.io
+repo_path: github.com/fischerjulian/terzo-operator
+kinds:
+- group: database.terzo.io
+  version: v1alpha1
+  kind: Terzo
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoBackup
+  controller: true
+  resource: true
+- group: database.terzo.io
+  version: v1alpha1
+  kind: TerzoRestore
+  controller: true
+  resource: true
+boundaries_and_interfaces:
+- "**Concern 1 (`DS-21` Operand Provenance in `release-manifest.yaml`)**: - In `release-manifest.yaml`,\
+  \ update `release.tag: v0.6.4`, `release.version: 0.6.4`,\n  `verify_command: make\
+  \ verify-release TAG=v0.6.4`, `evidence_ref: evidence/slice-21/bundle.yaml`,\n \
+  \ and `known_limitations` / `notes` for `v0.6.4` / `slice-21`.\n- Under `components[0]`\
+  \ (`name: terzo`, `role: operand`), set:\n  `upstream: {repo: https://github.com/fischerjulian/terzo,\
+  \ ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c}`\n  removing `ref: main` and removing\
+  \ the redundant `upstream.digest` field.\n"
+- "**Concern 2 & Concern 3 (`docs/decision-log.md`, `handoffs/slice-21__po-to-devctl.yaml`,\
+  \ `docs/architecture.md#lifecycle-policy-defaults-ds-24`, and `approval_or_waiver_refs`)**:\
+  \ - Create `docs/decision-log.md` recording PO/Maintainer-approved `v1alpha1`\n\
+  \  design-gate waivers `DL-001` (Entry 1: deletion protection off by default;\n\
+  \  explicit `Terzo` `deletionProtection` spec/status field waived in `v1alpha1`\n\
+  \  and deferred to `v1beta1`), `DL-002` (Entry 2: `Retain` default on\n  `Terzo.spec.storage.retentionPolicy`\
+  \ and `TerzoBackup.spec.deletionPolicy`\n  with consumer-overridable `Delete` opt-in\
+  \ and immutable `spec.storage` in\n  `v1alpha1`), `DL-003` (Entry 3: `TerzoBackup`\
+  \ enforces `DBK-2` active-restore\n  guard and `TerzoRestore` rejects terminating\
+  \ backups, while new same-name\n  `Terzo` instances re-bind retained `data-<name>-0`\
+  \ PVCs in `v1alpha1`\n  without an explicit adoption field; explicit PVC adoption\
+  \ gate deferred to\n  `v1beta1`), and `DL-004` (Entry 8: immediate `BackupInUseByRestore`\
+  \ and\n  `BackupCleanupFailed` events/conditions and bounded requeue on `TerzoBackup`\n\
+  \  without dropping finalizers early, waiving a 10-minute timer recorded on\n  `Terzo`\
+  \ until `v1beta1`).\n- Create `handoffs/slice-21__po-to-devctl.yaml` conforming\
+  \ to\n  `.datasmithos/schemas/handoffs/po-to-devctl.yaml` (`problem_statement`,\n\
+  \  `execution_goal`, `value_or_priority_signal`, `acceptance_intent`,\n  `scope_boundaries`,\
+  \ `use_case_tree_node_refs`,\n  `context_refs: [\"docs/decision-log.md\", \"docs/architecture.md\"\
+  , \".datasmith/use-case-tree.yaml\"]`,\n  `autonomy_mode: assisted`, `engagement_mode:\
+  \ brownfield`) recording `po`\n  approval of `DL-001`..`DL-004`.\n- Update `docs/architecture.md#lifecycle-policy-defaults-ds-24`\
+  \ so Entries 1,\n  2, 3, and 8 are marked **Approved `v1alpha1` waiver (`DL-001`..`DL-004`\
+  \ in\n  `docs/decision-log.md` and `handoffs/slice-21__po-to-devctl.yaml`)**,\n\
+  \  Entries 4\u20136 are marked **Deferred (`not-applicable` in `v0.6.4`,\n  `UC-CSB`/`UC-DSB`\
+  \ deferred)**, and Entry 7 is marked **Adopted for instance\n  endpoints (`grpc://`,\
+  \ `grpc+tls://`, `tcp://` in `Terzo.status`);\n  per-binding Secret payloads deferred\
+  \ with `UC-CSB`**.\n- Set `approval_or_waiver_refs` in both `evidence/slice-20/bundle.yaml`\
+  \ and\n  `evidence/slice-21/bundle.yaml` to:\n  `[\"docs/decision-log.md\", \"handoffs/slice-21__po-to-devctl.yaml\"\
+  , \"docs/architecture.md#lifecycle-policy-defaults-ds-24\"]`.\n"
+- "**Concern 4, Concern 5, Concern 6, and Concern 8 (`docs/compliance/records/2026-11-15-8d5afdc.yaml`)**:\
+  \ - Remove `docs/compliance/records/2026-11-15-v0.119.0.yaml` and create\n  `docs/compliance/records/2026-11-15-8d5afdc.yaml`\
+  \ (`release_tag: v0.6.4`,\n  `source_ref: 8d5afdc`, `slice_id: slice-21`) with honest\
+  \ offline predicate\n  verdicts (`pin-integrity: unknown` with `local_result: pass`,\n\
+  \  `no-canon-fork: unknown` with `local_result: pass`, `slice-identity: fail`\n\
+  \  with `follow_up_work` `FU-001`), exact `M6` and `M7` counts (`21/21` `done`\n\
+  \  slices in `.agentsmith/plan.md` upon `slice-21` completion and `23 of 24`\n \
+  \ across all 24 `evidence/*/bundle.yaml` files on disk), and recalculated\n  `compliance_index`\
+  \ (`D1 = 0.4615`, `D4 = 0.8000`, `coverage = 0.6129`,\n  `score = 63.3`, `level:\
+  \ L0`).\n"
+- "**Concern 7 & Concern 9 (`Makefile` `verify-pin-integrity`, `.github/workflows/lint.yml`\
+  \ & `test.yml`, and Synchronization to `v0.6.4`)**: - Update `.github/workflows/lint.yml`\
+  \ and `.github/workflows/test.yml` with\n  `fetch-depth: 0`, `fetch-tags: true`,\
+  \ and `git -C .datasmithos fetch --tags --force`.\n- Harden `verify-pin-integrity`\
+  \ in `Makefile` (`PIN_REF_OVERRIDE`,\n  `GITMODULES_FILE`, `PIN_SURFACES`), synchronize\
+  \ `.datasmith/repo-layout.yaml`,\n  `.datasmith/layout.yaml`, `AGENTS.md`, `.datasmith/use-case-tree.yaml`,\n\
+  \  `.datasmith/test-manifest.yaml`, `README.md`, and `docs/testing.md` to\n  `v0.6.4`\
+  \ / `slice-21`, and create `evidence/slice-21/bundle.yaml`.\n"
+constraints_invariants:
+- id: C21-1
+  description: 'All 9 SanityPass findings from `slice-20` are remediated: `release-manifest.yaml`
+    pins `components[name=terzo].upstream.ref` to `6deb7c88755a41a2b5d517792b6970444bd71a8c`
+    without `upstream.digest`; `docs/decision-log.md` (`DL-001`..`DL-004`) and `handoffs/slice-21__po-to-devctl.yaml`
+    exist and are referenced in `docs/architecture.md` and `evidence/slice-20..21/bundle.yaml`;
+    `docs/compliance/records/2026-11-15-8d5afdc.yaml` replaces `2026-11-15-v0.119.0.yaml`
+    with exact offline predicate/metric/index values; and hardened `make verify-pin-integrity`
+    passes on the repo and rejects stale pins, `.gitmodules` `branch` keys, and gitlink
+    mismatches.
+
+    '
+  linter_check:
+    type: shell_assertion
+    command: "python3 -c 'import pathlib, subprocess, yaml\nsubprocess.check_call([\"\
+      git\", \"diff\", \"--exit-code\", \"v0.6.1\", \"--\", \"Dockerfile\", \"go.mod\"\
+      , \"go.sum\", \"cmd\", \"api\", \"internal\", \"config\"])\nrm = yaml.safe_load(pathlib.Path(\"\
+      release-manifest.yaml\").read_text())\nassert rm[\"release\"][\"tag\"] == \"\
+      v0.6.4\" and rm[\"release\"][\"version\"] == \"0.6.4\"\nassert rm[\"verify_command\"\
+      ] == \"make verify-release TAG=v0.6.4\" and rm[\"evidence_ref\"] == \"evidence/slice-21/bundle.yaml\"\
+      \nc_terzo = [c for c in rm[\"components\"] if c[\"name\"] == \"terzo\"][0]\n\
+      assert c_terzo[\"upstream\"] == {\"repo\": \"https://github.com/fischerjulian/terzo\"\
+      , \"ref\": \"6deb7c88755a41a2b5d517792b6970444bd71a8c\"}, c_terzo[\"upstream\"\
+      ]\ndl_txt = pathlib.Path(\"docs/decision-log.md\").read_text()\nfor dl_id in\
+      \ (\"DL-001\", \"DL-002\", \"DL-003\", \"DL-004\"):\n  assert dl_id in dl_txt,\
+      \ dl_id\nho = yaml.safe_load(pathlib.Path(\"handoffs/slice-21__po-to-devctl.yaml\"\
+      ).read_text())\nfor req_k in (\"problem_statement\", \"execution_goal\", \"\
+      value_or_priority_signal\", \"acceptance_intent\", \"scope_boundaries\", \"\
+      context_refs\", \"autonomy_mode\", \"engagement_mode\"):\n  assert req_k in\
+      \ ho, req_k\nfor cp in ho[\"context_refs\"]:\n  assert pathlib.Path(cp).exists(),\
+      \ cp\narch_txt = pathlib.Path(\"docs/architecture.md\").read_text()\nfor dl_id\
+      \ in (\"DL-001\", \"DL-002\", \"DL-003\", \"DL-004\"):\n  assert dl_id in arch_txt,\
+      \ dl_id\nassert not pathlib.Path(\"docs/compliance/records/2026-11-15-v0.119.0.yaml\"\
+      ).exists()\nccr = yaml.safe_load(pathlib.Path(\"docs/compliance/records/2026-11-15-8d5afdc.yaml\"\
+      ).read_text())\npreds = {p[\"id\"]: p for p in ccr[\"predicates\"]}\nassert\
+      \ preds[\"pin-integrity\"][\"result\"] == \"unknown\" and preds[\"pin-integrity\"\
+      ][\"local_result\"] == \"pass\"\nassert preds[\"no-canon-fork\"][\"result\"\
+      ] == \"unknown\" and preds[\"no-canon-fork\"][\"local_result\"] == \"pass\"\n\
+      assert preds[\"slice-identity\"][\"result\"] == \"fail\"\nassert ccr[\"metrics\"\
+      ][\"M7\"][\"numerator\"] == 21 and ccr[\"metrics\"][\"M7\"][\"denominator\"\
+      ] == 21 and \"23 of 24\" in ccr[\"metrics\"][\"M7\"][\"notes\"]\nassert ccr[\"\
+      compliance_index\"][\"dimensions\"][\"D1_canon_conformance\"][\"value\"] ==\
+      \ 0.4615\nassert ccr[\"compliance_index\"][\"coverage\"] == 0.6129 and ccr[\"\
+      compliance_index\"][\"score\"] == 63.3 and ccr[\"compliance_index\"][\"level\"\
+      ] == \"L0\"\nassert any(f[\"id\"] == \"FU-001\" for f in ccr.get(\"follow_up_work\"\
+      , []))\nfor wf_p in (\".github/workflows/lint.yml\", \".github/workflows/test.yml\"\
+      ):\n  wf_t = pathlib.Path(wf_p).read_text()\n  assert \"fetch-depth: 0\" in\
+      \ wf_t and \"fetch-tags: true\" in wf_t and \"git -C .datasmithos fetch --tags\
+      \ --force\" in wf_t, wf_p\nfor b_p in (\"evidence/slice-20/bundle.yaml\", \"\
+      evidence/slice-21/bundle.yaml\"):\n  b = yaml.safe_load(pathlib.Path(b_p).read_text())\n\
+      \  assert set(b.get(\"approval_or_waiver_refs\", [])) >= {\"docs/decision-log.md\"\
+      , \"handoffs/slice-21__po-to-devctl.yaml\", \"docs/architecture.md#lifecycle-policy-defaults-ds-24\"\
+      }, b_p\nb21 = yaml.safe_load(pathlib.Path(\"evidence/slice-21/bundle.yaml\"\
+      ).read_text())\nassert b21[\"source_ref\"] == \"slice-21\" and b21[\"verdict\"\
+      ] == \"PASS\" and \"TAG=v0.6.4\" in b21[\"verification_command\"]\nprint(\"\
+      slice-21 v0.6.4 SanityPass remediation checks passed\")' && make verify-pin-integrity\
+      \ && KUBECONFIG=/dev/null make verify-release TAG=v0.6.4\n"
+    expected_exit_code: 0
+acceptance_tests:
+- name: controller-fake-client-unit-suite
+  type: go_test
+  command: go test -v -race -run TestControllerUnitSuite ./internal/controller -coverprofile
+    cover.out
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint:
+    framework: stdlib
+    ginkgo_focus_pattern: ''
+- name: v01190-remediation-pin-integrity-negative-probes-and-release
+  type: shell_assertion
+  command: git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal
+    config && make verify-pin-integrity && (tmp_pin="$(mktemp)" && cp AGENTS.md "$tmp_pin"
+    && printf "\nDataSmithOS v0.116.0\n" >> "$tmp_pin" && ! make verify-pin-integrity
+    PIN_SURFACES="$tmp_pin" >/dev/null 2>&1; rc=$?; rm -f "$tmp_pin"; test $rc -eq
+    0) && (tmp_gm="$(mktemp)" && cp .gitmodules "$tmp_gm" && git config -f "$tmp_gm"
+    submodule..datasmithos.branch main && ! make verify-pin-integrity GITMODULES_FILE="$tmp_gm"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_gm"; test $rc -eq 0) && (! make verify-pin-integrity
+    PIN_REF_OVERRIDE=v0.117.0 >/dev/null 2>&1) && go mod verify && make build fmt-check
+    vet lint security verify-generated check-coverage && bin/kustomize build config/samples
+    >/dev/null && KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 && (tmp_bad="$(mktemp)"
+    && sed "s/converged StatefulSet workload/tampered description/" dist/install.yaml
+    > "$tmp_bad" && ! KUBECONFIG=/dev/null make verify-release TAG=v0.6.4 INSTALL_YAML="$tmp_bad"
+    >/dev/null 2>&1; rc=$?; rm -f "$tmp_bad"; test $rc -eq 0)
+  expected_exit_code: 0
+  timeout_seconds: 300
+  verification_mode: strict
+  selection_hint: null
+context_refs:
+- release-manifest.yaml
+- docs/architecture.md
+- docs/compliance/records/2026-11-15-v0.119.0.yaml
+- Makefile
+- .github/workflows/lint.yml
+- .github/workflows/test.yml
+- AGENTS.md
+- README.md
+- docs/testing.md
+- .datasmith/repo-layout.yaml
+- .datasmith/layout.yaml
+- .datasmith/use-case-tree.yaml
+- .datasmith/test-manifest.yaml
+- evidence/slice-20/bundle.yaml
+notes: '`C21-1` and `v01190-remediation-pin-integrity-negative-probes-and-release`
+  fail immediately on the pre-slice-21 repo state (Phase A RED check) because `docs/decision-log.md`,
+  `handoffs/slice-21__po-to-devctl.yaml`, `docs/compliance/records/2026-11-15-8d5afdc.yaml`,
+  and `evidence/slice-21/bundle.yaml` do not exist yet and `Makefile` does not yet
+  support `PIN_SURFACES` / `GITMODULES_FILE` / `PIN_REF_OVERRIDE`.
+
+  '

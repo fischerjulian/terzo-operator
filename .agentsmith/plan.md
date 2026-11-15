@@ -249,10 +249,10 @@ slices:
 - id: slice-23
   title: Terzo Operator v0.6.6 Conformance Record 31f4f10 Blob Fidelity & verify-pin-integrity
     Build-Metadata / Unprefixed-Pin / Submodule-Path Tightening
-  status: pending
-  handoff_id: null
+  status: in-flight
+  handoff_id: 023-slice-23-v0-6-6-conformance-and-pin-tightening
   depends_on: slice-22
-  workspace_id: null
+  workspace_id: wksp-slice-23-c563c452
   change_kind: bugfix
   tag: null
   completed_at: null

@@ -44,14 +44,20 @@ make lint
 make test-unit
 make test-race
 make check-coverage
+make verify-pin-integrity
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.6.2
+make verify-release TAG=v0.6.3
 ```
 
+`verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
+pinned `v0.119.0` commit, `.gitmodules` contains no `branch` key, and
+`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`, `.datasmith/layout.yaml`,
+`.datasmith/use-case-tree.yaml`, and `.datasmith/test-manifest.yaml` all agree on
+`v0.119.0` with zero stale `v0.117.0` or `v0.118.0` references.
 `verify-generated` fails if `make generate manifests` changes checked-in source
-or manifests. `security` and `vulncheck` install pinned Go tools into `bin/`
+or manifests, and then invokes `make verify-pin-integrity`. `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` checks
 that `dist/install.yaml` is non-empty, pins the controller manager image by
 `sha256` digest, matches a fresh `kustomize build` of `config/default` with that

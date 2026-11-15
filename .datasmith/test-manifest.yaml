@@ -1,7 +1,7 @@
 kind: data_service_test_manifest
 version: 1
 datasmithos:
-  release_ref: v0.117.0
+  release_ref: v0.119.0
   test_standard_ref: reference-model/data-service-test-standard.md
   schema_ref: schemas/canon/data-service-test-manifest.yaml
 service:
@@ -26,12 +26,12 @@ test_interface:
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-11-14"
+  last_reviewed_at: "2026-11-15"
   last_reviewed_by: devctl
-  review_reason: release-v0.6.2
+  review_reason: release-v0.6.3
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.2
+  last_release_ref_checked: v0.6.3
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -44,6 +44,8 @@ gate_interface:
       entry_point: make test-unit
     - gate_id: broader-package-non-regression
       entry_point: make test
+    - gate_id: module-integrity
+      entry_point: make verify-pin-integrity
     - gate_id: generated-artifact-consistency
       entry_point: make verify-generated
     - gate_id: envtest-controller-behavior
@@ -207,7 +209,7 @@ suites:
     included_in_primary_command: false
     evidence_output: explicit SKIP until TERZO_IMAGE is supplied; afterward resource status, Terzo query output, and Kubernetes diagnostics
     prerequisites:
-      - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest)
+      - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673)
       - Docker
       - Kind
     venue: hosted
@@ -235,7 +237,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying Available=True, real Terzo query execution, backup/restore, upgrade, and rollback
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
       - Docker
       - Kind
     venue: hosted
@@ -259,7 +261,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying in-place image upgrade convergence and post-upgrade Terzo query result
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
       - Docker
       - Kind
     venue: hosted
@@ -283,7 +285,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying in-place image rollback convergence and post-rollback Terzo query result
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
       - Docker
       - Kind
     venue: hosted

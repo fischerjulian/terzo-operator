@@ -3,10 +3,10 @@ audience: agent
 type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
-applies_to_version: v0.1.0-dev
-applies_to_canon_version: v0.117.0
-last_reviewed: "2026-11-10"
-engagement_mode: greenfield
+applies_to_version: v0.6.3
+applies_to_canon_version: v0.119.0
+last_reviewed: "2026-11-15"
+engagement_mode: brownfield
 autonomy_mode: assisted
 size_budget_bytes: 32768
 ---
@@ -15,8 +15,8 @@ size_budget_bytes: 32768
 
 ## Operating canon
 
-This repository is operated under DataSmithOS v0.117.0. Engagement mode is
-`greenfield`; autonomy mode is `assisted`. Read every file listed below before
+This repository is operated under DataSmithOS v0.119.0. Engagement mode is
+`brownfield`; autonomy mode is `assisted`. Read every file listed below before
 the first task step. This is the neutral instruction core for every runtime.
 
 @.datasmithos/reference-model/core-principles.md
@@ -51,27 +51,42 @@ tag creation, and release publication require human approval per action.
   `config/rbac/role.yaml` are generated; never hand-edit them.
 - `test/e2e/`: isolated Kind install smoke tests.
 - `tryout/`: disposable local sandbox, not a supported production environment.
-- `.datasmith/`: use-case tree, test manifest, and DataSmithOS layout declaration.
-- `docs/`: architecture, API, and test guidance.
+- `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
+  (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
+  (`.datasmith/repo-layout.yaml` and `.datasmith/layout.yaml`).
+- `.github/workflows/canon-update.yml`: weekly scheduled DataSmithOS canon
+  release-lag check publishing to signal surface `issue-label:canon-update`.
+- `docs/`: architecture, API, test guidance, and compliance records
+  (`docs/compliance/records/`).
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
 - `handoffs/`: schema-conformant `po`/`devctl` role handoffs.
-- `.datasmithos/`: read-only DataSmithOS v0.117.0 git submodule.
+- `.datasmithos/`: read-only DataSmithOS v0.119.0 git submodule.
 - `dist/`: generated release artifacts; do not hand-edit.
 
-Planning authority is `.datasmith/roadmap.yaml` when that file exists. Flow
-state is not otherwise inferred from TODO comments. The repository is not yet
-registered in `anynines/a8s-ds-bundle`; do not claim registration until a
-confirmed registry commit is recorded.
+Planning intent authority is `.datasmith/use-case-tree.yaml` (and
+`.datasmith/roadmap.yaml` when present); delivery-flow state is tracked in
+`.agentsmith/plan.md` as declared in `.datasmith/repo-layout.yaml`. Flow state
+is not otherwise inferred from TODO comments. Canon release lag is monitored by
+`.github/workflows/canon-update.yml` and surfaced on `issue-label:canon-update`.
+For group deployment (DS-25), this operator belongs to the target bundle
+`anynines/a8s-ds-bundle` under its bundle installation contract
+(`anynines/a8s-ds-bundle` `canon/BUNDLE_CONTRACT.md` and
+`.datasmithos/product-teams/product-team-uno/shared/DELIVERY_CONTRACT.md`), with
+its member installation interface published in `release-manifest.yaml`. The
+repository is not yet registered in `anynines/a8s-ds-bundle`; do not claim
+registration until a confirmed registry commit is recorded.
 
 ## 2. Tool-permission contour
 
 Agent-editable paths are `api/`, `internal/`, `cmd/`, `test/`, `tryout/`,
-`docs/`, `.datasmith/`, `Dockerfile`, `Makefile`, `PROJECT`, and `README.md`.
+`docs/`, `.datasmith/`, `.github/workflows/`, `release-manifest.yaml`,
+`Dockerfile`, `Makefile`, `PROJECT`, and `README.md`.
 Generated/read-only paths are `config/crd/bases/`, `config/rbac/role.yaml`,
 `dist/`, `bundle/`, and `go.sum` except through their generators.
 
-Safe unattended commands include `make build`, `make test`, `make lint`,
-`make vet`, `make generate`, `make manifests`, and `make verify-generated`.
+Safe unattended commands include `make build`, `make test`, `make test-unit`,
+`make lint`, `make vet`, `make generate`, `make manifests`,
+`make verify-generated`, and `make verify-pin-integrity`.
 Dependency upgrades, CRD compatibility changes, `make bundle`, and any RBAC or
 network-policy widening require review. Do not push images, create tags,
 publish releases, or mutate a non-tryout cluster without explicit approval.
@@ -93,10 +108,11 @@ Run the cheapest relevant checks first:
 | --- | --- |
 | Generate code and manifests | `make generate manifests` |
 | Compile | `make build` |
+| Fast unit suite | `make test-unit` |
 | Primary test suite | `make test` |
 | Controller envtest | `make test-controller` |
 | Static checks | `make vet lint` |
-| Generated drift | `make verify-generated` |
+| Generated drift and pin integrity | `make verify-generated` / `make verify-pin-integrity` |
 | Disposable cluster smoke | `make tryout-up && make tryout-test` |
 | Teardown | `make tryout-down` |
 

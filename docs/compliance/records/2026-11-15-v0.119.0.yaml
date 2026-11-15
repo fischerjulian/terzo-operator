@@ -1,0 +1,197 @@
+kind: consumer_conformance_review_record
+index_version: 1
+reviewed_at: "2026-11-15"
+repository: github.com/fischerjulian/terzo-operator
+release_tag: v0.6.3
+source_ref: 8d5afdc
+slice_id: slice-20
+mode:
+  engagement_mode: brownfield
+  autonomy_mode: assisted
+canon_pin:
+  from: v0.117.0
+  to: v0.119.0
+  submodule_path: .datasmithos
+  gitlink_sha: feed7226ecea3f231390d38e1804a0ef88782627
+stack_triplet:
+  cookbook: .datasmithos/cookbooks/operator-sdk-go-v1.md
+  quality_profile: .datasmithos/quality/profiles/operator-sdk-go-v1.md#controller-change
+  quality_gate: .datasmithos/quality/gates/operator-sdk-go-v1.md
+predicates:
+  - id: pin-integrity
+    result: pass
+    evidence: "make verify-pin-integrity verifies git ls-files -s .datasmithos matches v0.119.0^{commit}, .gitmodules has no branch key, and AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, and .datasmith/test-manifest.yaml all declare v0.119.0."
+  - id: no-canon-fork
+    result: pass
+    evidence: "git -C .datasmithos cat-file -e v0.119.0^{commit} resolves to upstream tag v0.119.0 (feed7226ecea3f231390d38e1804a0ef88782627)."
+  - id: ci-liveness
+    result: unknown
+    evidence: "Workflow files .github/workflows/test.yml, .github/workflows/lint.yml, and .github/workflows/test-e2e.yml exist at repo root; GitHub Actions run history cannot be queried from the offline verification environment."
+  - id: evidence-closure
+    result: pass
+    evidence: "All 19 done slices (slice-1..slice-19) in .agentsmith/plan.md plus slice-20 have schema-conformant evidence/<slice_id>/bundle.yaml artifacts with explicit PASS verdicts and adversarial_probes."
+  - id: slice-identity
+    result: pass
+    evidence: "Every evidence/<slice_id>/bundle.yaml directory (slice-1..slice-20 and bootstrap) matches the lowercase hyphen-separated slice_id grammar."
+  - id: instruction-budget
+    result: pass
+    evidence: "AGENTS.md is 8,311 bytes, well within instruction_budget_bytes: 32768."
+  - id: domain-index-pointer
+    result: pass
+    evidence: "AGENTS.md names .datasmithos/reference-model/README.md as a pointer without importing it."
+  - id: release-manifest-present
+    result: unknown
+    evidence: "release-manifest.yaml validates locally via make verify-release TAG=v0.6.3; GitHub Release asset and keyless cosign signature verification require hosted GitHub Actions release publication."
+  - id: canon-update-signal
+    result: unknown
+    evidence: ".datasmith/repo-layout.yaml declares canon_update and .github/workflows/canon-update.yml exists; scheduled forge run history cannot be queried offline."
+  - id: vendor-adapter-thin
+    result: pass
+    evidence: "instruction_surfaces.agent_facing is AGENTS.md and carries the neutral operating-canon section."
+  - id: bundle-registration-declared
+    result: unknown
+    evidence: "Target bundle anynines/a8s-ds-bundle and its installation contract (canon/BUNDLE_CONTRACT.md) are declared in AGENTS.md; repository registration in private anynines/a8s-ds-bundle registry.yaml is not yet confirmed."
+metrics:
+  M1:
+    name: pin_agreement
+    value: 1.00
+    numerator: 6
+    denominator: 6
+    command: "make verify-pin-integrity"
+    notes: "All 6 pin-bearing surfaces (AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml) state v0.119.0."
+  M2:
+    name: pin_mobility
+    value: 0
+    command: "git config -f .gitmodules --get-regexp 'submodule\\..*\\.branch'"
+    notes: "Zero branch keys in .gitmodules."
+  M3:
+    name: gate_realization
+    value: 1.00
+    numerator: 20
+    denominator: 20
+    command: "python3 -c 'import yaml; tm=yaml.safe_load(open(\".datasmith/test-manifest.yaml\")); eps=tm[\"gate_interface\"][\"gate_entry_points\"]; print(sum(1 for e in eps if e[\"entry_point\"] != \"unrealized\"), len(eps))'"
+    notes: "20 invocable gate entry points in .datasmith/test-manifest.yaml (including module-integrity -> make verify-pin-integrity)."
+  M4:
+    name: instruction_budget
+    value: 0.2536
+    bytes: 8311
+    budget_bytes: 32768
+    command: "wc -c < AGENTS.md"
+  M5:
+    name: tief_coverage
+    value: "9 / 9"
+    ratio: 1.00
+    command: "grep -E '^## [1-9]\\.' AGENTS.md | wc -l"
+    notes: "All 9 mandatory AGENTS.md sections present."
+  M6:
+    name: evidence_density
+    value: 2.5175
+    evidence_bytes: 231606
+    source_go_bytes: 91998
+    extensions:
+      - ".go"
+    exclusions:
+      - "*_test.go"
+      - "files containing // Code generated (api/v1alpha1/zz_generated.deepcopy.go)"
+    command: "python3 measurement over tracked evidence/ bytes (231,606 bytes) divided by non-test, non-generated .go bytes in api/, cmd/, internal/, and test/utils/ (91,998 bytes; 89,285 bytes excluding test/utils/utils.go -> 2.5940)"
+  M7:
+    name: verdict_share
+    value: 1.00
+    numerator: 20
+    denominator: 20
+    command: "python3 check of verdict in evidence/slice-*/bundle.yaml"
+    notes: "All 19 previously done slices (slice-1..slice-19) plus slice-20 (and evidence/terzo-operator-bootstrap/bundle.yaml, 21 bundles total) carry verdict: PASS."
+  M8:
+    name: workflow_rootedness
+    value: 1.00
+    numerator: 3
+    denominator: 3
+    denominator_basis: "gate_interface.claimed_gate_workflows in .datasmith/test-manifest.yaml"
+    command: "test -f .github/workflows/test.yml -a -f .github/workflows/lint.yml -a -f .github/workflows/test-e2e.yml"
+  M9:
+    name: workflow_liveness
+    value: unknown
+    reason: "Offline review environment cannot query GitHub Actions workflow dispatch history."
+canon_delta:
+  - id: DS-17
+    release: v0.118.0
+    title: "Consumer compliance index and canonical .datasmith/repo-layout.yaml"
+    disposition: adopted
+    artifact: ".datasmith/repo-layout.yaml, docs/compliance/records/2026-11-15-v0.119.0.yaml"
+  - id: DS-18
+    release: v0.118.0
+    title: "Release manifest prerequisite range syntax and tested version"
+    disposition: adopted
+    artifact: "release-manifest.yaml (components[name=kubernetes].version: '>=1.31.0, <1.34.0', tested: '1.33.1')"
+  - id: DS-19
+    release: v0.118.0
+    title: "cert-manager as an accepted prerequisite on operator-sdk-go-v1"
+    disposition: not-applicable
+    reason: "terzo-operator v0.6.3 mounts externally provisioned TLS Secrets (spec.tlsSecretName) and does not install webhooks or require cert-manager CRDs."
+  - id: DS-20
+    release: v0.118.0
+    title: "Reuse before build on operator-sdk-go-v1 and shared capabilities register"
+    disposition: adopted
+    artifact: "AGENTS.md, .datasmith/use-case-tree.yaml (uses upstream Terzo binary unmodified)"
+  - id: DS-21
+    release: v0.118.0
+    title: "Operand provenance (components[].upstream), test-manifest digest pin, and pin-integrity mechanization"
+    disposition: adopted
+    artifact: "release-manifest.yaml (components[name=terzo].upstream), .datasmith/test-manifest.yaml, Makefile (verify-pin-integrity), .github/workflows/lint.yml"
+  - id: DS-22
+    release: v0.118.0
+    title: "Portability test for the neutral core (AGENTS.md)"
+    disposition: adopted
+    artifact: "AGENTS.md"
+  - id: DS-23
+    release: v0.118.0
+    title: "Object-store portability for backups a product uploads itself"
+    disposition: not-applicable
+    reason: "TerzoBackup archives to Kubernetes PersistentVolumeClaims in v1alpha1; off-site object-store upload (UC-DR) is deferred."
+  - id: DS-24
+    release: v0.118.0
+    title: "Lifecycle policy defaults catalog and design-pass disposition"
+    disposition: adopted
+    artifact: "docs/architecture.md#lifecycle-policy-defaults-ds-24, evidence/slice-20/bundle.yaml (approval_or_waiver_refs)"
+  - id: DS-25
+    release: v0.119.0
+    title: "Bundle installation contract for every consumer (anynines/a8s-ds-bundle)"
+    disposition: adopted
+    artifact: "AGENTS.md, release-manifest.yaml, README.md#install"
+  - id: DS-27
+    release: v0.119.0
+    title: "Declared installation configuration points (configuration_points: [])"
+    disposition: adopted
+    artifact: "release-manifest.yaml (configuration_points: []), README.md#install"
+compliance_index:
+  version: 1
+  dimensions:
+    D1_canon_conformance:
+      weight: 20
+      value: 0.6923
+      notes: "7 of 11 predicates pass locally (4 unknown offline: ci-liveness, release-manifest-present, canon-update-signal, bundle-registration-declared); M1=1.00; M5=1.00 -> (7 + 1 + 1) / 13 = 0.6923."
+    D2_repo_local_surfaces:
+      weight: 10
+      value: 1.0000
+      notes: ".datasmith/repo-layout.yaml, .datasmith/use-case-tree.yaml, and .datasmith/test-manifest.yaml complete at v0.119.0; make test and make verify-release targets exist; .datasmith/use-case-tree.yaml exists and is named in AGENTS.md."
+    D3_use_case_maturity:
+      weight: 30
+      value: 0.7692
+      notes: "All 22 standard use cases present with valid applicability (1.00, weight 1); 13 in-scope top-level nodes (11 usable=0.75, 2 partial=0.50 -> mean 0.7115, weight 4) -> (1.0 + 4*0.7115)/5 = 0.7692."
+    D4_evidence_and_gates:
+      weight: 20
+      value: 0.8000
+      notes: "All evidence bundles complete (1.00), M7=1.00, M3=1.00, M8=1.00, M9=unknown (0.00 offline) -> 4/5 = 0.8000."
+    D5_delivery_contract:
+      weight: 15
+      value: 0.0000
+      notes: "Offline local measurement: GitHub Release assets, cosign signature bundles, and SBOM release assets require hosted release publication (0 of 5 items decided online)."
+    D6_canon_currency:
+      weight: 5
+      value: 1.0000
+      notes: "Pinned to latest DataSmithOS tag in submodule (v0.119.0, n=0 -> max(0, 1 - 0/10) = 1.00)."
+  coverage: 0.6774
+  score: 67.9
+  level: L1
+  approximations:
+    - "Offline evaluation marks 10 of 31 total items across D1..D6 (4 forge-dependent predicates in D1: ci-liveness, release-manifest-present, canon-update-signal, bundle-registration-declared; M9 in D4; and 5 GitHub Release asset checks in D5) as unknown (scored 0 as a lower bound per consumer-conformance-review.md: 20*0.6923 + 10*1.0000 + 30*0.7692 + 20*0.8000 + 15*0.0000 + 5*1.0000 = 67.92 -> 67.9, coverage 21/31 = 0.6774)."

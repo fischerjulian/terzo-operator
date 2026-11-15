@@ -1,12 +1,29 @@
 canon_pin:
   submodule_path: .datasmithos
-  pin_ref: v0.117.0
+  pin_ref: v0.119.0
   forbidden_keys:
     - branch
 instruction_surfaces:
   agent_facing: AGENTS.md
   instruction_budget_bytes: 32768
-slice_id: terzo-operator-bootstrap
+planning:
+  intent_surface: .datasmith/use-case-tree.yaml
+  flow_surfaces:
+    - .agentsmith/plan.md
+  declared_in: AGENTS.md
+canon_update:
+  check_workflow: .github/workflows/canon-update.yml
+  signal_surface: issue-label:canon-update
+  policy:
+    breaking:
+      priority: next-slice-boundary
+      adopt_within: P30D
+    additive:
+      priority: backlog
+    fix:
+      priority: next-slice-boundary
+      adopt_within: P14D
+slice_id: slice-20
 handoffs:
   directory: handoffs/
   artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml

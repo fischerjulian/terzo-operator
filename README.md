@@ -4,9 +4,9 @@
 [Terzo](https://github.com/fischerjulian/terzo) spatio-temporal database server
 per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
-follows the DataSmithOS operator stack pinned at `v0.117.0`.
+follows the DataSmithOS operator stack pinned at `v0.119.0`.
 
-The current `v1alpha1` scope (`v0.6.2`) creates:
+The current `v1alpha1` scope (`v0.6.3`) creates:
 
 - a single-replica StatefulSet with a persistent volume and configurable PVC
   retention policy (`Retain` default, `Delete` optional);
@@ -35,7 +35,7 @@ The current `v1alpha1` scope (`v0.6.2`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-This release (`v0.6.2`) does **not** claim multi-replica HA, generated
+This release (`v0.6.3`) does **not** claim multi-replica HA, generated
 credentials, or automatic external certificate issuance. Semantic database
 readiness, backup/restore recovery, and stateful upgrade/rollback are verified
 by executing real Terzo queries in `test/e2e` and `tryout`. See
@@ -51,6 +51,15 @@ digest-pinned controller image:
 ```sh
 kubectl apply -f dist/install.yaml
 ```
+
+For group/bundle installation under `anynines/a8s-ds-bundle` (`DS-25`, `DS-27`),
+[release-manifest.yaml](release-manifest.yaml) declares
+`configuration_points: []`: `dist/install.yaml` exposes no operator-level
+scalar field replacement points, so Kubernetes installation overlays may
+perform only digest-preserving image-registry relocation after verifying the
+original artifact digest. Instance-level configuration (such as storage size,
+storage class, retention policy, resource requests/limits, ports, and Secret
+references) is supplied on each namespaced `Terzo` custom resource.
 
 For development, build and load an image into a cluster, then deploy from the
 kustomize source:
@@ -232,6 +241,7 @@ make check-coverage
 make lint
 make security
 make vulncheck
+make verify-pin-integrity
 make verify-generated
 ```
 
@@ -246,12 +256,12 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.6.2
+make verify-release TAG=v0.6.3
 ```
 
 These commands generate and validate `dist/install.yaml` alongside
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-19/bundle.yaml](evidence/slice-19/bundle.yaml) (`make verify-release`
+[evidence/slice-20/bundle.yaml](evidence/slice-20/bundle.yaml) (`make verify-release`
 verifies that `dist/install.yaml` is non-empty, pins the manager image by
 `sha256` digest, matches a fresh `kustomize build` of `config/default` with
 `@set -e;` on GNU Make 3.81, and runs `kubectl apply --dry-run=client` when a
@@ -260,7 +270,7 @@ release.
 
 ## DataSmithOS
 
-The canon is a git submodule at `.datasmithos`, pinned to release `v0.117.0`.
+The canon is a git submodule at `.datasmithos`, pinned to release `v0.119.0`.
 Repository operating rules are in [AGENTS.md](AGENTS.md), and the project-local
 capability and test inventories are under `.datasmith/`.
 

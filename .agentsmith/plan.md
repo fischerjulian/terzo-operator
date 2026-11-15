@@ -238,12 +238,12 @@ slices:
   title: Terzo Operator v0.6.5 DataSmithOS v0.119.0 Final Closure (Committed-Tree
     Conformance Record 2026-11-15-31f4f10, Hardened verify-pin-integrity & verify-release,
     Operand Upstream Base-Image Digest & Provenance Disclosure)
-  status: in-flight
+  status: needs-review
   handoff_id: 022-slice-22-v0-6-5-final-closure
   depends_on: slice-21
   workspace_id: wksp-slice-22-1d218f12
   change_kind: bugfix
-  tag: null
+  tag: v0.6.5
   completed_at: null
   barrier_reason: null
 ---

@@ -48,17 +48,20 @@ make verify-pin-integrity
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.6.5
+make verify-release TAG=v0.6.6
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
 pinned `v0.119.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
-exists, is valid, and contains no `branch` key, and all 10 tracked `PIN_SURFACES`
-(`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`, `.datasmith/layout.yaml`,
-`.datasmith/use-case-tree.yaml`, `.datasmith/test-manifest.yaml`, `docs/testing.md`,
-`docs/decision-log.md`, `handoffs/slice-21__po-to-devctl.yaml`, and
+exists, explicitly declares `submodule..datasmithos.path = .datasmithos` and a
+non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 10
+tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
+`.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
+`.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`,
+`handoffs/slice-21__po-to-devctl.yaml`, and
 `handoffs/slice-22__po-to-devctl.yaml`) are non-empty and agree on the exact
-token `v0.119.0` with zero stale, suffixed, or missing canon pin references.
+token `v0.119.0` with zero stale, unprefixed, pre-release/build-metadata
+suffixed, or missing canon pin references.
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests, and then invokes `make verify-pin-integrity`. `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` checks

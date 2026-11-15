@@ -23,7 +23,7 @@ canon_update:
     fix:
       priority: next-slice-boundary
       adopt_within: P14D
-slice_id: slice-22
+slice_id: slice-23
 handoffs:
   directory: handoffs/
   artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml

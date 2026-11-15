@@ -4,8 +4,8 @@ product:
   name: terzo-operator
   repository: https://github.com/fischerjulian/terzo-operator
 release:
-  tag: v0.6.5
-  version: 0.6.5
+  tag: v0.6.6
+  version: 0.6.6
   source_ref: 8d5afdc
   built_at: "2026-11-14T20:59:49Z"
   stack: operator-sdk-go-v1
@@ -72,8 +72,8 @@ lifecycle:
     entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.6.5
-evidence_ref: evidence/slice-22/bundle.yaml
+verify_command: make verify-release TAG=v0.6.6
+evidence_ref: evidence/slice-23/bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -88,9 +88,9 @@ known_limitations:
   - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions."
   - "Container image digest sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 (ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94) was produced on the host at 2026-11-14T20:59:49Z from committed v0.6.1 tag commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb) via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
   - "Operand image ghcr.io/fischerjulian/terzo@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673 (components[name=terzo].digest) is a host-built local Docker image packaging /usr/local/bin/terzo (binary sha256:5e87568cbcc5b74bf6754d06b3eccecc5fb6e059b88696772f5be21ddc49abb3 compiled from https://github.com/fischerjulian/terzo commit 6deb7c88755a41a2b5d517792b6970444bd71a8c) on top of the ubuntu:24.04 base image (components[name=terzo].upstream.digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852); linking sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673 to commit 6deb7c88755a41a2b5d517792b6970444bd71a8c is a host-side build attestation because neither the local Docker daemon nor the remote fischerjulian/terzo git repository can be queried from inside the offline verification sandbox."
-  - "release.source_ref records the committed v0.6.1 release commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb, verified via git rev-parse v0.6.1^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ are 100% byte-for-byte identical to v0.6.1 commit 8d5afdc (git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal config), from which the host Docker build produced sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 at 2026-11-14T20:59:49Z, whereas dist/install.yaml (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6) was rendered from config/default with controller image ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 in v0.6.2 commit 384bf5f (384bf5f077aa626a5a6e39321583f444820b2798) and is 100% byte-for-byte identical to v0.6.2..v0.6.4 (git diff --exit-code v0.6.2 -- dist/install.yaml); terminal_gitops commits slice-22 and tags v0.6.5 after verification."
+  - "release.source_ref records the committed v0.6.1 release commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb, verified via git rev-parse v0.6.1^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ are 100% byte-for-byte identical to v0.6.1 commit 8d5afdc (git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal config), from which the host Docker build produced sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 at 2026-11-14T20:59:49Z, whereas dist/install.yaml (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6) was rendered from config/default with controller image ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 in v0.6.2 commit 384bf5f (384bf5f077aa626a5a6e39321583f444820b2798) and is 100% byte-for-byte identical to v0.6.2..v0.6.5 (git diff --exit-code v0.6.2 -- dist/install.yaml); terminal_gitops commits slice-23 and tags v0.6.6 after verification."
   - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment)."
-  - "High availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.6.5."
+  - "High availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.6.6."
 notes:
-  - "make verify-release TAG=v0.6.5 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches release-manifest.yaml release.tag, release.version, verify_command, and artifacts[0..1] digests, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
+  - "make verify-release TAG=v0.6.6 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches release-manifest.yaml release.tag, release.version, verify_command, and artifacts[0..1] digests, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
   - "configuration_points: [] (DS-27) declares that dist/install.yaml exposes no operator install-time field replacements; Kubernetes installation overlays may relocate the container registry only while preserving image digests."

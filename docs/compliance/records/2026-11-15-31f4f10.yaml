@@ -21,7 +21,7 @@ predicates:
   - id: pin-integrity
     result: unknown
     local_result: pass
-    evidence: "Local checks pass against committed git tree 31f4f10 and via make verify-pin-integrity (git ls-tree 31f4f10 .datasmithos resolves to local tag v0.119.0^{commit} = feed7226ecea3f231390d38e1804a0ef88782627, 31f4f10:.gitmodules carries zero branch keys, and all 10 tracked pin-bearing files in 31f4f10 — AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, docs/testing.md, docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, and handoffs/slice-22__po-to-devctl.yaml — declare exact token v0.119.0 with zero non-matching or suffixed canon pins). Reported unknown per consumer-repo-layout.yaml and consumer-conformance-review.md because git ls-remote --tags against the upstream canon remote cannot be executed from the offline verification sandbox."
+    evidence: "Local checks pass against committed git tree 31f4f10 (git ls-tree 31f4f10 .datasmithos resolves to local tag v0.119.0^{commit} = feed7226ecea3f231390d38e1804a0ef88782627, 31f4f10:.gitmodules declares submodule..datasmithos.path = .datasmithos and submodule..datasmithos.url with zero branch keys, and all 10 tracked pin-bearing blobs in 31f4f10 — AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, docs/testing.md, docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, and handoffs/slice-22__po-to-devctl.yaml — extracted via git show 31f4f10:<surface> declare exact token v0.119.0 with zero non-matching, unprefixed, or suffixed canon pins; note that 31f4f10:Makefile checked the 6 original PIN_SURFACES with grep -Fq substring matching, whereas the hardened 10-surface exact-token checker in M1.command was evaluated directly against the 10 blobs extracted from commit 31f4f10). Reported unknown per consumer-repo-layout.yaml and consumer-conformance-review.md because git ls-remote --tags against the upstream canon remote cannot be executed from the offline verification sandbox."
   - id: no-canon-fork
     result: unknown
     local_result: pass
@@ -59,8 +59,8 @@ metrics:
     value: 1.00
     numerator: 10
     denominator: 10
-    command: "make verify-pin-integrity"
-    notes: "All 10 tracked pin-bearing surfaces in committed tree 31f4f10 (AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, docs/testing.md, docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, handoffs/slice-22__po-to-devctl.yaml) state exact token v0.119.0 with zero non-matching or suffixed canon pins."
+    command: "python3 -c 'import re, subprocess; pin=\"v0.119.0\"; surfaces=[\"AGENTS.md\",\"README.md\",\".datasmith/repo-layout.yaml\",\".datasmith/layout.yaml\",\".datasmith/use-case-tree.yaml\",\".datasmith/test-manifest.yaml\",\"docs/testing.md\",\"docs/decision-log.md\",\"handoffs/slice-21__po-to-devctl.yaml\",\"handoffs/slice-22__po-to-devctl.yaml\"]; sfx=r\"(?:\\.[0-9A-Za-z_+-]+|-[0-9A-Za-z_.+-]+|\\+[0-9A-Za-z_.+-]+|[0-9A-Za-z_+]+)\"; tok=r\"v?[0-9]+\\.[0-9]+\\.[0-9]+\"+sfx+r\"*\"; exact=re.compile(r\"(?<![0-9A-Za-z_.+-])\"+re.escape(pin)+r\"(?!\"+sfx+r\")\"); ok=[s for s in surfaces for txt in [subprocess.check_output(f\"git show 31f4f10:{s}\".split(),text=True)] if exact.search(txt) and not (({m.group(1) for m in re.finditer(r\"(?<![0-9A-Za-z_.+-])(v0\\.[1-9][0-9]+\\.[0-9]+\"+sfx+r\"*)\",txt)}|{m.group(1) for m in re.finditer(r\"(?:applies_to_canon_version|pin_ref|release_ref):\\s*[`\\\"\\x27]?(\"+tok+r\")\",txt)}|{m.group(1) for m in re.finditer(r\"DataSmithOS(?:\\s+canon|\\s+operator\\s+stack\\s+pinned\\s+at|\\s+release|\\s+is)?\\s+[`\\\"\\x27]?(\"+tok+r\")\",txt)})-{pin})]; print(len(ok), len(surfaces)); assert len(ok)==10'"
+    notes: "All 10 tracked pin-bearing blobs in committed tree 31f4f10 (AGENTS.md, README.md, .datasmith/repo-layout.yaml, .datasmith/layout.yaml, .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml, docs/testing.md, docs/decision-log.md, handoffs/slice-21__po-to-devctl.yaml, handoffs/slice-22__po-to-devctl.yaml) extracted via git show 31f4f10:<surface> state exact token v0.119.0 with zero non-matching, unprefixed, or suffixed canon pins (note that 31f4f10:Makefile checked the 6 original PIN_SURFACES with substring matching, while the hardened 10-surface exact-token checker in M1.command was run directly against the 10 blobs in 31f4f10)."
   M2:
     name: pin_mobility
     value: 0
@@ -140,7 +140,7 @@ canon_delta:
     release: v0.118.0
     title: "Operand provenance (components[].upstream), test-manifest digest pin, and pin-integrity mechanization"
     disposition: adopted
-    artifact: "release-manifest.yaml (components[name=terzo].upstream: {repo: https://github.com/fischerjulian/terzo, ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c, digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852}), .datasmith/test-manifest.yaml, Makefile (verify-pin-integrity), .github/workflows/lint.yml, .github/workflows/test.yml"
+    artifact: "31f4f10:release-manifest.yaml (components[name=terzo].upstream: {repo: https://github.com/fischerjulian/terzo, ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c}), .datasmith/test-manifest.yaml, Makefile (verify-pin-integrity), .github/workflows/lint.yml, .github/workflows/test.yml"
   - id: DS-22
     release: v0.118.0
     title: "Portability test for the neutral core (AGENTS.md)"
@@ -155,7 +155,7 @@ canon_delta:
     release: v0.118.0
     title: "Lifecycle policy defaults catalog and design-pass disposition"
     disposition: adopted
-    artifact: "docs/decision-log.md (DL-001..DL-004 ratified in 31f4f10), handoffs/slice-21__po-to-devctl.yaml, handoffs/slice-22__po-to-devctl.yaml, docs/architecture.md#lifecycle-policy-defaults-ds-24, evidence/slice-20/bundle.yaml, evidence/slice-21/bundle.yaml, evidence/slice-22/bundle.yaml (approval_or_waiver_refs)"
+    artifact: "docs/decision-log.md (DL-001..DL-004 ratified in 31f4f10), handoffs/slice-21__po-to-devctl.yaml, handoffs/slice-22__po-to-devctl.yaml, docs/architecture.md#lifecycle-policy-defaults-ds-24, evidence/slice-20/bundle.yaml, evidence/slice-21/bundle.yaml (approval_or_waiver_refs)"
   - id: DS-25
     release: v0.119.0
     title: "Bundle installation contract for every consumer (anynines/a8s-ds-bundle)"

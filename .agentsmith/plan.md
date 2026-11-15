@@ -226,10 +226,10 @@ slices:
   title: Terzo Operator v0.6.4 DataSmithOS v0.119.0 SanityPass Remediation (Upstream
     Commit Provenance, DS-24 Decision Log & Waivers, Honest Compliance Record & Pin-Integrity
     Negative Probes)
-  status: pending
-  handoff_id: null
+  status: in-flight
+  handoff_id: 021-slice-21-v01190-sanitypass-remediation
   depends_on: slice-20
-  workspace_id: null
+  workspace_id: wksp-slice-21-c2031d6f
   change_kind: bugfix
   tag: null
   completed_at: null

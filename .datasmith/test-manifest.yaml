@@ -1,7 +1,7 @@
 kind: data_service_test_manifest
 version: 1
 datasmithos:
-  release_ref: v0.119.0
+  release_ref: v0.122.0
   test_standard_ref: reference-model/data-service-test-standard.md
   schema_ref: schemas/canon/data-service-test-manifest.yaml
 service:
@@ -26,12 +26,12 @@ test_interface:
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-11-15"
+  last_reviewed_at: "2026-12-02"
   last_reviewed_by: devctl
-  review_reason: release-v0.6.6
+  review_reason: release-v0.7.0-rc.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.6
+  last_release_ref_checked: v0.7.0-rc.1
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -74,6 +74,10 @@ gate_interface:
       entry_point: make test-e2e
     - gate_id: end-to-end-behavior
       entry_point: make test-e2e
+    - gate_id: service-round-trip
+      entry_point: make test-lifecycle
+    - gate_id: delivery-manifest-consistency
+      entry_point: make verify-release TAG=v0.7.0-rc.1
   claimed_gate_workflows:
     - .github/workflows/test.yml
     - .github/workflows/lint.yml
@@ -288,4 +292,60 @@ suites:
       - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
       - Docker
       - Kind
+    venue: hosted
+  - id: lifecycle-contract
+    title: DS-31/DS-32 lifecycle entry-point contract and negative-path probes
+    type: unit
+    layer: L1_unit
+    purpose: Verify scripts/lifecycle.sh and staged dist/lifecycle.sh shebang, POSIX sh syntax, all seven DS-31 lifecycle verbs (install, upgrade, rollback, uninstall, health, diagnostics, service-round-trip), schema-v4 service-round-trip.json output, offline cosign verify-blob --offline=true invocation, and six negative-path rejections (bad verb, forbidden --previous-dir flag, missing flag, invalid infrastructure file, uninstall with live instances, tampered install.yaml digest).
+    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.122.0 five-input invocation contract and offline digest/signature verification rules without extra host tools."
+    does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by the hosted service-round-trip suite).
+    command: make test-lifecycle
+    cadence: local
+    required_for_claims:
+      - terzo.product-delivery
+    use_case_tree_node_refs:
+      - terzo.product-delivery
+    quality_gate_refs:
+      - generated-artifact-consistency
+      - service-round-trip
+    included_in_primary_command: false
+    evidence_output: scripts/test-lifecycle.sh pass output and diff -u scripts/lifecycle.sh dist/lifecycle.sh
+    paths:
+      - scripts/lifecycle.sh
+      - scripts/test-lifecycle.sh
+      - dist/lifecycle.sh
+  - id: service-round-trip
+    title: Native Service Round-Trip (DS-29 / DS-31) via lifecycle.sh
+    type: lifecycle_e2e
+    layer: L4_lifecycle_cluster
+    purpose: Execute dist/lifecycle.sh service-round-trip --kubeconfig <file> --context <name> --assets <dir> --out <dir> against a clean cluster installed from verified release assets, proving instance-ready, binding-use (N_A with UC-CSB capability reason), data-read-write, backup, deliberate data-loss restore verification, and retention-aware cleanup, emitting <out>/service-round-trip.json.
+    proves: Published member release assets install on a clean baseline and complete the native six-step Service Round-Trip end-to-end.
+    does_not_prove: Multi-node primary HA failover or cross-version upgrade migration.
+    command: dist/lifecycle.sh service-round-trip --kubeconfig <kubeconfig> --context <context> --assets dist --out <out>
+    cadence: release
+    required_for_claims:
+      - terzo.create.semantic-readiness
+      - terzo.backup
+      - terzo.restore
+      - terzo.delete
+      - terzo.product-delivery
+    use_case_tree_node_refs:
+      - terzo.create.semantic-readiness
+      - terzo.backup
+      - terzo.restore
+      - terzo.delete
+      - terzo.product-delivery
+    quality_gate_refs:
+      - service-round-trip
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: <out>/service-round-trip.log and <out>/service-round-trip.json
+    paths:
+      - scripts/lifecycle.sh
+      - dist/lifecycle.sh
+    prerequisites:
+      - Clean Kubernetes cluster (Kind or hosted test cluster)
+      - Verified release assets directory containing release-manifest.yaml, install.yaml, image-pin.terzo-operator.txt, and lifecycle.sh
+      - Published or loaded Terzo operand image
     venue: hosted

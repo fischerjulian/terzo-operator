@@ -1,0 +1,79 @@
+problem_statement: >
+  terzo-operator still pins the prior DataSmithOS release while upstream
+  anynines/DataSmithOS v0.122.0 introduces four canon checkpoints: DS-29
+  (native service-round-trip gate and evidence-bundle v4 installation proof),
+  DS-30 (portable release-manifest YAML quoting), DS-31 (release-manifest
+  schema v2, executable kind: lifecycle assets with standardized 5-input
+  invocation, <ref>.sigstore.json naming, listed kind: evidence asset, and
+  declared infrastructure[]), and DS-32 (rollback target-release semantics,
+  execute bit, kind: image-pin with platform_digests, and host-tool floor). In
+  addition, commit c6d3c67 landed Terzo Phase-6 support (removal of legacy
+  SECONDO port T-0003, stateless spec.readReplicas, spec.objectStore, and
+  online MVCC backup) ahead of the v0.6.6 governance surfaces, and FU-001
+  (3 pre-canonical directories under evidence/) still fails the slice-identity
+  predicate.
+execution_goal: >
+  Advance the .datasmithos submodule pin to DataSmithOS v0.122.0 across all
+  active pin-bearing surfaces; adopt DS-29, DS-30, DS-31, and DS-32 by
+  shipping a pure-POSIX kind: lifecycle executable asset (scripts/lifecycle.sh
+  staged to dist/lifecycle.sh) implementing all seven lifecycle verbs including
+  service-round-trip plus contract tests, upgrading release-manifest.yaml to
+  schema version 2 (v0.7.0-rc.1 candidate) with dist/image-pin.terzo-operator.txt
+  and hardened make verify-release checks; synchronize .datasmith/use-case-tree.yaml,
+  .datasmith/test-manifest.yaml, AGENTS.md, README.md, docs/architecture.md,
+  docs/testing.md, and docs/decision-log.md with c6d3c67 and Terzo Phase 6
+  (746d86c); resolve FU-001 by archiving the three pre-canonical evidence
+  directories under docs/evidence-archive/; and close slice-24 with schema-v4
+  evidence/slice-24/bundle.yaml and a committed-tree DataSmithOS v0.122.0
+  consumer conformance review record.
+value_or_priority_signal: >
+  Eliminates canon lag (D6=1.00), clears the only failing compliance predicate
+  (FU-001 slice-identity), adopts the breaking DS-29/DS-31 v2 member
+  installation contract, and reconciles Phase-6 operator changes into
+  DataSmithOS v0.122.0 governance.
+acceptance_intent: >
+  .datasmithos resolves to upstream DataSmithOS v0.122.0
+  (8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8); make verify-pin-integrity passes
+  across all 9 active PIN_SURFACES and rejects stale/suffixed/missing pins;
+  dist/lifecycle.sh passes POSIX sh -n and all DS-31/DS-32 contract tests
+  (rejecting unknown flags, missing required inputs, and unlisted asset paths
+  while supporting all 7 lifecycle verbs); release-manifest.yaml validates
+  against DataSmithOS v0.122.0 schema version 2 via make verify-release
+  TAG=v0.7.0-rc.1 with honest disclosure of unsealed local candidate signatures
+  and pending container image rebuilds; all Go unit, envtest, race, coverage,
+  lint, security, and vulncheck gates pass; FU-001 is closed so 100% of
+  evidence/<slice_id>/ directories match .agentsmith/plan.md; and
+  docs/compliance/records/2026-12-02-<short-commit>.yaml records strict
+  committed-tree conformance and canon-delta dispositions for DS-29..DS-32.
+scope_boundaries:
+  - Do not push container images, create git tags, publish GitHub Releases, or mutate any non-tryout cluster (AGENTS.md §2).
+  - Do not rewrite historical handoffs (slice-21, slice-22) or historical compliance records (2026-11-15-31f4f10.yaml).
+  - Do not fabricate container image digests or claim hosted cosign/SLSA sealing or live Kind SRT execution when Docker/hosted CI did not run.
+  - Measure the new conformance record strictly against the committed slice-24 tree after committing slice-24.
+sequencing_constraints:
+  - Commit slice-24 (including evidence/slice-24/bundle.yaml and release-manifest.yaml matching its final digest) before measuring and committing the dated conformance review record against that committed SHA.
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.transport-security
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - docs/architecture.md
+  - docs/decision-log.md
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - release-manifest.yaml
+escalation_triggers:
+  - Reopen with po if a v0.122.0 obligation requires breaking v1alpha1 CRD changes beyond c6d3c67 or publishing a GA tag.
+autonomy_mode: assisted
+engagement_mode: brownfield

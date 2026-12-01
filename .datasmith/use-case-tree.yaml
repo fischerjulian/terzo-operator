@@ -1,7 +1,7 @@
 kind: data_service_use_case_tree
 version: 1
 datasmithos:
-  release_ref: v0.119.0
+  release_ref: v0.122.0
   standard_use_case_catalog: use-cases/standard/
   schema_ref: schemas/canon/data-service-use-case-tree.yaml
 service:
@@ -11,12 +11,12 @@ service:
   owning_team: product-team-uno
   service_class: development
 review_state:
-  last_reviewed_at: "2026-11-15"
+  last_reviewed_at: "2026-12-02"
   last_reviewed_by: po
-  review_reason: release-v0.6.6
+  review_reason: release-v0.7.0-rc.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.6.6
+  last_release_ref_checked: v0.7.0-rc.1
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -170,12 +170,12 @@ use_cases:
     title: Create a Terzo service binding
     applicability: deferred
     realization_status: absent
-    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.6.6.
+    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.7.0-rc.1.
     service_design: >
-      Consumers currently connect using the published status.flightEndpoint /
-      status.secondoEndpoint and externally provisioned usersSecretName /
-      tlsSecretName Secrets; dedicated ServiceBinding CRD and per-binding user
-      provisioning are deferred.
+      Consumers currently connect using the published status.flightEndpoint
+      (and optional status.readEndpoint when spec.readReplicas > 0) and
+      externally provisioned usersSecretName / tlsSecretName Secrets; dedicated
+      ServiceBinding CRD and per-binding user provisioning are deferred.
   - id: terzo.delete-binding
     canon_ref:
       code: UC-DSB
@@ -185,10 +185,10 @@ use_cases:
     realization_status: absent
     meaning: Per-binding credential revocation is deferred alongside UC-CSB.
     service_design: >
-      Because dedicated ServiceBinding resources are deferred in v0.6.6, access
-      revocation is currently performed by rotating the referenced usersSecretName
-      or tlsSecretName Secret (which triggers an automatic StatefulSet rollout via
-      database.terzo.io/secret-hash).
+      Because dedicated ServiceBinding resources are deferred in v0.7.0-rc.1,
+      access revocation is currently performed by rotating the referenced
+      usersSecretName or tlsSecretName Secret (which triggers an automatic
+      StatefulSet and read-replica rollout via database.terzo.io/secret-hash).
   - id: terzo.backup
     canon_ref:
       code: UC-BKP
@@ -202,8 +202,10 @@ use_cases:
       spec.storageClaimName enforced via // IRREVERSIBLE: + CEL XValidation)
       reconciles an owned restricted batch/v1 Job that mounts the instance PVC
       (data-<instanceName>-0) read-only at /var/lib/terzo and the backup PVC at
-      /backup, archiving database state to /backup/<backupName>.tar.gz and
-      publishing status phase, conditions, artifactPath, and completedAt.
+      /backup, archiving either the database directory or, when
+      spec.databaseName is set, an online consistent redb MVCC snapshot
+      (`backup database to`) to /backup/<backupName>.tar.gz and publishing
+      status phase, conditions, artifactPath, and completedAt.
     implementation_refs:
       - api/v1alpha1/terzobackup_types.go
       - internal/controller/terzobackup_controller.go
@@ -348,8 +350,12 @@ use_cases:
     title: Run Terzo with high availability
     applicability: unsupported
     realization_status: absent
-    meaning: A single Terzo process has no demonstrated replication or failover contract.
-    service_design: The operator fixes active replicas at one (or zero when suspended) and makes no HA claim.
+    meaning: Single-primary Terzo with optional stateless read replicas has no demonstrated automatic primary failover or quorum consensus contract.
+    service_design: >
+      The operator fixes the primary StatefulSet at one active replica (or zero
+      when suspended) and optionally scales stateless read-only replicas
+      (`spec.readReplicas` with `spec.objectStore` and `<name>-ro` Service),
+      making no primary-failover HA claim.
   - id: terzo.health
     canon_ref:
       code: UC-HOB
@@ -406,7 +412,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-23/bundle.yaml
+      - evidence/slice-24/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -441,7 +447,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-23/bundle.yaml
+      - evidence/slice-24/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -449,20 +455,24 @@ use_cases:
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
     realization_status: partial
-    meaning: Product delivery progresses through bounded, evidence-backed slices with digest-pinned install manifests and honest scaffolding-vs-production claims.
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v2 release manifests, executable kind: lifecycle assets, and honest scaffolding-vs-production claims."
     service_design: >
-      Delivered under the operator-sdk-go-v1 stack triplet with dist/install.yaml,
-      release-manifest.yaml, make verify-release, .datasmith/test-manifest.yaml,
-      and per-slice evidence bundles in evidence/slice-*/bundle.yaml while
-      explicitly declaring development service-class limits and unsealed local
-      supply-chain stages.
+      Delivered under the operator-sdk-go-v1 stack triplet with schema-v2
+      release-manifest.yaml (DS-31/DS-32), dist/install.yaml, executable
+      POSIX dist/lifecycle.sh (all seven verbs including service-round-trip),
+      dist/image-pin.terzo-operator.txt, make verify-release,
+      .datasmith/test-manifest.yaml, and per-slice evidence bundles in
+      evidence/slice-*/bundle.yaml while explicitly declaring development
+      service-class limits and unsealed local supply-chain stages.
     implementation_refs:
       - Makefile
+      - scripts/lifecycle.sh
       - release-manifest.yaml
       - dist/install.yaml
+      - dist/lifecycle.sh
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-23/bundle.yaml
+      - evidence/slice-24/bundle.yaml
 notes:
-  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.6.6.
-  - Kind E2E upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image rather than cross-version binary migration or operator-to-operator upgrade.
+  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.7.0-rc.1.
+  - Kind E2E upgrade-smoke, rollback-smoke, and live cluster service-round-trip require Docker/Kind and rebuilt v0.7.0 operator and Terzo Phase-6 operand images before GA promotion.

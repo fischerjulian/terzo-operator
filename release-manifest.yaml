@@ -1,35 +1,69 @@
 kind: data_service_release_manifest
-version: 1
+version: 2
 product:
   name: terzo-operator
-  repository: https://github.com/fischerjulian/terzo-operator
+  repository: "https://github.com/fischerjulian/terzo-operator"
 release:
-  tag: v0.6.6
-  version: 0.6.6
-  source_ref: 8d5afdc
-  built_at: "2026-11-14T20:59:49Z"
+  tag: v0.7.0-rc.1
+  version: 0.7.0-rc.1
+  source_ref: c6d3c678d2a35145716dd46ab97be74268220b39
+  built_at: "2026-12-02T07:50:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
     digest: sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: image-pin.terzo-operator.txt
+  - kind: image-pin
+    ref: image-pin.terzo-operator.txt
+    digest: sha256:a9a7b68035ceba70a50289e9d6752bf2781987fd9b6928ffa7708a2e47427572
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: image-pin.terzo-operator.txt.sigstore.json
   - kind: install-manifest
-    ref: dist/install.yaml
-    digest: sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6
+    ref: install.yaml
+    digest: sha256:75931815b34cead23182131e37b3b0d972ff2f7978ba6056547f79e9fdda0994
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: install.yaml.sigstore.json
+  - kind: lifecycle
+    ref: lifecycle.sh
+    digest: sha256:9576fea77a42e662d695cd63314c00fbb8119215414ad9562ffa64802ca23781
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: lifecycle.sh.sigstore.json
+  - kind: evidence
+    ref: evidence-bundle.yaml
+    digest: sha256:5f1b3a3e43d5279d43d30cfd2b8292027a573c2d7c0835ccdae79ec35e2e699a
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: evidence-bundle.yaml.sigstore.json
 components:
   - name: terzo
     version: "0.1.0"
     digest: sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
     role: operand
     upstream:
-      repo: https://github.com/fischerjulian/terzo
-      ref: 6deb7c88755a41a2b5d517792b6970444bd71a8c
+      repo: "https://github.com/fischerjulian/terzo"
+      ref: 746d86c96b3674827982273dc7061aec36f5c9b2
       digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
   - name: kubernetes
     version: ">=1.31.0, <1.34.0"
     tested: "1.33.1"
     role: prerequisite
 configuration_points: []
+infrastructure:
+  - name: object-store
+    kind: s3-object-store
+    required: false
+    description: Optional shared S3/GCS/Azure/MinIO object store for stateless Terzo.spec.readReplicas and Terzo.spec.objectStore
 supported:
   kubernetes:
     - "1.31"
@@ -49,31 +83,35 @@ support_window:
   policy: latest-two-minors
 lifecycle:
   install:
-    entrypoint: kubectl apply -f dist/install.yaml
+    entrypoint: lifecycle.sh install
     documented_at: README.md#install
     tested_by: install-smoke
   upgrade:
-    entrypoint: kubectl apply -f dist/install.yaml
+    entrypoint: lifecycle.sh upgrade
     documented_at: README.md#upgrade-and-rollback
     tested_by: upgrade-smoke
   rollback:
-    entrypoint: kubectl apply -f dist/install.yaml
+    entrypoint: lifecycle.sh rollback
     documented_at: README.md#upgrade-and-rollback
     tested_by: rollback-smoke
   uninstall:
-    entrypoint: kubectl delete -f dist/install.yaml
+    entrypoint: lifecycle.sh uninstall
     documented_at: README.md#uninstall
     tested_by: install-smoke
   health:
-    entrypoint: kubectl get terzo,terzobackup,terzorestore -A
+    entrypoint: lifecycle.sh health
     documented_at: README.md#create-an-instance
     tested_by: install-smoke
   diagnostics:
-    entrypoint: kubectl describe terzo -A && kubectl logs -n terzo-operator-system deployment/terzo-operator-controller-manager
+    entrypoint: lifecycle.sh diagnostics
     documented_at: docs/testing.md#cluster-tests
     tested_by: install-smoke
-verify_command: make verify-release TAG=v0.6.6
-evidence_ref: evidence/slice-23/bundle.yaml
+  service-round-trip:
+    entrypoint: lifecycle.sh service-round-trip
+    documented_at: README.md#install
+    tested_by: service-round-trip
+verify_command: make verify-release TAG=v0.7.0-rc.1
+evidence_ref: evidence-bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -84,13 +122,12 @@ pipeline_stages:
   promote: manual
   disclose: manual
 known_limitations:
-  - "Single-replica StatefulSet rolling updates and rollbacks briefly restart the Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim."
-  - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because upgrade-smoke and rollback-smoke exercise in-place operand StatefulSet rollout with a re-tagged local image (same binary content) under a single operator version rather than cross-version binary migration or operator-to-operator upgrade across release versions."
-  - "Container image digest sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 (ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94) was produced on the host at 2026-11-14T20:59:49Z from committed v0.6.1 tag commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb) via docker build using the pinned golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 Dockerfile and is a host-side Docker build attestation that cannot be independently rebuilt or inspected from inside a sandboxed environment where the Docker daemon is inaccessible."
-  - "Operand image ghcr.io/fischerjulian/terzo@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673 (components[name=terzo].digest) is a host-built local Docker image packaging /usr/local/bin/terzo (binary sha256:5e87568cbcc5b74bf6754d06b3eccecc5fb6e059b88696772f5be21ddc49abb3 compiled from https://github.com/fischerjulian/terzo commit 6deb7c88755a41a2b5d517792b6970444bd71a8c) on top of the ubuntu:24.04 base image (components[name=terzo].upstream.digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852); linking sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673 to commit 6deb7c88755a41a2b5d517792b6970444bd71a8c is a host-side build attestation because neither the local Docker daemon nor the remote fischerjulian/terzo git repository can be queried from inside the offline verification sandbox."
-  - "release.source_ref records the committed v0.6.1 release commit 8d5afdc (8d5afdc2db5f6dd03521badca118f1188d316ccb, verified via git rev-parse v0.6.1^{commit}). Its Dockerfile, go.mod, go.sum, cmd/, api/, internal/, and config/ are 100% byte-for-byte identical to v0.6.1 commit 8d5afdc (git diff --exit-code v0.6.1 -- Dockerfile go.mod go.sum cmd api internal config), from which the host Docker build produced sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 at 2026-11-14T20:59:49Z, whereas dist/install.yaml (sha256:455641d49bac50e655ae491e79a292b5e7f06d852284082c086c13244de153d6) was rendered from config/default with controller image ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94 in v0.6.2 commit 384bf5f (384bf5f077aa626a5a6e39321583f444820b2798) and is 100% byte-for-byte identical to v0.6.2..v0.6.5 (git diff --exit-code v0.6.2 -- dist/install.yaml); terminal_gitops commits slice-23 and tags v0.6.6 after verification."
-  - "Local candidate artifacts are unsealed: keyless cosign signing, signature bundles, SBOMs, and SLSA provenance attestations require hosted GitHub Actions release workflow execution (omitted from artifacts[] and recorded as supply-chain-seal: gap in local environment)."
-  - "High availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.6.6."
+  - "Single-primary StatefulSet rolling updates and rollbacks briefly restart the primary Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim; optional stateless read replicas (spec.readReplicas > 0) roll out independently via Deployment."
+  - "upgrade.from, upgrade.tested_paths, and upgrade.rollback_tested are empty/false because cross-version operator-to-operator upgrade and rollback-smoke (DS-32 target-release rollback execution) have not yet run across two distinct published release versions."
+  - "Pre-rebuild local candidate image pins: Docker daemon was stopped during slice-24, so artifacts[kind=image].digest (sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94, built from v0.6.1 commit 8d5afdc) and components[name=terzo].digest (sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673, built from terzo commit 6deb7c88) are carried forward as pre-rebuild candidate pins pending fresh multi-arch container builds (with platform_digests) of operator commit c6d3c67 and terzo Phase-6 commit 746d86c96b3674827982273dc7061aec36f5c9b2 before GA v0.7.0."
+  - "Local candidate artifacts are unsealed: keyless cosign .sigstore.json bundles, SBOM assets, and SLSA Build L3 provenance attestations require hosted GitHub Actions release workflow execution (recorded as supply-chain-seal: gap)."
+  - "Primary-failover high availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.7.0-rc.1."
 notes:
-  - "make verify-release TAG=v0.6.6 verifies that dist/install.yaml is non-empty, contains a @sha256: digest-pinned manager image, matches release-manifest.yaml release.tag, release.version, verify_command, and artifacts[0..1] digests, matches a fresh kustomize build of config/default with that pinned image (enforced with set -e on GNU Make 3.81), and runs kubectl apply --dry-run=client when a cluster is reachable."
-  - "configuration_points: [] (DS-27) declares that dist/install.yaml exposes no operator install-time field replacements; Kubernetes installation overlays may relocate the container registry only while preserving image digests."
+  - "Conforms to DataSmithOS v0.122.0 release-manifest schema version 2 (DS-29, DS-30, DS-31, DS-32). dist/lifecycle.sh requires only the canonical host-tool floor (POSIX sh, kubectl, cosign) with zero extra host tools."
+  - "make verify-release TAG=v0.7.0-rc.1 validates schema version 2, all seven DS-31 lifecycle verbs, dist/lifecycle.sh shebang and POSIX syntax, dist/image-pin.terzo-operator.txt content parity, exact SHA-256 digests across dist/install.yaml, dist/lifecycle.sh, dist/image-pin.terzo-operator.txt, and evidence/slice-24/bundle.yaml, and fresh kustomize build parity."
+  - "configuration_points: [] (DS-27) declares that dist/install.yaml exposes no operator install-time scalar replacements; Kubernetes overlays may perform only digest-preserving image-registry relocation."

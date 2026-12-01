@@ -1,6 +1,6 @@
 canon_pin:
   submodule_path: .datasmithos
-  pin_ref: v0.119.0
+  pin_ref: v0.122.0
   forbidden_keys:
     - branch
 instruction_surfaces:
@@ -23,7 +23,7 @@ canon_update:
     fix:
       priority: next-slice-boundary
       adopt_within: P14D
-slice_id: slice-23
+slice_id: slice-24
 handoffs:
   directory: handoffs/
   artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml

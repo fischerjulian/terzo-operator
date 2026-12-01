@@ -1,0 +1,1 @@
+ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94

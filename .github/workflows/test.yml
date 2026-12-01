@@ -33,4 +33,5 @@ jobs:
           make test
           make test-race
           make check-coverage
+          make test-lifecycle
           make verify-generated

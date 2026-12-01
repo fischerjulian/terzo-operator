@@ -96,7 +96,7 @@ The readiness chain is:
 
 Disposition of the eight maintainer-set defaults in
 `.datasmithos/reference-model/lifecycle-policy-defaults.md` for `terzo-operator`
-(`v0.6.6`, `v1alpha1`), with `po`/maintainer design-gate waivers `DL-001`..`DL-004`
+(`v0.7.0-rc.1`, `v1alpha1`), with `po`/maintainer design-gate waivers `DL-001`..`DL-004`
 ratified in [docs/decision-log.md](decision-log.md),
 [handoffs/slice-21__po-to-devctl.yaml](../handoffs/slice-21__po-to-devctl.yaml), and
 [handoffs/slice-22__po-to-devctl.yaml](../handoffs/slice-22__po-to-devctl.yaml):

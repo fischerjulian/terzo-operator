@@ -4,9 +4,9 @@
 [Terzo](https://github.com/fischerjulian/terzo) spatio-temporal database server
 per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
-follows the DataSmithOS operator stack pinned at `v0.119.0`.
+follows the DataSmithOS operator stack pinned at `v0.122.0`.
 
-The current `v1alpha1` scope (`v0.6.6`) creates:
+The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 
 - a single-replica StatefulSet with a persistent volume and configurable PVC
   retention policy (`Retain` default, `Delete` optional);
@@ -35,7 +35,7 @@ The current `v1alpha1` scope (`v0.6.6`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-This release (`v0.6.6`) does **not** claim multi-replica HA, generated
+This release candidate (`v0.7.0-rc.1`) does **not** claim primary-failover HA, generated
 credentials, or automatic external certificate issuance. Semantic database
 readiness, backup/restore recovery, and stateful upgrade/rollback are verified
 by executing real Terzo queries in `test/e2e` and `tryout`. See
@@ -45,12 +45,20 @@ DataSmithOS capability boundary.
 ## Install
 
 The primary release format is the plain Kubernetes manifest rendered from
-`config/default`. Published releases should provide `dist/install.yaml` with a
-digest-pinned controller image:
+`config/default` (`dist/install.yaml`) paired with the executable DataSmithOS
+`v0.122.0` (`DS-31`/`DS-32`) `kind: lifecycle` entry point (`dist/lifecycle.sh`)
+and image pin (`dist/image-pin.terzo-operator.txt`):
 
 ```sh
-kubectl apply -f dist/install.yaml
+./dist/lifecycle.sh install --kubeconfig "$KUBECONFIG" --context "$CONTEXT" --assets dist --out /tmp/terzo-out
 ```
+
+Supported lifecycle verbs (all accepting only `--kubeconfig`, `--context`,
+`--assets`, `--out`, and optional `--infrastructure`): `install`, `upgrade`,
+`rollback` (run from the target release's own retained assets per `DS-32`),
+`uninstall`, `health`, `diagnostics`, and `service-round-trip` (emits
+`<out>/service-round-trip.json` per `DS-29`/`DS-31`). Host-tool floor: POSIX
+`sh`, `kubectl`, and `cosign`.
 
 For group/bundle installation under `anynines/a8s-ds-bundle` (`DS-25`, `DS-27`),
 [release-manifest.yaml](release-manifest.yaml) declares
@@ -185,11 +193,12 @@ with `status.effectiveImage` preserved on the active image and transitions back
 to `Phase=Ready` (`Available=True`) with updated `status.effectiveImage` once
 the target revision converges.
 
-To upgrade or roll back the operator itself, apply the target release's
-`dist/install.yaml`:
+To upgrade or roll back the operator itself, run the target release's verified
+`lifecycle.sh` asset from its retained `--assets` directory (`DS-31`/`DS-32`):
 
 ```sh
-kubectl apply -f dist/install.yaml
+./dist/lifecycle.sh upgrade --kubeconfig "$KUBECONFIG" --context "$CONTEXT" --assets dist --out /tmp/terzo-out
+./dist/lifecycle.sh rollback --kubeconfig "$KUBECONFIG" --context "$CONTEXT" --assets <target-release-assets> --out /tmp/terzo-out
 ```
 
 ## Uninstall
@@ -236,6 +245,7 @@ disposable sandbox, and kubectl/kustomize.
 ```sh
 make generate manifests
 make test-unit
+make test-lifecycle
 make test
 make test-race
 make check-coverage
@@ -257,22 +267,23 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.6.6
+make verify-release TAG=v0.7.0-rc.1
 ```
 
-These commands generate and validate `dist/install.yaml` alongside
+These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
+and `dist/image-pin.terzo-operator.txt` alongside schema-v2
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-23/bundle.yaml](evidence/slice-23/bundle.yaml) (`make verify-release`
-verifies that `dist/install.yaml` is non-empty, pins the manager image by
-`sha256` digest, matches `release-manifest.yaml` `release.tag`, `release.version`,
-`verify_command`, and `artifacts[0..1]` digests, matches a fresh `kustomize build`
-of `config/default` with `@set -e;` on GNU Make 3.81, and runs
-`kubectl apply --dry-run=client` when a cluster is reachable); they do not push an
-image, create a tag, or publish a release.
+[evidence/slice-24/bundle.yaml](evidence/slice-24/bundle.yaml) (`make verify-release`
+verifies schema version 2, all seven `DS-31` lifecycle verbs, offline `image-pin`
+content parity, `dist/lifecycle.sh` POSIX syntax and shebang, exact SHA-256
+digests across all listed release assets including `evidence_ref`, fresh
+`kustomize build` parity for `dist/install.yaml`, and
+`kubectl apply --dry-run=client` when a cluster is reachable); they do not push
+an image, create a tag, or publish a release.
 
 ## DataSmithOS
 
-The canon is a git submodule at `.datasmithos`, pinned to release `v0.119.0`.
+The canon is a git submodule at `.datasmithos`, pinned to release `v0.122.0`.
 Repository operating rules are in [AGENTS.md](AGENTS.md), and the project-local
 capability and test inventories are under `.datasmith/`.
 

@@ -257,5 +257,16 @@ slices:
   tag: v0.6.6
   completed_at: '2026-11-15T10:24:13Z'
   barrier_reason: null
+- id: slice-24
+  title: Terzo Operator v0.7.0-rc.1 DataSmithOS v0.122.0 Pin Upgrade (DS-29..DS-32),
+    Release Manifest v2, Lifecycle Assets, Phase-6 Sync & FU-001 Closure
+  status: done
+  handoff_id: slice-24__po-to-devctl
+  depends_on: slice-23
+  workspace_id: local-slice-24
+  change_kind: feature
+  tag: v0.7.0-rc.1
+  completed_at: '2026-12-02T07:50:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

@@ -3,9 +3,9 @@ audience: agent
 type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
-applies_to_version: v0.6.6
-applies_to_canon_version: v0.119.0
-last_reviewed: "2026-11-15"
+applies_to_version: v0.7.0-rc.1
+applies_to_canon_version: v0.122.0
+last_reviewed: "2026-12-02"
 engagement_mode: brownfield
 autonomy_mode: assisted
 size_budget_bytes: 32768
@@ -15,7 +15,7 @@ size_budget_bytes: 32768
 
 ## Operating canon
 
-This repository is operated under DataSmithOS v0.119.0. Engagement mode is
+This repository is operated under DataSmithOS v0.122.0. Engagement mode is
 `brownfield`; autonomy mode is `assisted`. Read every file listed below before
 the first task step. This is the neutral instruction core for every runtime.
 
@@ -60,7 +60,8 @@ tag creation, and release publication require human approval per action.
   (`docs/compliance/records/`).
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
 - `handoffs/`: schema-conformant `po`/`devctl` role handoffs.
-- `.datasmithos/`: read-only DataSmithOS v0.119.0 git submodule.
+- `scripts/`: source `kind: lifecycle` entry point (`scripts/lifecycle.sh`, staged to `dist/lifecycle.sh`) and contract tests (`scripts/test-lifecycle.sh`).
+- `.datasmithos/`: read-only DataSmithOS v0.122.0 git submodule.
 - `dist/`: generated release artifacts; do not hand-edit.
 
 Planning intent authority is `.datasmith/use-case-tree.yaml` (and
@@ -78,14 +79,14 @@ registration until a confirmed registry commit is recorded.
 
 ## 2. Tool-permission contour
 
-Agent-editable paths are `api/`, `internal/`, `cmd/`, `test/`, `tryout/`,
+Agent-editable paths are `api/`, `internal/`, `cmd/`, `scripts/`, `test/`, `tryout/`,
 `docs/`, `.datasmith/`, `.github/workflows/`, `release-manifest.yaml`,
 `Dockerfile`, `Makefile`, `PROJECT`, and `README.md`.
 Generated/read-only paths are `config/crd/bases/`, `config/rbac/role.yaml`,
 `dist/`, `bundle/`, and `go.sum` except through their generators.
 
 Safe unattended commands include `make build`, `make test`, `make test-unit`,
-`make lint`, `make vet`, `make generate`, `make manifests`,
+`make test-lifecycle`, `make lint`, `make vet`, `make generate`, `make manifests`,
 `make verify-generated`, and `make verify-pin-integrity`.
 Dependency upgrades, CRD compatibility changes, `make bundle`, and any RBAC or
 network-policy widening require review. Do not push images, create tags,

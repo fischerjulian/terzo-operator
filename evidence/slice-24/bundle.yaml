@@ -1,0 +1,200 @@
+summary: >
+  Completed Slice 24 (Terzo Operator v0.7.0-rc.1 DataSmithOS v0.122.0 Canon Pin
+  Upgrade [DS-29..DS-32], Release Manifest Schema v2, Executable POSIX
+  kind: lifecycle Assets, Terzo Phase-6 Governance Sync, CVE GO-2026-6974 Fix,
+  and FU-001 slice-identity Closure):
+  (1) upgraded .datasmithos submodule pin from v0.119.0 to upstream
+  DataSmithOS v0.122.0 (8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8) across all 9
+  active PIN_SURFACES and verified live tag resolution against
+  https://github.com/anynines/DataSmithOS.git;
+  (2) implemented DS-31 / DS-32 executable POSIX kind: lifecycle asset
+  scripts/lifecycle.sh (staged to dist/lifecycle.sh,
+  sha256:9576fea77a42e662d695cd63314c00fbb8119215414ad9562ffa64802ca23781)
+  supporting all seven verbs (install, upgrade, rollback, uninstall, health,
+  diagnostics, service-round-trip emitting <out>/service-round-trip.json) with
+  exact five-input invocation, offline digest/cosign verification, and zero
+  extra host tools beyond POSIX sh, kubectl, and cosign, backed by contract
+  suite scripts/test-lifecycle.sh (make test-lifecycle);
+  (3) rendered dist/install.yaml
+  (sha256:75931815b34cead23182131e37b3b0d972ff2f7978ba6056547f79e9fdda0994) and
+  dist/image-pin.terzo-operator.txt
+  (sha256:a9a7b68035ceba70a50289e9d6752bf2781987fd9b6928ffa7708a2e47427572) and
+  upgraded release-manifest.yaml to DataSmithOS v0.122.0 schema version 2
+  (v0.7.0-rc.1) with hardened make verify-release checks;
+  (4) synchronized .datasmith/use-case-tree.yaml, .datasmith/test-manifest.yaml
+  (adding lifecycle-contract and service-round-trip suites and raising M3 from
+  20/20 to 22/22), AGENTS.md, README.md, docs/architecture.md, docs/testing.md,
+  and docs/decision-log.md with c6d3c67 (T-0003 SECONDO port removal,
+  spec.readReplicas, spec.objectStore, online MVCC backup) and Terzo Phase 6
+  (746d86c);
+  (5) remediated transitive vulnerability GO-2026-6974 by upgrading
+  go.opentelemetry.io/otel/* v1.45.0 -> v1.47.0 (make vulncheck: 0
+  vulnerabilities); and
+  (6) closed FU-001 (slice-identity) by archiving the three pre-canonical
+  directories (terzo-operator-bootstrap, terzo-operator-v0.4.0, release-v0.5.0)
+  from evidence/ into docs/evidence-archive/ so 100% of evidence/<slice_id>/
+  directories map 1-to-1 to declared slices in .agentsmith/plan.md.
+changed_artifacts:
+  - .datasmithos
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .agentsmith/plan.md
+  - .github/workflows/test.yml
+  - AGENTS.md
+  - README.md
+  - Makefile
+  - go.mod
+  - go.sum
+  - scripts/lifecycle.sh
+  - scripts/test-lifecycle.sh
+  - dist/install.yaml
+  - dist/lifecycle.sh
+  - dist/image-pin.terzo-operator.txt
+  - release-manifest.yaml
+  - docs/architecture.md
+  - docs/testing.md
+  - docs/decision-log.md
+  - docs/evidence-archive/terzo-operator-bootstrap/bundle.yaml
+  - docs/evidence-archive/terzo-operator-v0.4.0/bundle.yaml
+  - docs/evidence-archive/release-v0.5.0/bundle.yaml
+  - handoffs/slice-24__po-to-devctl.yaml
+  - evidence/slice-24/bundle.yaml
+verification_result: >
+  PASS for all local and envtest DataSmithOS v0.122.0 quality gates:
+  make verify-pin-integrity passed across all 9 active PIN_SURFACES at v0.122.0
+  with live upstream tag verification (8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8);
+  make fmt-check, make vet, make lint (golangci-lint: 0 issues), make security
+  (gosec: 9 files / 2,545 lines / 0 issues), go mod verify, and make vulncheck
+  (govulncheck after otel v1.47.0 fix: 0 vulnerabilities) all passed;
+  make test-lifecycle passed POSIX sh -n, staged diff parity, all 7 DS-31/DS-32
+  lifecycle verbs, schema-v4 service-round-trip.json validation, offline cosign
+  invocation, and 6 negative-path probes; make check-coverage passed at 90.7%
+  (baseline 75.0%, tolerance 0.0%, 6/6 TestControllerUnitSuite -race subtests);
+  make test-controller and make test-race passed against envtest Kubernetes 1.37
+  at 91.0% statement coverage with race detection; make verify-generated and
+  make build succeeded cleanly; and make verify-release TAG=v0.7.0-rc.1 passed
+  schema-v2 validation, exact SHA-256 digest checks across dist/install.yaml,
+  dist/lifecycle.sh, dist/image-pin.terzo-operator.txt, and
+  evidence/slice-24/bundle.yaml, kustomize build parity, and negative-path
+  tamper/tag probes. Live Kind cluster suites (install-smoke, upgrade-smoke,
+  rollback-smoke, end-to-end-behavior, and hosted service-round-trip) are
+  recorded as SKIPPED because the local Docker daemon is stopped and new
+  v0.7.0 multi-arch operator and Terzo Phase-6 (746d86c) operand container
+  images have not yet been rebuilt or published.
+verification_command: >-
+  make verify-pin-integrity && make fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated build
+  && KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1
+limitations_or_blockers:
+  - "Docker daemon is stopped on this host, so fresh container images for controller commit c6d3c67 and Terzo Phase-6 commit 746d86c96b3674827982273dc7061aec36f5c9b2 have not yet been built or published; dist/install.yaml and dist/image-pin.terzo-operator.txt carry forward the prior host-built manager image digest (sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94) as an unsealed v0.7.0-rc.1 candidate pin until Docker/hosted CI builds and publishes the v0.7.0 multi-arch image with platform_digests."
+  - "Hosted GitHub Actions release workflow has not run for v0.7.0-rc.1, so keyless cosign .sigstore.json bundles, SBOMs, and SLSA Build L3 provenance attestations are absent locally (supply-chain-seal: gap in release-manifest.yaml)."
+  - "Live Kind cluster install-smoke, upgrade-smoke, rollback-smoke, end-to-end-behavior, and live service-round-trip (SRT) execution on published artifacts did not run locally (Docker daemon stopped); only the mock-cluster DS-31/DS-32 lifecycle contract suite (make test-lifecycle) ran locally, so no live installation PASS claim is made."
+  - "Operator-to-operator cross-version upgrade and rollback (upgrade.from, upgrade.tested_paths, upgrade.rollback_tested: false) remain pending until hosted multi-version Kind E2E runs before GA v0.7.0."
+lane: merge
+source_ref: slice-24
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+retention_class: release-lifetime
+promotion_relevance: merge-only
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-24__po-to-devctl.yaml
+  - docs/architecture.md#lifecycle-policy-defaults-ds-24
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.transport-security
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: parsed successfully with all 22 standard DataSmithOS v0.122.0 use-case codes and reviewed on 2026-12-02 for v0.7.0-rc.1
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - lifecycle-contract
+adversarial_probes:
+  - family: negative-path
+    command: ./scripts/test-lifecycle.sh
+    observed: Verified POSIX #!/bin/sh syntax, all 7 DS-31/DS-32 verbs, offline cosign verify-blob --offline=true, valid schema-v4 service-round-trip.json (all 6 canonical steps), and 6 negative-path rejections (bad verb, forbidden --previous-dir flag, missing --out, invalid infrastructure file, uninstall blocked with live Terzo instances, and tampered install.yaml digest).
+    result: pass
+  - family: negative-path
+    command: make verify-pin-integrity + stale/unprefixed/suffixed/missing/branch negative probes
+    observed: Passed on all 9 active PIN_SURFACES at DataSmithOS v0.122.0 (8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8) and exited non-zero on stale pin, unprefixed pin, suffixed pin, missing pin, .gitmodules branch key, and gitlink mismatch probes.
+    result: pass
+  - family: negative-path
+    command: KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1 (+ TAG=v9.9.9 and tampered dist/install.yaml / dist/lifecycle.sh probes)
+    observed: Passed on TAG=v0.7.0-rc.1 against schema-v2 release-manifest.yaml and exited non-zero on mismatched TAG=v9.9.9 and tampered install/lifecycle assets.
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: reconcile-safety
+    verdict: PASS
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+  - gate_id: service-round-trip
+    verdict: SKIPPED
+    skip_reason: mock contract suite (make test-lifecycle) passed locally, but live clean-cluster SRT requires Docker/Kind and rebuilt v0.7.0 images
+  - gate_id: install-smoke
+    verdict: SKIPPED
+    skip_reason: Docker daemon is stopped locally; requires Kind cluster
+  - gate_id: upgrade-smoke
+    verdict: SKIPPED
+    skip_reason: Docker daemon is stopped locally; requires Kind cluster
+  - gate_id: end-to-end-behavior
+    verdict: SKIPPED
+    skip_reason: Docker daemon is stopped locally; requires Kind cluster
+code_analysis_findings:
+  - location: dist/install.yaml:1047
+    category: bug
+    description: Prior c6d3c67 rebuild rendered controller:latest instead of a digest-pinned image in dist/install.yaml.
+    disposition: fixed
+  - location: go.mod (go.opentelemetry.io/otel/sdk v1.45.0)
+    category: bug
+    description: govulncheck reported GO-2026-6974 (AttributeValueLengthLimit bypass via U+FFFD runes) in go.opentelemetry.io/otel/sdk and trace v1.45.0.
+    disposition: fixed
+  - location: evidence/ (terzo-operator-bootstrap, terzo-operator-v0.4.0, release-v0.5.0)
+    category: convention
+    description: Three pre-canonical historical directories failed the slice-identity predicate (FU-001).
+    disposition: fixed

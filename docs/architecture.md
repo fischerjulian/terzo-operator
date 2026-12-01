@@ -56,16 +56,21 @@ default, or `Delete` when configured), which maps to the StatefulSet
 `persistentVolumeClaimRetentionPolicy.whenDeleted` setting (`whenScaled` is
 always `Retain`).
 
-The Terzo runtime binds `--server` to `127.0.0.1:<secondoPort>` because the
-SECONDO protocol is unencrypted, and binds `--flight` to
+The Terzo runtime serves Arrow Flight SQL exclusively (`--flight`, binding to
 `0.0.0.0:<flightPort>` when both `usersSecretName` and `tlsSecretName` are
-configured (or `127.0.0.1:<flightPort>` otherwise). When `usersSecretName` or
-`tlsSecretName` is set, after validating non-empty required keys (`users.txt`,
-`tls.crt`, `tls.key`), `TerzoReconciler` computes a deterministic metadata-only
-SHA-256 hex digest over the referenced `Secret` metadata (`Name`, `UID`,
-`ResourceVersion`) without hashing `Secret` data bytes and writes it to the Pod
-template annotation `database.terzo.io/secret-hash` so in-place Secret rotations
-trigger an automatic StatefulSet rollout.
+configured, or `127.0.0.1:<flightPort>` otherwise). The legacy unencrypted
+SECONDO wire protocol (`--server`, `secondoPort`, `secondoEndpoint`) has been
+removed (`T-0003`). When `spec.objectStore` is configured, the primary passes
+`--role primary --object-store <url> --cache-dir /tmp/terzo-cache`, and when
+`spec.readReplicas > 0`, the controller reconciles a stateless read-replica
+`Deployment` (`<name>-ro`, `--role replica`) and read-only `Service` (`<name>-ro`).
+When `usersSecretName`, `tlsSecretName`, or `objectStore.credentialsSecretName`
+is set, after validating non-empty required keys (`users.txt`, `tls.crt`,
+`tls.key`), `TerzoReconciler` computes a deterministic metadata-only SHA-256 hex
+digest over the referenced `Secret` metadata (`Name`, `UID`, `ResourceVersion`)
+without hashing `Secret` data bytes and writes it to the Pod template annotation
+`database.terzo.io/secret-hash` so in-place Secret rotations trigger an
+automatic rollout.
 
 The readiness chain is:
 
@@ -104,5 +109,5 @@ ratified in [docs/decision-log.md](decision-log.md),
 | 4. Bindings of a deleted instance | Cascade after verified revocation (`fixed`) | **Deferred (`not-applicable` in `v0.6.6`, `UC-CSB`/`UC-DSB` deferred).** Dedicated `ServiceBinding` resources (`UC-CSB`, `UC-DSB`) are deferred in `v0.6.6`; authentication and TLS material are supplied via externally managed `usersSecretName` and `tlsSecretName` `Secret`s. |
 | 5. Grant and revocation bounds | Three minutes each (`operator-overridable`, `record on instance: yes`) | **Deferred (`not-applicable` in `v0.6.6`, `UC-CSB`/`UC-DSB` deferred).** Deferred alongside `UC-CSB` and `UC-DSB`. Rotation of `usersSecretName` or `tlsSecretName` triggers an immediate StatefulSet rollout via `database.terzo.io/secret-hash`. |
 | 6. Binding credential scope | Least privilege; administrative commands excluded by default (`operator-overridable`, `record on instance: yes`) | **Deferred (`not-applicable` in `v0.6.6`, `UC-CSB`/`UC-DSB` deferred).** Deferred alongside `UC-CSB` and `UC-DSB`; user credentials in `usersSecretName` (`users.txt`) are provisioned externally by the operator/user. |
-| 7. Transport in binding credentials | Explicit machine-readable transport/TLS declaration (`fixed`) | **Adopted for instance endpoints (`grpc://`, `grpc+tls://`, `tcp://` in `Terzo.status`); per-binding Secret payloads deferred with `UC-CSB`.** `Terzo.status.flightEndpoint` and `Terzo.status.secondoEndpoint` publish explicit URI schemes (`grpc://<name>.<ns>.svc:<flightPort>` when unencrypted, `grpc+tls://<name>.<ns>.svc:<flightPort>` when `spec.tlsSecretName` is configured, and `tcp://<name>.<ns>.svc:<secondoPort>`), so clients never guess transport or TLS posture from port numbers alone; per-binding Secret credential payloads are deferred alongside `UC-CSB`. |
+| 7. Transport in binding credentials | Explicit machine-readable transport/TLS declaration (`fixed`) | **Adopted for instance endpoints (`grpc://`, `grpc+tls://` in `Terzo.status`); per-binding Secret payloads deferred with `UC-CSB`.** `Terzo.status.flightEndpoint` (and `Terzo.status.readEndpoint` when `spec.readReplicas > 0`) publish explicit Arrow Flight SQL URI schemes (`grpc://<name>.<ns>.svc:<flightPort>` when unencrypted, `grpc+tls://<name>.<ns>.svc:<flightPort>` when `spec.tlsSecretName` is configured), so clients never guess transport or TLS posture from port numbers alone; per-binding Secret credential payloads are deferred alongside `UC-CSB`. |
 | 8. Stuck cleanup warning | Ten minutes after deletion begins; warn and continue retrying; never drop finalizers early (`operator-overridable`, `record on instance: yes`) | **Approved `v1alpha1` waiver (`DL-004` in `docs/decision-log.md`, `handoffs/slice-21__po-to-devctl.yaml`, and `handoffs/slice-22__po-to-devctl.yaml`).** `TerzoBackup` mounts `data-<instanceName>-0` read-only (`ReadOnly: true`), `TerzoRestore` requires an explicit CR, and `terzobackup-cleanup-<name>` mounts only `/backup` and `/tmp` (never `data-<instanceName>-0`). When backup deletion is blocked by an active restore (`BackupInUseByRestore`) or a failed cleanup Job (`BackupCleanupFailed`, `Phase=Failed`, `Reason=JobFailed`), the controller immediately emits a transition-only Warning event and requeues (`requeuePrerequisiteDelay`) without ever dropping `database.terzo.io/backup-cleanup` because time elapsed; an operator-overridable 10-minute threshold timer recorded on the instance is waived in `v1alpha1` (`DL-004`) and deferred to `v1beta1`. |

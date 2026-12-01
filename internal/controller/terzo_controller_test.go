@@ -86,7 +86,8 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(container.SecurityContext.AllowPrivilegeEscalation).NotTo(BeNil())
 		Expect(*container.SecurityContext.AllowPrivilegeEscalation).To(BeFalse())
 		Expect(container.SecurityContext.Capabilities.Drop).To(ContainElement(corev1.Capability("ALL")))
-		Expect(container.Args).To(ContainElements("--flight", "127.0.0.1:50051", "--server", "127.0.0.1:1234"))
+		Expect(container.Args).To(ContainElements("--flight", "127.0.0.1:50051"))
+		Expect(container.Args).NotTo(ContainElement("--server"))
 		Expect(statefulSet.Spec.VolumeClaimTemplates).To(HaveLen(1))
 		Expect(statefulSet.Spec.VolumeClaimTemplates[0].Spec.Resources.Requests.Storage().String()).To(Equal("20Gi"))
 		Expect(statefulSet.Spec.PersistentVolumeClaimRetentionPolicy).NotTo(BeNil())
@@ -95,7 +96,8 @@ var _ = Describe("Terzo Controller", func() {
 
 		clientService := &corev1.Service{}
 		Expect(k8sClient.Get(ctx, key, clientService)).To(Succeed())
-		Expect(clientService.Spec.Ports).To(HaveLen(2))
+		Expect(clientService.Spec.Ports).To(HaveLen(1))
+		Expect(clientService.Spec.Ports[0].Name).To(Equal("flight"))
 		headless := &corev1.Service{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "basic-headless", Namespace: testNamespace}, headless)).To(Succeed())
 		Expect(headless.Spec.ClusterIP).To(Equal(corev1.ClusterIPNone))
@@ -153,7 +155,7 @@ var _ = Describe("Terzo Controller", func() {
 
 	It("mounts validated authentication and TLS material and publishes a TLS endpoint", func() {
 		key := types.NamespacedName{Name: "secure", Namespace: testNamespace}
-		users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "secure-users", Namespace: key.Namespace}, Data: map[string][]byte{"users.txt": []byte("alice:hash")}}
+		users := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "secure-users", Namespace: key.Namespace}, Data: map[string][]byte{usersSecretKey: []byte("alice:hash")}}
 		tls := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "secure-tls", Namespace: key.Namespace}, Type: corev1.SecretTypeTLS, Data: map[string][]byte{corev1.TLSCertKey: []byte("certificate"), corev1.TLSPrivateKeyKey: []byte("private-key")}}
 		Expect(k8sClient.Create(ctx, users)).To(Succeed())
 		Expect(k8sClient.Create(ctx, tls)).To(Succeed())
@@ -171,11 +173,11 @@ var _ = Describe("Terzo Controller", func() {
 		container := statefulSet.Spec.Template.Spec.Containers[0]
 		Expect(container.Args).To(ContainElements(
 			"--flight", "0.0.0.0:50051",
-			"--server", "127.0.0.1:1234",
 			"--users", "/etc/terzo/users/users.txt",
 			"--tls-cert", "/etc/terzo/tls/tls.crt",
 			"--tls-key", "/etc/terzo/tls/tls.key",
 		))
+		Expect(container.Args).NotTo(ContainElement("--server"))
 		usersMount := findVolumeMount(container.VolumeMounts, usersVolumeName)
 		Expect(usersMount).NotTo(BeNil())
 		Expect(usersMount.ReadOnly).To(BeTrue())

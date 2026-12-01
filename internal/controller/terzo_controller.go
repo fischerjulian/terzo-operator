@@ -53,10 +53,14 @@ const (
 	secretHashAnnotation           = "database.terzo.io/secret-hash"
 	dataVolumeName                 = "data"
 	tmpVolumeName                  = "tmp"
+	tmpMountPath                   = "/tmp"
 	usersVolumeName                = "users"
+	usersSecretKey                 = "users.txt"
 	tlsVolumeName                  = "tls"
+	kindService                    = "Service"
+	flightPortName                 = "flight"
+	dropAllCapability              = "ALL"
 	defaultFlightPort        int32 = 50051
-	defaultSecondoPort       int32 = 1234
 	requeuePrerequisiteDelay       = 30 * time.Second
 	requeueWorkloadDelay           = 10 * time.Second
 	requeueProgressDelay           = 5 * time.Second
@@ -74,6 +78,7 @@ type TerzoReconciler struct {
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzoes/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzoes/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -99,6 +104,18 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	if wantReadReplicas(instance) > 0 && instance.Spec.ObjectStore == nil {
+		msg := "spec.readReplicas > 0 requires spec.objectStore to be configured"
+		log.Info("reconciliation blocked by invalid prerequisite", "reason", msg)
+		if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, msg) {
+			r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+		}
+		if statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, msg); statusErr != nil {
+			return ctrl.Result{}, statusErr
+		}
+		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
+	}
+
 	secretHash, err := r.validateReferencedSecrets(ctx, instance)
 	if err != nil {
 		log.Info("reconciliation blocked by invalid prerequisite", "reason", err.Error())
@@ -117,6 +134,12 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		r.desiredClientService(instance),
 		r.desiredStatefulSet(instance, secretHash),
 	}
+	if wantReadReplicas(instance) > 0 {
+		resources = append(resources,
+			r.desiredReadReplicaService(instance),
+			r.desiredReadReplicaDeployment(instance, secretHash),
+		)
+	}
 	for _, object := range resources {
 		if err := controllerutil.SetControllerReference(instance, object, r.Scheme); err != nil {
 			return ctrl.Result{}, fmt.Errorf("set owner reference on %T: %w", object, err)
@@ -131,6 +154,16 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 	}
 
+	var readyReadReplicas int32
+	if wantReadReplicas(instance) > 0 {
+		dep := &appsv1.Deployment{}
+		depKey := types.NamespacedName{Namespace: instance.Namespace, Name: readReplicaName(instance)}
+		if err := r.Get(ctx, depKey, dep); err != nil {
+			return ctrl.Result{}, fmt.Errorf("read reconciled read-replica Deployment: %w", err)
+		}
+		readyReadReplicas = dep.Status.ReadyReplicas
+	}
+
 	statefulSet := &appsv1.StatefulSet{}
 	if err := r.Get(ctx, req.NamespacedName, statefulSet); err != nil {
 		return ctrl.Result{}, fmt.Errorf("read reconciled StatefulSet: %w", err)
@@ -139,7 +172,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if instance.Spec.Suspended {
 		suspended := isStatefulSetSuspended(statefulSet)
 		wasSuspended := instance.Status.Phase == databasev1alpha1.TerzoPhaseSuspended
-		if err := r.setSuspendedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, suspended); err != nil {
+		if err := r.setSuspendedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, suspended); err != nil {
 			return ctrl.Result{}, err
 		}
 		if suspended {
@@ -153,7 +186,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	ready := isStatefulSetReady(statefulSet, instance.Spec.Image)
 	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == instance.Spec.Image
-	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, ready); err != nil {
+	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, ready); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -190,8 +223,14 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 		name string
 		keys []string
 	}{
-		{name: instance.Spec.UsersSecretName, keys: []string{"users.txt"}},
+		{name: instance.Spec.UsersSecretName, keys: []string{usersSecretKey}},
 		{name: instance.Spec.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey}},
+	}
+	if instance.Spec.ObjectStore != nil && instance.Spec.ObjectStore.CredentialsSecretName != "" {
+		checks = append(checks, struct {
+			name string
+			keys []string
+		}{name: instance.Spec.ObjectStore.CredentialsSecretName})
 	}
 
 	hasher := sha256.New()
@@ -228,7 +267,7 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 func (r *TerzoReconciler) desiredHeadlessService(instance *databasev1alpha1.Terzo) *corev1.Service {
 	labels := labelsFor(instance)
 	return &corev1.Service{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
 		ObjectMeta: metav1.ObjectMeta{Name: headlessServiceName(instance), Namespace: instance.Namespace, Labels: labels},
 		Spec: corev1.ServiceSpec{
 			ClusterIP:  corev1.ClusterIPNone,
@@ -241,7 +280,7 @@ func (r *TerzoReconciler) desiredHeadlessService(instance *databasev1alpha1.Terz
 
 func (r *TerzoReconciler) desiredClientService(instance *databasev1alpha1.Terzo) *corev1.Service {
 	return &corev1.Service{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
 		ObjectMeta: metav1.ObjectMeta{Name: instance.Name, Namespace: instance.Namespace, Labels: labelsFor(instance)},
 		Spec: corev1.ServiceSpec{
 			Type:     serviceType(instance),
@@ -270,33 +309,45 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	fsGroupChangePolicy := corev1.FSGroupChangeOnRootMismatch
 	automountToken := false
 	terminationGracePeriod := int64(30)
-	flightPort, secondoPort := ports(instance)
+	flightPort := flightPortOf(instance)
+
+	args := []string{
+		"--db-dir", dataMountPath,
+		"--flight", flightAddress(instance, flightPort),
+	}
+	var envVars []corev1.EnvVar
+	var envFrom []corev1.EnvFromSource
+	if instance.Spec.ObjectStore != nil {
+		args = append(args,
+			"--role", "primary",
+			"--object-store", instance.Spec.ObjectStore.URL,
+			"--cache-dir", "/tmp/terzo-cache",
+		)
+		envVars, envFrom = objectStoreEnv(instance.Spec.ObjectStore)
+	}
 
 	container := corev1.Container{
 		Name:            "terzo",
 		Image:           instance.Spec.Image,
 		ImagePullPolicy: pullPolicy(instance),
-		Args: []string{
-			"--db-dir", "/var/lib/terzo",
-			"--flight", flightAddress(instance, flightPort),
-			"--server", fmt.Sprintf("127.0.0.1:%d", secondoPort),
-		},
+		Args:            args,
+		Env:             envVars,
+		EnvFrom:         envFrom,
 		Ports: []corev1.ContainerPort{
-			{Name: "flight", ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
-			{Name: "secondo", ContainerPort: secondoPort, Protocol: corev1.ProtocolTCP},
+			{Name: flightPortName, ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
 		},
 		Resources: effectiveResources(instance),
 		SecurityContext: &corev1.SecurityContext{
 			AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{dropAllCapability}},
 			ReadOnlyRootFilesystem:   &readOnlyRoot,
 			RunAsNonRoot:             &runAsNonRoot,
 			RunAsUser:                &nonRootUser,
 			RunAsGroup:               &nonRootUser,
 		},
 		VolumeMounts: []corev1.VolumeMount{
-			{Name: dataVolumeName, MountPath: "/var/lib/terzo"},
-			{Name: tmpVolumeName, MountPath: "/tmp"},
+			{Name: dataVolumeName, MountPath: dataMountPath},
+			{Name: tmpVolumeName, MountPath: tmpMountPath},
 		},
 		ReadinessProbe: tcpProbe(flightPort, 5, 5),
 		LivenessProbe:  tcpProbe(flightPort, 15, 10),
@@ -359,6 +410,124 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	}
 }
 
+func (r *TerzoReconciler) desiredReadReplicaService(instance *databasev1alpha1.Terzo) *corev1.Service {
+	labels := readReplicaLabelsFor(instance)
+	return &corev1.Service{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
+		ObjectMeta: metav1.ObjectMeta{Name: readReplicaName(instance), Namespace: instance.Namespace, Labels: labels},
+		Spec: corev1.ServiceSpec{
+			Type:     serviceType(instance),
+			Selector: labels,
+			Ports:    servicePorts(instance),
+		},
+	}
+}
+
+func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.Deployment {
+	labels := readReplicaLabelsFor(instance)
+	var podAnnotations map[string]string
+	if secretHash != "" {
+		podAnnotations = map[string]string{
+			secretHashAnnotation: secretHash,
+		}
+	}
+	replicas := wantReadReplicas(instance)
+	if instance.Spec.Suspended {
+		replicas = 0
+	}
+	nonRootUser := int64(65532)
+	readOnlyRoot := true
+	allowPrivilegeEscalation := false
+	runAsNonRoot := true
+	fsGroupChangePolicy := corev1.FSGroupChangeOnRootMismatch
+	automountToken := false
+	terminationGracePeriod := int64(30)
+	flightPort := flightPortOf(instance)
+
+	args := []string{
+		"--db-dir", dataMountPath,
+		"--role", "replica",
+		"--object-store", instance.Spec.ObjectStore.URL,
+		"--cache-dir", "/tmp/terzo-cache",
+		"--flight", flightAddress(instance, flightPort),
+	}
+	if instance.Spec.ObjectStore.ReplicaSyncMs != nil {
+		args = append(args, "--sync-ms", fmt.Sprintf("%d", *instance.Spec.ObjectStore.ReplicaSyncMs))
+	}
+	envVars, envFrom := objectStoreEnv(instance.Spec.ObjectStore)
+
+	container := corev1.Container{
+		Name:            "terzo-replica",
+		Image:           instance.Spec.Image,
+		ImagePullPolicy: pullPolicy(instance),
+		Args:            args,
+		Env:             envVars,
+		EnvFrom:         envFrom,
+		Ports: []corev1.ContainerPort{
+			{Name: flightPortName, ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
+		},
+		Resources: effectiveResources(instance),
+		SecurityContext: &corev1.SecurityContext{
+			AllowPrivilegeEscalation: &allowPrivilegeEscalation,
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{dropAllCapability}},
+			ReadOnlyRootFilesystem:   &readOnlyRoot,
+			RunAsNonRoot:             &runAsNonRoot,
+			RunAsUser:                &nonRootUser,
+			RunAsGroup:               &nonRootUser,
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: dataVolumeName, MountPath: dataMountPath},
+			{Name: tmpVolumeName, MountPath: tmpMountPath},
+		},
+		ReadinessProbe: tcpProbe(flightPort, 5, 5),
+		LivenessProbe:  tcpProbe(flightPort, 15, 10),
+	}
+
+	volumes := []corev1.Volume{
+		{Name: dataVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: tmpVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+	}
+	if instance.Spec.UsersSecretName != "" {
+		container.Args = append(container.Args, "--users", "/etc/terzo/users/users.txt")
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usersVolumeName, MountPath: "/etc/terzo/users", ReadOnly: true})
+		volumes = append(volumes, secretVolume(usersVolumeName, instance.Spec.UsersSecretName))
+	}
+	if instance.Spec.TLSSecretName != "" {
+		container.Args = append(container.Args,
+			"--tls-cert", "/etc/terzo/tls/tls.crt",
+			"--tls-key", "/etc/terzo/tls/tls.key",
+		)
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: tlsVolumeName, MountPath: "/etc/terzo/tls", ReadOnly: true})
+		volumes = append(volumes, secretVolume(tlsVolumeName, instance.Spec.TLSSecretName))
+	}
+
+	return &appsv1.Deployment{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+		ObjectMeta: metav1.ObjectMeta{Name: readReplicaName(instance), Namespace: instance.Namespace, Labels: labels},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{MatchLabels: labels},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: podAnnotations},
+				Spec: corev1.PodSpec{
+					AutomountServiceAccountToken: &automountToken,
+					SecurityContext: &corev1.PodSecurityContext{
+						RunAsNonRoot:        &runAsNonRoot,
+						RunAsUser:           &nonRootUser,
+						RunAsGroup:          &nonRootUser,
+						FSGroup:             &nonRootUser,
+						FSGroupChangePolicy: &fsGroupChangePolicy,
+						SeccompProfile:      &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+					},
+					Containers:                    []corev1.Container{container},
+					Volumes:                       volumes,
+					TerminationGracePeriodSeconds: &terminationGracePeriod,
+				},
+			},
+		},
+	}
+}
+
 func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.NamespacedName, generation int64, message string) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		status.ObservedGeneration = generation
@@ -378,13 +547,14 @@ func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.Namesp
 	})
 }
 
-func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas int32, suspended bool) error {
+func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas int32, suspended bool) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
-		flightPort, secondoPort := ports(instance)
+		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
 		status.ServiceName = instance.Name
 		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
-		status.SecondoEndpoint = fmt.Sprintf("tcp://%s.%s.svc:%d", instance.Name, instance.Namespace, secondoPort)
+		status.ReadyReadReplicas = readyReadReplicas
+		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
 		if status.EffectiveImage == "" {
 			status.EffectiveImage = instance.Spec.Image
 		}
@@ -404,14 +574,15 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 	})
 }
 
-func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas int32, ready bool) error {
+func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas int32, ready bool) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
-		flightPort, secondoPort := ports(instance)
+		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
 		status.ReadyReplicas = readyReplicas
+		status.ReadyReadReplicas = readyReadReplicas
 		status.ServiceName = instance.Name
 		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
-		status.SecondoEndpoint = fmt.Sprintf("tcp://%s.%s.svc:%d", instance.Name, instance.Namespace, secondoPort)
+		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
 		if ready || status.EffectiveImage == "" {
 			status.EffectiveImage = instance.Spec.Image
 		}
@@ -460,6 +631,8 @@ func applyConfigurationFor(object client.Object) (runtime.ApplyConfiguration, er
 	switch object.(type) {
 	case *appsv1.StatefulSet:
 		configuration = &applyappsv1.StatefulSetApplyConfiguration{}
+	case *appsv1.Deployment:
+		configuration = &applyappsv1.DeploymentApplyConfiguration{}
 	case *corev1.Service:
 		configuration = &applycorev1.ServiceApplyConfiguration{}
 	default:
@@ -483,7 +656,11 @@ func (r *TerzoReconciler) requestsForSecret(ctx context.Context, object client.O
 	requests := make([]reconcile.Request, 0)
 	for i := range instances.Items {
 		instance := &instances.Items[i]
-		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name {
+		objSecret := ""
+		if instance.Spec.ObjectStore != nil {
+			objSecret = instance.Spec.ObjectStore.CredentialsSecretName
+		}
+		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(instance)})
 		}
 	}
@@ -495,6 +672,7 @@ func (r *TerzoReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&databasev1alpha1.Terzo{}).
 		Owns(&appsv1.StatefulSet{}).
+		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecret)).
 		Named("terzo").
@@ -510,25 +688,61 @@ func labelsFor(instance *databasev1alpha1.Terzo) map[string]string {
 	}
 }
 
-func headlessServiceName(instance *databasev1alpha1.Terzo) string { return instance.Name + "-headless" }
+func readReplicaLabelsFor(instance *databasev1alpha1.Terzo) map[string]string {
+	labels := labelsFor(instance)
+	labels["database.terzo.io/role"] = "replica"
+	return labels
+}
 
-func ports(instance *databasev1alpha1.Terzo) (int32, int32) {
+func headlessServiceName(instance *databasev1alpha1.Terzo) string { return instance.Name + "-headless" }
+func readReplicaName(instance *databasev1alpha1.Terzo) string     { return instance.Name + "-ro" }
+
+func wantReadReplicas(instance *databasev1alpha1.Terzo) int32 {
+	if instance.Spec.ReadReplicas == nil || *instance.Spec.ReadReplicas <= 0 {
+		return 0
+	}
+	return *instance.Spec.ReadReplicas
+}
+
+func readReplicaEndpoint(instance *databasev1alpha1.Terzo, flightPort int32) string {
+	if wantReadReplicas(instance) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), readReplicaName(instance), instance.Namespace, flightPort)
+}
+
+func objectStoreEnv(cfg *databasev1alpha1.TerzoObjectStoreSpec) ([]corev1.EnvVar, []corev1.EnvFromSource) {
+	var envVars []corev1.EnvVar
+	if cfg.Endpoint != "" {
+		envVars = append(envVars, corev1.EnvVar{Name: "TERZO_S3_ENDPOINT", Value: cfg.Endpoint})
+	}
+	if cfg.Region != "" {
+		envVars = append(envVars, corev1.EnvVar{Name: "TERZO_S3_REGION", Value: cfg.Region})
+	}
+	if cfg.AllowHTTP {
+		envVars = append(envVars, corev1.EnvVar{Name: "TERZO_S3_ALLOW_HTTP", Value: "true"})
+	}
+	var envFrom []corev1.EnvFromSource
+	if cfg.CredentialsSecretName != "" {
+		envFrom = append(envFrom, corev1.EnvFromSource{
+			SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: cfg.CredentialsSecretName}},
+		})
+	}
+	return envVars, envFrom
+}
+
+func flightPortOf(instance *databasev1alpha1.Terzo) int32 {
 	flightPort := instance.Spec.FlightPort
 	if flightPort == 0 {
 		flightPort = defaultFlightPort
 	}
-	secondoPort := instance.Spec.SecondoPort
-	if secondoPort == 0 {
-		secondoPort = defaultSecondoPort
-	}
-	return flightPort, secondoPort
+	return flightPort
 }
 
 func servicePorts(instance *databasev1alpha1.Terzo) []corev1.ServicePort {
-	flightPort, secondoPort := ports(instance)
+	flightPort := flightPortOf(instance)
 	return []corev1.ServicePort{
-		{Name: "flight", Port: flightPort, Protocol: corev1.ProtocolTCP},
-		{Name: "secondo", Port: secondoPort, Protocol: corev1.ProtocolTCP},
+		{Name: flightPortName, Port: flightPort, Protocol: corev1.ProtocolTCP},
 	}
 }
 

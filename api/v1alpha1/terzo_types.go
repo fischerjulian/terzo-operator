@@ -67,6 +67,38 @@ type TerzoServiceSpec struct {
 	Type corev1.ServiceType `json:"type,omitempty"`
 }
 
+// TerzoObjectStoreSpec configures a shared cloud or POSIX object_store
+// (s3://, gs://, az://, file://) for Tier-2 Parquet segments and versioned
+// Tier-1 catalog snapshots shared between the primary and stateless read replicas.
+type TerzoObjectStoreSpec struct {
+	// URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+	// az://container/prefix, or file:///mnt/shared).
+	// +kubebuilder:validation:MinLength=1
+	URL string `json:"url"`
+
+	// Endpoint overrides the S3-compatible endpoint (e.g. http://minio:9000).
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// Region sets the cloud region (e.g. us-east-1).
+	// +optional
+	Region string `json:"region,omitempty"`
+
+	// CredentialsSecretName references a Secret containing cloud credentials
+	// (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+	// +optional
+	CredentialsSecretName string `json:"credentialsSecretName,omitempty"`
+
+	// AllowHTTP permits plain HTTP connections (for in-cluster MinIO / development).
+	// +optional
+	AllowHTTP bool `json:"allowHTTP,omitempty"`
+
+	// ReplicaSyncMs sets the catalog polling interval in milliseconds on read replicas.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ReplicaSyncMs *int64 `json:"replicaSyncMs,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -104,11 +136,16 @@ type TerzoSpec struct {
 	// +kubebuilder:default:=50051
 	FlightPort int32 `json:"flightPort,omitempty"`
 
-	// SecondoPort is the SECONDO-compatible protocol port.
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=65535
-	// +kubebuilder:default:=1234
-	SecondoPort int32 `json:"secondoPort,omitempty"`
+	// ReadReplicas is the number of stateless read-only Arrow Flight SQL replica
+	// Pods serving queries from the shared objectStore (requires spec.objectStore).
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ReadReplicas *int32 `json:"readReplicas,omitempty"`
+
+	// ObjectStore configures shared Tier-2 Parquet storage and catalog snapshot
+	// publishing (s3://, gs://, az://, file://) for stateless read replicas.
+	// +optional
+	ObjectStore *TerzoObjectStoreSpec `json:"objectStore,omitempty"`
 
 	// UsersSecretName references a Secret containing a users.txt key generated
 	// with `terzo --passwd`. When omitted, Terzo serves without authentication.
@@ -134,17 +171,21 @@ type TerzoStatus struct {
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
-	// ReadyReplicas is the number of ready Terzo Pods.
+	// ReadyReplicas is the number of ready primary Terzo Pods.
 	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
+
+	// ReadyReadReplicas is the number of ready stateless read-replica Pods.
+	ReadyReadReplicas int32 `json:"readyReadReplicas,omitempty"`
 
 	// ServiceName is the client-facing Kubernetes Service.
 	ServiceName string `json:"serviceName,omitempty"`
 
-	// FlightEndpoint is the in-cluster Arrow Flight SQL endpoint.
+	// FlightEndpoint is the in-cluster Arrow Flight SQL primary endpoint.
 	FlightEndpoint string `json:"flightEndpoint,omitempty"`
 
-	// SecondoEndpoint is the in-cluster SECONDO protocol endpoint.
-	SecondoEndpoint string `json:"secondoEndpoint,omitempty"`
+	// ReadEndpoint is the in-cluster Arrow Flight SQL read-replica endpoint
+	// (<name>-ro.<namespace>.svc:<flightPort>) when spec.readReplicas > 0.
+	ReadEndpoint string `json:"readEndpoint,omitempty"`
 
 	// EffectiveImage reports the converged StatefulSet workload image (or the
 	// initial requested image before first readiness).

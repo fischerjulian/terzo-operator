@@ -63,6 +63,7 @@ func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
 			&databasev1alpha1.TerzoBackup{},
 			&databasev1alpha1.TerzoRestore{},
 			&appsv1.StatefulSet{},
+			&appsv1.Deployment{},
 			&batchv1.Job{},
 		).
 		Build()
@@ -109,6 +110,7 @@ func countEventsContaining(evts []string, substr string) int {
 
 func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoCreateSecretRotationAndReady", testUnitTerzoCreateAndSecretRotation)
+	t.Run("TerzoReadReplicasAndObjectStore", testUnitTerzoReadReplicasAndObjectStore)
 	t.Run("TerzoStopAndStartInstance_UC_SSI", testUnitTerzoStopAndStart)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
@@ -134,7 +136,6 @@ func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 			Image:           unitTerzoImage,
 			ImagePullPolicy: corev1.PullAlways,
 			FlightPort:      50051,
-			SecondoPort:     1234,
 			UsersSecretName: "unit-users",
 			TLSSecretName:   "unit-tls",
 			Service:         databasev1alpha1.TerzoServiceSpec{Type: corev1.ServiceTypeNodePort},
@@ -154,12 +155,12 @@ func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 
 	usersSecret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "unit-users", Namespace: unitNamespace, UID: "uid-users"},
-		Data:       map[string][]byte{"users.txt": {}},
+		Data:       map[string][]byte{usersSecretKey: {}},
 	}
 	mustNoErr(t, cl.Create(ctx, usersSecret))
 	mustReconcile(t, reconciler, key, requeuePrerequisiteDelay)
 
-	usersSecret.Data["users.txt"] = []byte("alice:hash")
+	usersSecret.Data[usersSecretKey] = []byte("alice:hash")
 	mustNoErr(t, cl.Update(ctx, usersSecret))
 	tlsSecret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "unit-tls", Namespace: unitNamespace, UID: "uid-tls"},
@@ -741,5 +742,137 @@ func testUnitTerzoRestoreLifecycle(t *testing.T) {
 	}
 	if err := cl.Get(ctx, types.NamespacedName{Name: restoreJobName(termRstKey.Name), Namespace: unitNamespace}, &batchv1.Job{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("expected no restore Job for terminating backup, got err=%v", err)
+	}
+}
+
+func testUnitTerzoReadReplicasAndObjectStore(t *testing.T) {
+	ctx := context.Background()
+	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
+	reconciler := &TerzoReconciler{
+		Client:   cl,
+		Scheme:   scheme,
+		Recorder: recorder,
+	}
+
+	replicas := int32(2)
+	syncMs := int64(100)
+	key := types.NamespacedName{Name: "ro-terzo", Namespace: unitNamespace}
+	instance := &databasev1alpha1.Terzo{
+		ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace, Generation: 1},
+		Spec: databasev1alpha1.TerzoSpec{
+			Image:        unitTerzoImage,
+			ReadReplicas: &replicas,
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, instance))
+	// Missing spec.objectStore -> Degraded with PrerequisiteMissing
+	mustReconcile(t, reconciler, key, requeuePrerequisiteDelay)
+	mustNoErr(t, cl.Get(ctx, key, instance))
+	if instance.Status.Phase != databasev1alpha1.TerzoPhaseDegraded {
+		t.Fatalf("expected Degraded when readReplicas > 0 without objectStore, got %s", instance.Status.Phase)
+	}
+
+	// Attach S3/MinIO objectStore + credentials secret + auth/TLS secrets
+	s3Secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "s3-creds", Namespace: unitNamespace, UID: "uid-s3"},
+		Data:       map[string][]byte{"AWS_ACCESS_KEY_ID": []byte("minio"), "AWS_SECRET_ACCESS_KEY": []byte("minio123")},
+	}
+	usersSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "ro-users", Namespace: unitNamespace, UID: "uid-ro-users"},
+		Data:       map[string][]byte{usersSecretKey: []byte("alice:hash")},
+	}
+	tlsSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "ro-tls", Namespace: unitNamespace, UID: "uid-ro-tls"},
+		Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert"), corev1.TLSPrivateKeyKey: []byte("key")},
+	}
+	mustNoErr(t, cl.Create(ctx, s3Secret))
+	mustNoErr(t, cl.Create(ctx, usersSecret))
+	mustNoErr(t, cl.Create(ctx, tlsSecret))
+
+	instance.Spec.UsersSecretName = usersSecret.Name
+	instance.Spec.TLSSecretName = tlsSecret.Name
+	instance.Spec.ObjectStore = &databasev1alpha1.TerzoObjectStoreSpec{
+		URL:                   "s3://terzo-data/prod",
+		Endpoint:              "http://minio.default.svc:9000",
+		Region:                "us-east-1",
+		CredentialsSecretName: s3Secret.Name,
+		AllowHTTP:             true,
+		ReplicaSyncMs:         &syncMs,
+	}
+	mustNoErr(t, cl.Update(ctx, instance))
+	mustReconcile(t, reconciler, key, requeueWorkloadDelay)
+
+	// Verify secret watch maps S3 credentials secret back to instance
+	if reqs := reconciler.requestsForSecret(ctx, s3Secret); len(reqs) != 1 || reqs[0].NamespacedName != key {
+		t.Fatalf("expected requestsForSecret to match s3-creds, got %v", reqs)
+	}
+
+	// Verify primary StatefulSet has --role primary --object-store ... and NO --server
+	sts := &appsv1.StatefulSet{}
+	mustNoErr(t, cl.Get(ctx, key, sts))
+	primaryArgs := strings.Join(sts.Spec.Template.Spec.Containers[0].Args, " ")
+	if !strings.Contains(primaryArgs, "--role primary --object-store s3://terzo-data/prod") {
+		t.Fatalf("unexpected primary args: %s", primaryArgs)
+	}
+	if strings.Contains(primaryArgs, "--server") {
+		t.Fatalf("legacy --server flag must not be present: %s", primaryArgs)
+	}
+
+	// Verify read-replica Deployment and -ro Service exist with --role replica
+	roKey := types.NamespacedName{Name: readReplicaName(instance), Namespace: unitNamespace}
+	dep := &appsv1.Deployment{}
+	mustNoErr(t, cl.Get(ctx, roKey, dep))
+	if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 2 {
+		t.Fatalf("expected 2 read replicas, got %v", dep.Spec.Replicas)
+	}
+	roArgs := strings.Join(dep.Spec.Template.Spec.Containers[0].Args, " ")
+	if !strings.Contains(roArgs, "--role replica --object-store s3://terzo-data/prod") || !strings.Contains(roArgs, "--sync-ms 100") {
+		t.Fatalf("unexpected read-replica args: %s", roArgs)
+	}
+	roSvc := &corev1.Service{}
+	mustNoErr(t, cl.Get(ctx, roKey, roSvc))
+	if len(roSvc.Spec.Ports) != 1 || roSvc.Spec.Ports[0].Name != "flight" {
+		t.Fatalf("expected single flight port on -ro Service, got %+v", roSvc.Spec.Ports)
+	}
+
+	// Simulate primary + read replicas becoming ready
+	sts.Status.ObservedGeneration = sts.Generation
+	sts.Status.Replicas = 1
+	sts.Status.ReadyReplicas = 1
+	sts.Status.CurrentReplicas = 1
+	mustNoErr(t, cl.Status().Update(ctx, sts))
+	dep.Status.ReadyReplicas = 2
+	mustNoErr(t, cl.Status().Update(ctx, dep))
+	mustReconcile(t, reconciler, key, 0)
+
+	mustNoErr(t, cl.Get(ctx, key, instance))
+	if instance.Status.ReadEndpoint != "grpc+tls://ro-terzo-ro.default.svc:50051" || instance.Status.ReadyReadReplicas != 2 {
+		t.Fatalf("unexpected read-replica status: endpoint=%q ready=%d", instance.Status.ReadEndpoint, instance.Status.ReadyReadReplicas)
+	}
+
+	// Suspend scales both primary and read replicas to 0
+	instance.Spec.Suspended = true
+	mustNoErr(t, cl.Update(ctx, instance))
+	mustReconcile(t, reconciler, key, requeueWorkloadDelay)
+	mustNoErr(t, cl.Get(ctx, roKey, dep))
+	if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 0 {
+		t.Fatalf("expected read replicas scaled to 0 when suspended, got %v", dep.Spec.Replicas)
+	}
+
+	// Online MVCC redb backup command when DatabaseName is specified
+	bkpReconciler := &TerzoBackupReconciler{Client: cl, Scheme: scheme, Recorder: recorder}
+	onlineBkp := &databasev1alpha1.TerzoBackup{
+		ObjectMeta: metav1.ObjectMeta{Name: "online-snap", Namespace: unitNamespace},
+		Spec: databasev1alpha1.TerzoBackupSpec{
+			InstanceName:     instance.Name,
+			StorageClaimName: unitBackupPVCName,
+			DatabaseName:     "BERLINTEST",
+		},
+	}
+	job := bkpReconciler.desiredBackupJob(onlineBkp, instance)
+	cmd := strings.Join(job.Spec.Template.Spec.Containers[0].Command, " ")
+	if !strings.Contains(cmd, "backup database to '/tmp/online-snap.redb'") {
+		t.Fatalf("expected online backup database command, got %s", cmd)
 	}
 }

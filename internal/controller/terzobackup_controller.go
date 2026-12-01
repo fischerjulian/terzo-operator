@@ -314,13 +314,20 @@ func (r *TerzoBackupReconciler) desiredBackupCleanupJob(
 func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoBackup, instance *databasev1alpha1.Terzo) *batchv1.Job {
 	labels := labelsForBackup(backup)
 	artifactPath := backupArtifactPath(backup.Name)
+	script := fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath)
+	if backup.Spec.DatabaseName != "" {
+		script = fmt.Sprintf(
+			"terzo --db-dir %s -q -c \"open database %s\" -c \"backup database to '/tmp/%s.redb'\" && tar -czf %s -C /tmp %s.redb",
+			dataMountPath, backup.Spec.DatabaseName, backup.Name, artifactPath, backup.Name,
+		)
+	}
 	return buildRestrictedDataJob(
 		backupJobName(backup.Name),
 		backup.Namespace,
 		labels,
 		instance,
 		"backup",
-		shellCommand(fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath)),
+		shellCommand(script),
 		backup.Spec.InstanceName,
 		true,
 		backup.Spec.StorageClaimName,
@@ -528,7 +535,7 @@ func buildRestrictedDataJob(
 	}
 	volumeMounts = append(volumeMounts,
 		corev1.VolumeMount{Name: backupVolumeName, MountPath: backupMountPath, ReadOnly: backupReadOnly},
-		corev1.VolumeMount{Name: tmpVolumeName, MountPath: "/tmp"},
+		corev1.VolumeMount{Name: tmpVolumeName, MountPath: tmpMountPath},
 	)
 	volumes = append(volumes,
 		corev1.Volume{
@@ -571,7 +578,7 @@ func buildRestrictedDataJob(
 						Resources:       effectiveResources(instance),
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: &allowPrivilegeEscalation,
-							Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+							Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{dropAllCapability}},
 							ReadOnlyRootFilesystem:   &readOnlyRoot,
 							RunAsNonRoot:             &runAsNonRoot,
 							RunAsUser:                &nonRootUser,

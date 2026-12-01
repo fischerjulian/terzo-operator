@@ -14,7 +14,7 @@ The current `v1alpha1` scope (`v0.6.6`) creates:
   that scales the StatefulSet to zero replicas while retaining `data-<name>-0`
   (`Phase=Suspended`, `Reason=InstanceSuspended`) and resumes back to `Ready`;
 - an internal headless Service and a client-facing Service;
-- Arrow Flight SQL and SECONDO-compatible endpoints;
+- Arrow Flight SQL endpoint (`flightEndpoint`) and optional stateless read-replica endpoint (`readEndpoint`, `<name>-ro`);
 - optional user authentication and Flight SQL TLS from existing Secrets, with
   automatic StatefulSet rollout on Secret rotation via a deterministic
   metadata-only SHA-256 `database.terzo.io/secret-hash` Pod template annotation
@@ -104,10 +104,9 @@ kubectl get terzo -n databases
 kubectl describe terzo city-mobility -n databases
 ```
 
-The in-cluster endpoints are:
+The in-cluster endpoint is:
 
-- `grpc://city-mobility.databases.svc:50051` for Arrow Flight SQL;
-- `tcp://city-mobility.databases.svc:1234` for the SECONDO protocol.
+- `grpc://city-mobility.databases.svc:50051` for Arrow Flight SQL (and `grpc://city-mobility-ro.databases.svc:50051` when `spec.readReplicas > 0` with `spec.objectStore`).
 
 The `Available=True` condition means that Kubernetes reports one ready Pod. The
 Pod readiness probe checks the Flight TCP listener; semantic database readiness
@@ -216,11 +215,13 @@ default, or `Delete` when explicitly configured).
   default, or `Delete` when explicitly configured; `whenScaled` is always
   `Retain`).
 - Image, resource, port, authentication, TLS, and Service-type changes reconcile in place.
-- Default storage is `10Gi`; default ports are `50051` and `1234`.
-- `--server` always binds to `127.0.0.1:<secondoPort>` (because SECONDO is
-  unencrypted); `--flight` binds to `0.0.0.0:<flightPort>` when both
-  `usersSecretName` and `tlsSecretName` are configured, and `127.0.0.1:<flightPort>`
-  otherwise.
+- Default storage is `10Gi`; default Arrow Flight SQL port is `50051`.
+- `--flight` binds to `0.0.0.0:<flightPort>` when both `usersSecretName` and
+  `tlsSecretName` are configured, and `127.0.0.1:<flightPort>` otherwise.
+- When `spec.objectStore` and `spec.readReplicas > 0` are configured, the
+  operator reconciles a stateless read-replica `Deployment` and `<name>-ro`
+  `Service` serving read-only Arrow Flight SQL from shared `object_store`
+  snapshots and a local NVMe cache.
 - Default resource requests are `100m` CPU and `256Mi` memory; limits are `1`
   CPU and `1Gi` memory. Values supplied in the CR override these defaults.
 - The Terzo workload and backup/restore Job containers run as UID/GID `65532`,

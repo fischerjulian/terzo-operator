@@ -64,6 +64,12 @@ type TerzoBackupSpec struct {
 	// +kubebuilder:default:=Retain
 	// +optional
 	DeletionPolicy TerzoBackupDeletionPolicy `json:"deletionPolicy,omitempty"`
+
+	// DatabaseName, when set, exports a transactionally consistent online redb
+	// MVCC snapshot of the named database (`backup database to ...`) before
+	// archiving it to /backup/<name>.tar.gz. When omitted, archives /var/lib/terzo.
+	// +optional
+	DatabaseName string `json:"databaseName,omitempty"`
 }
 
 // TerzoBackupStatus defines the observed state of TerzoBackup.

@@ -52,6 +52,12 @@ spec:
           spec:
             description: TerzoBackupSpec defines the desired state of TerzoBackup.
             properties:
+              databaseName:
+                description: |-
+                  DatabaseName, when set, exports a transactionally consistent online redb
+                  MVCC snapshot of the named database (`backup database to ...`) before
+                  archiving it to /backup/<name>.tar.gz. When omitted, archives /var/lib/terzo.
+                type: string
               deletionPolicy:
                 default: Retain
                 description: |-

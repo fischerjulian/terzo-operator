@@ -73,6 +73,49 @@ spec:
                 - Never
                 - IfNotPresent
                 type: string
+              objectStore:
+                description: |-
+                  ObjectStore configures shared Tier-2 Parquet storage and catalog snapshot
+                  publishing (s3://, gs://, az://, file://) for stateless read replicas.
+                properties:
+                  allowHTTP:
+                    description: AllowHTTP permits plain HTTP connections (for in-cluster
+                      MinIO / development).
+                    type: boolean
+                  credentialsSecretName:
+                    description: |-
+                      CredentialsSecretName references a Secret containing cloud credentials
+                      (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                    type: string
+                  endpoint:
+                    description: Endpoint overrides the S3-compatible endpoint (e.g.
+                      http://minio:9000).
+                    type: string
+                  region:
+                    description: Region sets the cloud region (e.g. us-east-1).
+                    type: string
+                  replicaSyncMs:
+                    description: ReplicaSyncMs sets the catalog polling interval in
+                      milliseconds on read replicas.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  url:
+                    description: |-
+                      URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                      az://container/prefix, or file:///mnt/shared).
+                    minLength: 1
+                    type: string
+                required:
+                - url
+                type: object
+              readReplicas:
+                description: |-
+                  ReadReplicas is the number of stateless read-only Arrow Flight SQL replica
+                  Pods serving queries from the shared objectStore (requires spec.objectStore).
+                format: int32
+                minimum: 0
+                type: integer
               resources:
                 description: Resources declares CPU and memory requests and limits
                   for Terzo.
@@ -133,13 +176,6 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
-              secondoPort:
-                default: 1234
-                description: SecondoPort is the SECONDO-compatible protocol port.
-                format: int32
-                maximum: 65535
-                minimum: 1
-                type: integer
               service:
                 description: Service configures the client-facing Service.
                 properties:
@@ -273,7 +309,8 @@ spec:
                   initial requested image before first readiness).
                 type: string
               flightEndpoint:
-                description: FlightEndpoint is the in-cluster Arrow Flight SQL endpoint.
+                description: FlightEndpoint is the in-cluster Arrow Flight SQL primary
+                  endpoint.
                 type: string
               observedGeneration:
                 description: ObservedGeneration is the latest generation reconciled
@@ -289,13 +326,20 @@ spec:
                 - Suspended
                 - Degraded
                 type: string
-              readyReplicas:
-                description: ReadyReplicas is the number of ready Terzo Pods.
+              readEndpoint:
+                description: |-
+                  ReadEndpoint is the in-cluster Arrow Flight SQL read-replica endpoint
+                  (<name>-ro.<namespace>.svc:<flightPort>) when spec.readReplicas > 0.
+                type: string
+              readyReadReplicas:
+                description: ReadyReadReplicas is the number of ready stateless read-replica
+                  Pods.
                 format: int32
                 type: integer
-              secondoEndpoint:
-                description: SecondoEndpoint is the in-cluster SECONDO protocol endpoint.
-                type: string
+              readyReplicas:
+                description: ReadyReplicas is the number of ready primary Terzo Pods.
+                format: int32
+                type: integer
               serviceName:
                 description: ServiceName is the client-facing Kubernetes Service.
                 type: string

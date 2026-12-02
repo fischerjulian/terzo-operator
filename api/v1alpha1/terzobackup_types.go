@@ -66,8 +66,11 @@ type TerzoBackupSpec struct {
 	DeletionPolicy TerzoBackupDeletionPolicy `json:"deletionPolicy,omitempty"`
 
 	// DatabaseName, when set, exports a transactionally consistent online redb
-	// MVCC snapshot of the named database (`backup database to ...`) before
-	// archiving it to /backup/<name>.tar.gz. When omitted, archives /var/lib/terzo.
+	// MVCC snapshot of the named database (`backup database to ...`) into
+	// <DATABASE>/data.redb inside /backup/<name>.tar.gz so TerzoRestore restores
+	// it directly. When omitted, archives /var/lib/terzo.
+	// +kubebuilder:validation:Pattern="^[A-Za-z][A-Za-z0-9_]*$"
+	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	DatabaseName string `json:"databaseName,omitempty"`
 }

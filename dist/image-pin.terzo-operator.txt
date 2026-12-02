@@ -1,1 +1,2 @@
-ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
+linux/arm64 sha256:639de2865880f4e3d8b6ff56445a9461c4c895ac8e3deb2d04d66c15ce996f6d

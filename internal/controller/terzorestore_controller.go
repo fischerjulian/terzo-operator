@@ -185,7 +185,7 @@ func (r *TerzoRestoreReconciler) desiredRestoreJob(
 		labels,
 		instance,
 		"restore",
-		shellCommand(fmt.Sprintf("tar -xzf %s -C %s", backup.Status.ArtifactPath, dataMountPath)),
+		shellCommand(fmt.Sprintf("tar --no-overwrite-dir --no-same-owner --no-same-permissions -m -xzf %s -C %s", backup.Status.ArtifactPath, dataMountPath)),
 		restore.Spec.InstanceName,
 		false,
 		backup.Spec.StorageClaimName,

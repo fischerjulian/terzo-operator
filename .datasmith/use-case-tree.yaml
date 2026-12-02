@@ -199,12 +199,15 @@ use_cases:
     meaning: Persistent data needs a recoverable artifact before production use.
     service_design: >
       A namespaced TerzoBackup CR (with immutable spec.instanceName and
-      spec.storageClaimName enforced via // IRREVERSIBLE: + CEL XValidation)
-      reconciles an owned restricted batch/v1 Job that mounts the instance PVC
-      (data-<instanceName>-0) read-only at /var/lib/terzo and the backup PVC at
-      /backup, archiving either the database directory or, when
-      spec.databaseName is set, an online consistent redb MVCC snapshot
-      (`backup database to`) to /backup/<backupName>.tar.gz and publishing
+      spec.storageClaimName enforced via // IRREVERSIBLE: + CEL XValidation,
+      plus OpenAPI pattern ^[A-Za-z][A-Za-z0-9_]*$ on optional
+      spec.databaseName) reconciles an owned restricted batch/v1 Job that
+      mounts the backup PVC at /backup and the instance PVC
+      (data-<instanceName>-0) at /var/lib/terzo (read-only for filesystem
+      archives; writable for /var/lib/terzo/.locks when spec.databaseName is
+      set so `backup database to` exports a transactionally consistent online
+      redb MVCC snapshot packaged as <DATABASE>/data.redb inside
+      /backup/<backupName>.tar.gz for seamless TerzoRestore) and publishes
       status phase, conditions, artifactPath, and completedAt.
     implementation_refs:
       - api/v1alpha1/terzobackup_types.go
@@ -412,7 +415,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-24/bundle.yaml
+      - evidence/slice-25/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -447,32 +450,36 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-24/bundle.yaml
+      - evidence/slice-25/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
       path: use-cases/standard/product-delivery-to-production.md
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
-    realization_status: partial
-    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v2 release manifests, executable kind: lifecycle assets, and honest scaffolding-vs-production claims."
+    realization_status: usable
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v2 release manifests, executable kind: lifecycle assets, verified clean-cluster SRT and E2E proof, and a tag-only hosted release workflow."
     service_design: >
       Delivered under the operator-sdk-go-v1 stack triplet with schema-v2
       release-manifest.yaml (DS-31/DS-32), dist/install.yaml, executable
-      POSIX dist/lifecycle.sh (all seven verbs including service-round-trip),
-      dist/image-pin.terzo-operator.txt, make verify-release,
-      .datasmith/test-manifest.yaml, and per-slice evidence bundles in
-      evidence/slice-*/bundle.yaml while explicitly declaring development
-      service-class limits and unsealed local supply-chain stages.
+      POSIX dist/lifecycle.sh (all seven verbs including live-verified
+      service-round-trip), dist/image-pin.terzo-operator.txt (with
+      platform_digests), SHA-pinned .github/workflows/release.yml (multi-arch
+      Buildx, SPDX SBOM, SLSA Build L3, keyless Cosign .sigstore.json), make
+      verify-release, .datasmith/test-manifest.yaml, and schema-v4 evidence
+      bundles in evidence/slice-*/bundle.yaml while explicitly declaring
+      development service-class limits and pending hosted tag publication.
     implementation_refs:
       - Makefile
       - scripts/lifecycle.sh
+      - .github/workflows/release.yml
       - release-manifest.yaml
       - dist/install.yaml
       - dist/lifecycle.sh
+      - dist/image-pin.terzo-operator.txt
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-24/bundle.yaml
+      - evidence/slice-25/bundle.yaml
 notes:
   - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.7.0-rc.1.
-  - Kind E2E upgrade-smoke, rollback-smoke, and live cluster service-round-trip require Docker/Kind and rebuilt v0.7.0 operator and Terzo Phase-6 operand images before GA promotion.
+  - Clean-cluster Kind dist/lifecycle.sh SRT, full Ginkgo E2E (3/3 PASS), live Phase-6 online MVCC TerzoBackup/TerzoRestore, and cross-version v0.6.6 -> v0.7.0-rc.1 -> v0.6.6 -> v0.7.0-rc.1 verification passed locally on linux/arm64; hosted GitHub Actions tag release publication (.github/workflows/release.yml) remains pending to publish multi-arch linux/amd64+linux/arm64 images, SBOM, SLSA L3 provenance, and keyless Cosign .sigstore.json bundles.

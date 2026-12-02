@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -314,11 +315,13 @@ func (r *TerzoBackupReconciler) desiredBackupCleanupJob(
 func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoBackup, instance *databasev1alpha1.Terzo) *batchv1.Job {
 	labels := labelsForBackup(backup)
 	artifactPath := backupArtifactPath(backup.Name)
+	dataReadOnly := backup.Spec.DatabaseName == ""
 	script := fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath)
 	if backup.Spec.DatabaseName != "" {
+		dbUpper := strings.ToUpper(backup.Spec.DatabaseName)
 		script = fmt.Sprintf(
-			"terzo --db-dir %s -q -c \"open database %s\" -c \"backup database to '/tmp/%s.redb'\" && tar -czf %s -C /tmp %s.redb",
-			dataMountPath, backup.Spec.DatabaseName, backup.Name, artifactPath, backup.Name,
+			"mkdir -p /tmp/stage/%s && terzo --db-dir %s -q -c \"open database %s\" -c \"backup database to '/tmp/stage/%s/data.redb'\" && tar -czf %s -C /tmp/stage %s",
+			dbUpper, dataMountPath, backup.Spec.DatabaseName, dbUpper, artifactPath, dbUpper,
 		)
 	}
 	return buildRestrictedDataJob(
@@ -329,7 +332,7 @@ func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoB
 		"backup",
 		shellCommand(script),
 		backup.Spec.InstanceName,
-		true,
+		dataReadOnly,
 		backup.Spec.StorageClaimName,
 		false,
 	)

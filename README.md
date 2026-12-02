@@ -273,13 +273,15 @@ make verify-release TAG=v0.7.0-rc.1
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
 and `dist/image-pin.terzo-operator.txt` alongside schema-v2
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-24/bundle.yaml](evidence/slice-24/bundle.yaml) (`make verify-release`
+[evidence/slice-25/bundle.yaml](evidence/slice-25/bundle.yaml) (`make verify-release`
 verifies schema version 2, all seven `DS-31` lifecycle verbs, offline `image-pin`
-content parity, `dist/lifecycle.sh` POSIX syntax and shebang, exact SHA-256
-digests across all listed release assets including `evidence_ref`, fresh
+and `platform_digests` content parity, `dist/lifecycle.sh` POSIX syntax and shebang,
+exact SHA-256 digests across all listed release assets including `evidence_ref`, fresh
 `kustomize build` parity for `dist/install.yaml`, and
 `kubectl apply --dry-run=client` when a cluster is reachable); they do not push
-an image, create a tag, or publish a release.
+an image, create a tag, or publish a release. Tagged releases are built, attested
+(SPDX SBOM + SLSA Build L3), and signed (keyless Cosign `.sigstore.json`) by
+[.github/workflows/release.yml](.github/workflows/release.yml).
 
 ## DataSmithOS
 

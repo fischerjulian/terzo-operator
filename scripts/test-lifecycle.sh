@@ -72,7 +72,7 @@ artifacts:
 components:
   - name: terzo
     version: "0.1.0"
-    digest: sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
+    digest: sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
     role: operand
 EOF
 
@@ -93,8 +93,8 @@ chmod +x "$MOCKBIN/cosign"
 cat > "$MOCKBIN/kubectl" <<EOF
 #!/bin/sh
 case " \$* " in
-  *" -o jsonpath={.items[0].status.containerStatuses[0].imageID} "*)
-    printf 'ghcr.io/fischerjulian/terzo-operator@%s' "$PIN_DIGEST"
+  *" -o jsonpath={range .items[*]}{.metadata.deletionTimestamp}|{.status.phase}|{.status.containerStatuses[0].ready}|{.status.containerStatuses[0].imageID}"*)
+    printf '|Running|true|ghcr.io/fischerjulian/terzo-operator@%s\n' "$PIN_DIGEST"
     exit 0 ;;
   *" -o jsonpath={.status.availableReplicas} "*)
     printf '1'
@@ -138,16 +138,21 @@ for verb in install upgrade rollback health diagnostics service-round-trip unins
   [ -s "$OUT/$verb.log" ] || { echo "missing log for verb $verb" >&2; exit 1; }
 done
 
-# Validate <out>/service-round-trip.json against schemas/execution/evidence-bundle.yaml installation.srt shape.
-python3 - "$OUT/service-round-trip.json" <<'PY'
-import json, pathlib, sys
+# Validate <out>/service-round-trip.json against schemas/execution/evidence-bundle.yaml installation.srt shape
+# and verify byte-for-byte SHA-256 parity with <out>/service-round-trip.log.
+python3 - "$OUT/service-round-trip.json" "$OUT/service-round-trip.log" <<'PY'
+import hashlib, json, pathlib, sys
 doc = json.loads(pathlib.Path(sys.argv[1]).read_text())
+log_sha = "sha256:" + hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
+expected_ref = f"service-round-trip.log#{log_sha}"
 assert doc["suite_id"] == "service-round-trip", doc
 assert "--kubeconfig" in doc["command"] and "--assets" in doc["command"], doc["command"]
-assert "sha256:" in doc["evidence_ref"], doc["evidence_ref"]
+assert doc["evidence_ref"] == expected_ref, (doc["evidence_ref"], expected_ref)
 steps = [s["step"] for s in doc["steps"]]
 assert steps == ["instance-ready", "binding-use", "data-read-write", "backup", "restore", "cleanup"], steps
 by_step = {s["step"]: s for s in doc["steps"]}
+for st in doc["steps"]:
+    assert st["evidence_ref"] == expected_ref, (st["step"], st["evidence_ref"], expected_ref)
 for req in ("instance-ready", "data-read-write", "backup", "restore", "cleanup"):
     assert by_step[req]["result"] == "PASS", by_step[req]
 assert by_step["binding-use"]["result"] == "N_A" and by_step["binding-use"].get("reason"), by_step["binding-use"]

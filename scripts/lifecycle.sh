@@ -122,9 +122,10 @@ manifest_artifact_field() {
   _target_ref="$2"
   _field="$3"
   awk -v target="$_target_ref" -v field="$_field" '
-    /^[[:space:]]*-[[:space:]]*kind:/ { in_art = 1; matched = 0; next }
-    /^[^[:space:]]/ { in_art = 0; matched = 0 }
-    in_art && /^[[:space:]]*ref:[[:space:]]*/ {
+    /^artifacts:/ { in_section = 1; matched = 0; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_section = 0; matched = 0; next }
+    in_section && /^[[:space:]]*-[[:space:]]*kind:/ { matched = 0; next }
+    in_section && /^[[:space:]]*ref:[[:space:]]*/ {
       val = $0
       sub(/^[[:space:]]*ref:[[:space:]]*/, "", val)
       gsub(/^["'\'']|["'\'']$/, "", val)
@@ -132,7 +133,7 @@ manifest_artifact_field() {
       matched = (val == target)
       next
     }
-    in_art && matched && $0 ~ "^[[:space:]]*" field ":[[:space:]]*" {
+    in_section && matched && $0 ~ "^[[:space:]]*" field ":[[:space:]]*" {
       val = $0
       sub("^[[:space:]]*" field ":[[:space:]]*", "", val)
       gsub(/^["'\'']|["'\'']$/, "", val)
@@ -147,11 +148,11 @@ manifest_artifact_field() {
 manifest_operand_image() {
   _manifest="$1"
   awk '
-    /^components:/ { in_comp = 1; next }
-    /^[^[:space:]]/ { in_comp = 0; is_terzo = 0 }
-    in_comp && /^[[:space:]]*-[[:space:]]*name:[[:space:]]*terzo([[:space:]]|$)/ { is_terzo = 1; next }
+    /^components:/ { in_comp = 1; is_terzo = 0; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_comp = 0; is_terzo = 0; next }
+    in_comp && /^[[:space:]]*-[[:space:]]*name:[[:space:]]*["'\'']?terzo["'\'']?([[:space:]]|$)/ { is_terzo = 1; next }
     in_comp && /^[[:space:]]*-[[:space:]]*name:/ { is_terzo = 0; next }
-    in_comp && is_terzo && /^[[:space:]]*digest:[[:space:]]*sha256:/ {
+    in_comp && is_terzo && /^[[:space:]]*digest:[[:space:]]*["'\'']?sha256:/ {
       val = $0
       sub(/^[[:space:]]*digest:[[:space:]]*/, "", val)
       gsub(/^["'\'']|["'\'']$/, "", val)
@@ -197,12 +198,16 @@ verify_asset_offline() {
   fi
 }
 
-# Verify the running controller pod image digest against image-pin.terzo-operator.txt (DS-32).
+# Verify the running Ready controller pod image digest against image-pin.terzo-operator.txt (DS-32).
 verify_controller_pod_digest() {
   _pin_file="$ASSETS_DIR/image-pin.terzo-operator.txt"
   verify_asset_offline "image-pin.terzo-operator.txt"
-  _pod_img_id="$(kctl -n terzo-operator-system get pods -l control-plane=controller-manager \
-    -o jsonpath='{.items[0].status.containerStatuses[0].imageID}' 2>>"$LOG_FILE" || true)"
+  _pods="$(kctl -n terzo-operator-system get pods -l control-plane=controller-manager \
+    -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}|{.status.phase}|{.status.containerStatuses[0].ready}|{.status.containerStatuses[0].imageID}{"\n"}{end}' 2>>"$LOG_FILE" || true)"
+  _pod_img_id="$(printf '%s\n' "$_pods" | awk -F'|' '$1 == "" && $2 == "Running" && $3 == "true" && $4 != "" {print $4; exit}')"
+  if [ -z "$_pod_img_id" ]; then
+    _pod_img_id="$(printf '%s\n' "$_pods" | awk -F'|' '$4 != "" {print $4; exit}')"
+  fi
   if [ -z "$_pod_img_id" ]; then
     log "warning: controller pod imageID not yet populated"
     return 0
@@ -301,8 +306,16 @@ case "$VERB" in
 
     log "starting native service-round-trip in namespace $SRT_NS with operand $_operand_img"
 
-    # Step 1: instance-ready
+    # Step 1: instance-ready (with ephemeral TLS + users Secrets so Flight SQL serves grpc+tls:// on 0.0.0.0)
+    _srt_tmp="$(mktemp -d)"
     if kctl create namespace "$SRT_NS" >> "$LOG_FILE" 2>&1 \
+      && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -keyout "$_srt_tmp/tls.key" -out "$_srt_tmp/tls.crt" \
+        -days 1 -subj "/CN=srt-db.$SRT_NS.svc" >> "$LOG_FILE" 2>&1 \
+      && kctl -n "$SRT_NS" create secret tls srt-tls \
+        --cert="$_srt_tmp/tls.crt" --key="$_srt_tmp/tls.key" >> "$LOG_FILE" 2>&1 \
+      && kctl -n "$SRT_NS" create secret generic srt-users \
+        --from-literal='users.txt=alice:$argon2id$v=19$m=19456,t=2,p=1$PGRd9Ce4T0FAibCYfF9Q/A$XLzCCs8Gt1djKjxkktS3WdhHkIZknUexO2fvBOm7FCo:all' >> "$LOG_FILE" 2>&1 \
       && kctl -n "$SRT_NS" apply -f - >> "$LOG_FILE" 2>&1 <<EOF
 apiVersion: database.terzo.io/v1alpha1
 kind: Terzo
@@ -310,12 +323,15 @@ metadata:
   name: srt-db
 spec:
   image: $_operand_img
+  imagePullPolicy: IfNotPresent
+  usersSecretName: srt-users
+  tlsSecretName: srt-tls
   storage:
     size: 1Gi
     retentionPolicy: Delete
 EOF
     then
-      if kctl -n "$SRT_NS" wait --for=condition=Available=true terzo/srt-db --timeout=300s >> "$LOG_FILE" 2>&1; then
+      if kctl -n "$SRT_NS" wait --for=condition=Available=true terzo/srt-db --timeout=180s >> "$LOG_FILE" 2>&1; then
         STEP_INST="PASS"
       else
         STEP_INST="FAIL"; SRT_RC=1
@@ -323,6 +339,7 @@ EOF
     else
       STEP_INST="FAIL"; SRT_RC=1
     fi
+    rm -rf "$_srt_tmp"
 
     # Step 2: binding-use (UC-CSB is explicitly deferred in v1alpha1 use-case-tree.yaml)
     STEP_BIND="N_A"
@@ -419,6 +436,8 @@ EOF
     fi
 
     # Write <out>/service-round-trip.json in schemas/execution/evidence-bundle.yaml installation.srt shape.
+    # Log completion BEFORE hashing $LOG_FILE so the digest inside service-round-trip.json matches the final file byte-for-byte.
+    log "finalizing $SRT_JSON (exit=$SRT_RC)"
     _log_digest="$(sha256_file "$LOG_FILE")"
     cat > "$SRT_JSON" <<EOF
 {
@@ -466,7 +485,6 @@ EOF
   ]
 }
 EOF
-    log "wrote $SRT_JSON (exit=$SRT_RC)"
     exit "$SRT_RC"
     ;;
 esac

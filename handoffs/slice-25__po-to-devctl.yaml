@@ -1,0 +1,78 @@
+problem_statement: >
+  Following slice-24's DataSmithOS v0.122.0 governance upgrade, FU-002 and
+  FU-003 remained open because fresh container images for Terzo Phase 6
+  (746d86c) and terzo-operator v0.7.0-rc.1 had not yet been built, a hosted
+  DataSmithOS v0.122.0 release workflow (.github/workflows/release.yml) did not
+  yet exist, and live clean-cluster Kind installation, six-step
+  service-round-trip (SRT), cross-version upgrade/rollback, Phase-6 online MVCC
+  backup/restore, and full Ginkgo E2E tests had not yet executed against the
+  rebuilt images.
+execution_goal: >
+  Build fresh container images for Terzo Phase 6 (746d86c) and terzo-operator
+  v0.7.0-rc.1 (plus v0.6.6 baseline) using the running local Colima Docker
+  engine; add the hosted DataSmithOS v0.122.0 tag-only release workflow
+  (.github/workflows/release.yml) with top-level permissions: {}, 40-hex
+  SHA-pinned actions, multi-arch Buildx, platform_digests, SPDX SBOM, SLSA
+  Build L3 provenance, and keyless Cosign .sigstore.json signing; execute
+  dist/lifecycle.sh (install, health, upgrade, rollback, 6-step
+  service-round-trip, diagnostics, uninstall), cross-version v0.6.6 ->
+  v0.7.0-rc.1 -> v0.6.6 -> v0.7.0-rc.1 verification, live Phase-6 online MVCC
+  TerzoBackup/TerzoRestore, and full Ginkgo test/e2e on an isolated disposable
+  Kind cluster; remediate every real runtime bug uncovered during live cluster
+  verification; record schema-v4 evidence/slice-25/bundle.yaml (with full
+  installation + SRT proof) and schema-v2 release-manifest.yaml; and record a
+  strictly committed-tree DataSmithOS v0.122.0 conformance review.
+value_or_priority_signal: >
+  Closes the live runtime verification gap (FU-003 local Kind SRT, E2E, MVCC,
+  and cross-version upgrade/rollback), supplies the hosted DataSmithOS v0.122.0
+  release sealing workflow (FU-002), catches and fixes five real production bugs
+  found only under live Kubernetes execution, and upgrades terzo.product-delivery
+  to usable.
+acceptance_intent: >
+  Fresh container images for Terzo Phase 6 (746d86c) and terzo-operator
+  v0.7.0-rc.1 build cleanly and pass live clean-cluster dist/lifecycle.sh
+  install, health, 6-step service-round-trip (byte-exact SHA-256 parity),
+  diagnostics, and uninstall plus full Ginkgo test/e2e (3/3 PASS), live
+  Phase-6 online MVCC TerzoBackup + TerzoRestore with CRD OpenAPI databaseName
+  validation, and live cross-version v0.6.6 -> v0.7.0-rc.1 -> v0.6.6 ->
+  v0.7.0-rc.1 data preservation on an isolated disposable Kind cluster without
+  touching any existing cluster; .github/workflows/release.yml satisfies
+  delivery-actions-pinned, delivery-no-long-lived-credentials, and
+  delivery-release-from-tag-only; all local static, unit, envtest, race,
+  coverage, security, vulncheck, lifecycle, pin-integrity (at DataSmithOS
+  v0.122.0), and schema-v2 verify-release gates pass; and
+  docs/compliance/records/2026-12-02-<short-commit>.yaml records committed-tree
+  conformance strictly against the committed slice-25 tree.
+scope_boundaries:
+  - Do not push container images, push git commits, create git tags, publish GitHub Releases, or mutate any non-tryout/existing cluster (AGENTS.md §2).
+  - Delete the isolated disposable Kind cluster after verification and verify any pre-existing Kind cluster remains untouched.
+  - Distinguish honestly between verified local linux/arm64 live Kind evidence and pending hosted GitHub Actions multi-arch/Cosign/SBOM/SLSA publication.
+  - Measure the conformance review record strictly against the committed slice-25 tree after committing slice-25.
+sequencing_constraints:
+  - Commit slice-25 (with evidence/slice-25/bundle.yaml finalized before release-manifest.yaml) prior to measuring and committing the dated conformance review record against that committed SHA.
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.transport-security
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - docs/architecture.md
+  - docs/decision-log.md
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - release-manifest.yaml
+  - .github/workflows/release.yml
+escalation_triggers:
+  - Stop and ask the user before pushing images, tagging releases, publishing GitHub Releases, or mutating any shared cluster.
+autonomy_mode: assisted
+engagement_mode: brownfield

@@ -1,0 +1,294 @@
+summary: >
+  Completed Slice 25 (Terzo Operator v0.7.0-rc.1 Fresh Container Builds, Hosted
+  DataSmithOS v0.122.0 Release Workflow, Live Clean-Cluster Kind Lifecycle &
+  Service Round-Trip, Cross-Version Upgrade & Rollback, Live Phase-6 Online MVCC
+  Backup/Restore Fixes, and Full Ginkgo E2E Verification):
+  (1) built fresh local linux/arm64 container images in Colima for Terzo Phase 6
+  (746d86c, ghcr.io/fischerjulian/terzo@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12,
+  linux/arm64 sha256:210cf7f53034f7e8afa5fcbb831d229a021848637eed6a623fad795b712eb7fb),
+  terzo-operator v0.7.0-rc.1
+  (ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118,
+  linux/arm64 sha256:639de2865880f4e3d8b6ff56445a9461c4c895ac8e3deb2d04d66c15ce996f6d),
+  and baseline v0.6.6 (sha256:33911dfb8323b3790f7011548426be1439667b25027c73f3202ee0c69085dc43);
+  (2) added tag-only hosted DataSmithOS v0.122.0 release workflow
+  .github/workflows/release.yml with top-level permissions: {}, 9 third-party
+  actions pinned to live-resolved 40-hex commit SHAs, multi-arch Buildx
+  (linux/amd64, linux/arm64) with DS-32 platform_digests, SPDX SBOM, SLSA Build
+  L3 provenance, schema-v2 release-manifest verification, and keyless Cosign
+  .sigstore.json signing;
+  (3) executed clean-cluster Kind v1.33.1 verification on isolated disposable
+  cluster terzo-operator-srt-e2e via dist/lifecycle.sh (install, health,
+  six-step service-round-trip with byte-exact SHA-256 parity, diagnostics,
+  uninstall), live cross-version v0.6.6 -> v0.7.0-rc.1 -> v0.6.6 -> v0.7.0-rc.1
+  operator upgrade/rollback preserving xverdb (int 1337), live Phase-6 online
+  MVCC TerzoBackup (spec.databaseName: xverdb) + deliberate delete +
+  TerzoRestore + negative CRD OpenAPI databaseName rejection, and full Ginkgo
+  test/e2e (3/3 PASS in 157.31s), then deleted the disposable cluster while
+  leaving pre-existing cluster a8s-dsb-local untouched;
+  (4) caught and fixed five real production bugs uncovered by live Kubernetes
+  execution (non-root UID 65532 tar permission error in TerzoRestore, read-only
+  lock mount and archive layout mismatch in online MVCC TerzoBackup plus OpenAPI
+  pattern validation on spec.databaseName, missing events.k8s.io RBAC,
+  lifecycle.sh YAML parser/Terminating-pod/SRT-log-hash bugs, and ephemeral TLS
+  provisioning in lifecycle.sh service-round-trip with DS-32 host tool: openssl
+  1.1 declaration); and
+  (5) re-rendered dist/install.yaml, dist/lifecycle.sh,
+  dist/image-pin.terzo-operator.txt (with linux/arm64 platform_digests), and
+  schema-v2 release-manifest.yaml, and updated .datasmith/* governance surfaces.
+changed_artifacts:
+  - api/v1alpha1/terzobackup_types.go
+  - config/crd/bases/database.terzo.io_terzobackups.yaml
+  - config/rbac/role.yaml
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzobackup_controller.go
+  - internal/controller/terzorestore_controller.go
+  - internal/controller/controller_unit_test.go
+  - scripts/lifecycle.sh
+  - scripts/test-lifecycle.sh
+  - dist/install.yaml
+  - dist/lifecycle.sh
+  - dist/image-pin.terzo-operator.txt
+  - .github/workflows/release.yml
+  - Makefile
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .agentsmith/plan.md
+  - README.md
+  - docs/testing.md
+  - handoffs/slice-25__po-to-devctl.yaml
+  - evidence/slice-25/bundle.yaml
+  - release-manifest.yaml
+verification_result: >
+  PASS across all local static, unit, envtest, security, vulnerability,
+  lifecycle contract, release verification, and live isolated Kind v1.33.1
+  cluster suites:
+  make verify-pin-integrity passed across all 9 active PIN_SURFACES at
+  DataSmithOS v0.122.0; make fmt-check, make vet, make lint (golangci-lint: 0
+  issues), make security (gosec: 9 files / 2,552 lines / 0 issues), and make
+  vulncheck (govulncheck: 0 vulnerabilities) passed; make test-lifecycle passed
+  POSIX sh -n, staged parity, all 7 DS-31/DS-32 verbs, byte-exact SRT log
+  SHA-256 parity, offline cosign invocation, and 6 negative-path probes;
+  make check-coverage passed at 90.7% (baseline 75.0%, tolerance 0.0%, 6/6
+  -race subtests); make test-controller and make test-race passed against
+  envtest Kubernetes 1.37 at 91.0% statement coverage; make verify-generated
+  and make build succeeded; live clean-cluster Kind v1.33.1 dist/lifecycle.sh
+  install, health, six-step service-round-trip (5 PASS, 1 N_A for UC-CSB,
+  byte-exact log SHA-256 parity), diagnostics, and uninstall all passed; live
+  cross-version v0.6.6 -> v0.7.0-rc.1 -> v0.6.6 -> v0.7.0-rc.1 verification
+  preserved xverdb (int 1337); live Phase-6 online MVCC TerzoBackup
+  (spec.databaseName: xverdb) + deliberate delete + TerzoRestore restored
+  (int 1337) and CRD OpenAPI validation rejected shell metacharacters in
+  spec.databaseName; full Ginkgo E2E suite (go test ./test/e2e/ -v -ginkgo.v)
+  passed 3/3 specs in 157.31s; and KUBECONFIG=/dev/null make verify-release
+  TAG=v0.7.0-rc.1 passed schema-v2, platform_digests, digest, and kustomize
+  parity checks.
+verification_command: >-
+  make verify-pin-integrity && make fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated build
+  && KIND_CLUSTER=terzo-operator-srt-e2e go test ./test/e2e/ -v -ginkgo.v
+  && KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1
+limitations_or_blockers:
+  - "Local Colima builds produced linux/arm64 images only (platform_digests records linux/arm64); multi-arch linux/amd64 + linux/arm64 publication, SPDX SBOM, SLSA Build L3 provenance, and keyless Cosign .sigstore.json bundles execute in hosted GitHub Actions (.github/workflows/release.yml) when a release tag is pushed (supply-chain-seal: gap for unsealed local candidate)."
+  - "DS-32 upgrade.rollback_tested remains false for v0.7.0-rc.1 because v0.6.6 predates DS-31's lifecycle.sh rollback entry point and emits legacy --server removed in Terzo Phase 0 (T-0003); live rollback v0.7.0-rc.1 -> v0.6.6 (via v0.6.6 install.yaml with suspended instance) and target-release lifecycle.sh rollback back to v0.7.0-rc.1 both succeeded with xverdb data preserved."
+  - "dist/lifecycle.sh service-round-trip requires host tool openssl 1.1+ beyond the canonical POSIX sh / kubectl / cosign floor (declared in release-manifest.yaml known_limitations per DS-32)."
+lane: merge
+source_ref: slice-25
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-25__po-to-devctl.yaml
+  - docs/architecture.md#lifecycle-policy-defaults-ds-24
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.transport-security
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: parsed successfully with all 22 standard DataSmithOS v0.122.0 use-case codes and reviewed on 2026-12-02 for v0.7.0-rc.1 (terzo.product-delivery promoted to usable)
+release_manifest_ref: release-manifest.yaml
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - lifecycle-contract
+  - install-smoke
+  - semantic-terzo-e2e
+  - upgrade-smoke
+  - rollback-smoke
+  - service-round-trip
+logs_or_refs:
+  - local-kind-srt/baseline.log#sha256:f6a799565872ef0d922c31733f0d4186863e1d2befb7585a2919f925529b6034
+  - local-kind-srt/install.log#sha256:7c97f876ef5501555576127e702740e5bcbad567d0acd32f5ca3cb0d81d51aad
+  - local-kind-srt/health.log#sha256:432840c031ac61309803ba2557b4976bae2d370d825b0bcb2847440d3ed437b6
+  - local-kind-srt/service-round-trip.json#sha256:1ca64f8a327c7a6881c6b7b06e3432b03786f7506cdf88f1d4bb336a06d99c2d
+  - local-kind-srt/service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+  - local-kind-srt/diagnostics.log#sha256:a684120a69c99b941ec194754b5ed0fcce8e39b48d1db421dbf8b4f80cdf502f
+  - local-kind-srt/uninstall.log#sha256:ee13e2de9f3c70d28d57ca46756005820c3d211af78d88fa5e8c7674078595e0
+  - local-kind-xver/rollback.log#sha256:68abf1287e0c4e16daecc25fb36355d70b5a8b734b4b8e3799ebe1efd8878f7c
+  - ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
+  - ghcr.io/fischerjulian/terzo@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
+installation:
+  baseline:
+    clean: true
+    evidence_ref: local-kind-srt/baseline.log#sha256:f6a799565872ef0d922c31733f0d4186863e1d2befb7585a2919f925529b6034
+  infrastructure: []
+  dependencies:
+    - name: terzo-operator
+      depends_on: []
+      owner: member
+      artifact_ref: install.yaml
+      digest: sha256:a1eb4f8bc34acd923dbef80d68cb2d2f93387cfa6d58feae99e1cf1874d369cc
+      install_step: "lifecycle.sh install"
+      readiness_ref: local-kind-srt/health.log#sha256:432840c031ac61309803ba2557b4976bae2d370d825b0bcb2847440d3ed437b6
+    - name: terzo
+      depends_on:
+        - terzo-operator
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
+      digest: sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
+      install_step: "lifecycle.sh service-round-trip (Terzo CR reconciled by terzo-operator)"
+      readiness_ref: local-kind-srt/service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+  execution_ref: local-kind-srt/install.log#sha256:7c97f876ef5501555576127e702740e5bcbad567d0acd32f5ca3cb0d81d51aad
+  srt:
+    suite_id: service-round-trip
+    command: "/tmp/terzo-srt-assets/lifecycle.sh service-round-trip --kubeconfig /tmp/terzo-srt-kubeconfig --context kind-terzo-operator-srt-e2e --assets /tmp/terzo-srt-assets --out /tmp/terzo-srt-final-out"
+    evidence_ref: local-kind-srt/service-round-trip.json#sha256:1ca64f8a327c7a6881c6b7b06e3432b03786f7506cdf88f1d4bb336a06d99c2d
+    steps:
+      - step: instance-ready
+        capability_ref: terzo.create
+        result: PASS
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+      - step: binding-use
+        capability_ref: terzo.create-binding
+        result: N_A
+        reason: "UC-CSB ServiceBinding CRD is deferred in v1alpha1; native access uses Terzo.status.flightEndpoint and Secrets"
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+      - step: data-read-write
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+      - step: backup
+        capability_ref: terzo.backup
+        result: PASS
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+      - step: restore
+        capability_ref: terzo.restore
+        result: PASS
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+      - step: cleanup
+        capability_ref: terzo.delete
+        result: PASS
+        evidence_ref: service-round-trip.log#sha256:e61b80dfaad497f84f71af019f6b11d18323c2508fc02d83e790ed70aa703b14
+adversarial_probes:
+  - family: negative-path
+    command: "kubectl apply TerzoBackup with spec.databaseName='xverdb;id' on live Kind v1.33.1"
+    observed: "Rejected by Kubernetes API server OpenAPI validation: spec.databaseName in body should match '^[A-Za-z][A-Za-z0-9_]*$'."
+    result: pass
+  - family: negative-path
+    command: "Live destructive delete (`delete database srtdb` and `delete database xverdb`) followed by TerzoRestore from filesystem and Phase-6 MVCC backups"
+    observed: "Both filesystem SRT backup (srtdb -> (int 42)) and online MVCC snapshot backup (xverdb -> (int 1337)) restored cleanly onto non-root UID 65532 local-path PVCs."
+    result: pass
+  - family: negative-path
+    command: "Live cross-version operator upgrade v0.6.6 -> v0.7.0-rc.1, rollback v0.7.0-rc.1 -> v0.6.6 (suspended), and target-release lifecycle.sh rollback back to v0.7.0-rc.1"
+    observed: "Controller pod digest verified at every transition (v0.6.6 sha256:33911dfb... <-> v0.7.0-rc.1 sha256:a5a8657f...); xverdb (int 1337) survived intact across the full round-trip."
+    result: pass
+  - family: negative-path
+    command: "./scripts/test-lifecycle.sh"
+    observed: "Verified POSIX sh -n, staged parity, all 7 DS-31/DS-32 verbs, byte-exact SHA-256 parity between service-round-trip.json and service-round-trip.log, offline cosign verify-blob --offline=true, and 6 negative-path rejections."
+    result: pass
+  - family: negative-path
+    command: "KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1 (+ TAG=v9.9.9 and tampered platform_digests / install.yaml probes)"
+    observed: "Passed schema-v2 validation on TAG=v0.7.0-rc.1 and exited non-zero on mismatched tag and tampered assets/platform_digests."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+  - gate_id: static-correctness
+    verdict: PASS
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+  - gate_id: module-integrity
+    verdict: PASS
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+  - gate_id: reconcile-safety
+    verdict: PASS
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+  - gate_id: source-level-security-scan
+    verdict: PASS
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+  - gate_id: coverage-non-regression
+    verdict: PASS
+  - gate_id: race-safety
+    verdict: PASS
+  - gate_id: delivery-actions-pinned
+    verdict: PASS
+  - gate_id: delivery-no-long-lived-credentials
+    verdict: PASS
+  - gate_id: delivery-release-from-tag-only
+    verdict: PASS
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+  - gate_id: delivery-install-smoke-primary-path
+    verdict: PASS
+    evidence_ref: local-kind-srt/install.log#sha256:7c97f876ef5501555576127e702740e5bcbad567d0acd32f5ca3cb0d81d51aad
+  - gate_id: service-round-trip
+    verdict: PASS
+    evidence_ref: local-kind-srt/service-round-trip.json#sha256:1ca64f8a327c7a6881c6b7b06e3432b03786f7506cdf88f1d4bb336a06d99c2d
+  - gate_id: install-smoke
+    verdict: PASS
+    evidence_ref: local-kind-srt/install.log#sha256:7c97f876ef5501555576127e702740e5bcbad567d0acd32f5ca3cb0d81d51aad
+  - gate_id: upgrade-smoke
+    verdict: PASS
+    evidence_ref: local-kind-xver/rollback.log#sha256:68abf1287e0c4e16daecc25fb36355d70b5a8b734b4b8e3799ebe1efd8878f7c
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: local-kind-srt/service-round-trip.json#sha256:1ca64f8a327c7a6881c6b7b06e3432b03786f7506cdf88f1d4bb336a06d99c2d
+code_analysis_findings:
+  - location: internal/controller/terzorestore_controller.go:188
+    category: bug
+    description: "tar -xzf ... -C /var/lib/terzo failed under non-root UID 65532 on root-owned local-path PVC mountpoints (exit 2: Cannot utime/change mode on '.'). Fixed with --no-overwrite-dir --no-same-owner --no-same-permissions -m and unit regression guard."
+    disposition: fixed
+  - location: internal/controller/terzobackup_controller.go:318-336
+    category: bug
+    description: "Online MVCC TerzoBackup (spec.databaseName) mounted /var/lib/terzo read-only (failing on /var/lib/terzo/.locks/<DB> with EROFS) and archived /tmp/<name>.redb instead of <DATABASE>/data.redb (unrestorable by TerzoRestore). Fixed with writable mount for MVCC lock directory, <DATABASE>/data.redb staging layout, and OpenAPI pattern validation on spec.databaseName."
+    disposition: fixed
+  - location: internal/controller/terzo_controller.go:85
+    category: bug
+    description: "Missing events.k8s.io RBAC rule caused Warning Forbidden log noise on live clusters for controller-runtime EventRecorder. Added +kubebuilder:rbac for events.k8s.io and regenerated config/rbac/role.yaml."
+    disposition: fixed
+  - location: scripts/lifecycle.sh
+    category: bug
+    description: "Fixed YAML awk parser on column-0 list items, added ephemeral TLS+users Secret provisioning in service-round-trip (so terzo --flight binds 0.0.0.0:50051 for kubelet TCP probes; declared host tool: openssl 1.1 per DS-32), filtered Running+Ready controller pods during rollout digest checks, and moved final SRT log line before SHA-256 computation for byte-exact parity."
+    disposition: fixed
+  - location: .github/workflows/release.yml:108-127
+    category: bug
+    description: "Updated release workflow to align dist/evidence-bundle.yaml artifact_identity and source_ref with the hosted multi-arch build digest before verify-release and Cosign signing."
+    disposition: fixed

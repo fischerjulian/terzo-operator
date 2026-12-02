@@ -1,0 +1,224 @@
+name: Release
+
+permissions: {}
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  verify:
+    name: Pre-release quality gates (no publication credentials)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run quality, security, and lifecycle contract gates
+        run: |
+          git -C .datasmithos fetch --tags --force
+          go mod verify
+          make fmt-check vet lint security vulncheck test-lifecycle test-race check-coverage verify-generated
+
+  build-and-seal:
+    name: Multi-arch build, SBOM, SLSA L3 provenance, keyless cosign & GitHub Release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Clone repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to GHCR (GITHUB_TOKEN only)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch operator image
+        id: build-image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          provenance: false
+
+      - name: Attest SLSA Build L3 provenance for container image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build-image.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate SPDX SBOM release asset
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ghcr.io/${{ github.repository }}@${{ steps.build-image.outputs.digest }}
+          format: spdx-json
+          output-file: dist/sbom.spdx.json
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Render install manifest, lifecycle asset, multi-arch image-pin, and schema-v2 release-manifest (DS-31/DS-32)
+        env:
+          TAG: ${{ github.ref_name }}
+          IMG_REPO: ghcr.io/${{ github.repository }}
+          IMG_DIGEST: ${{ steps.build-image.outputs.digest }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMG_PINNED="${IMG_REPO}@${IMG_DIGEST}"
+          make build-installer IMG="${IMG_PINNED}"
+          docker buildx imagetools inspect "${IMG_PINNED}" --raw > dist/index.json
+          cp evidence/slice-25/bundle.yaml dist/evidence-bundle.yaml
+          python3 - "${TAG}" "${IMG_REPO}" "${IMG_DIGEST}" "${COMMIT_SHA}" dist/index.json dist/image-pin.terzo-operator.txt release-manifest.yaml dist/release-manifest.yaml dist/evidence-bundle.yaml <<'PY'
+          import datetime, hashlib, json, pathlib, sys, yaml
+          tag, repo, digest, sha_commit, idx_path, pin_path, rm_in, rm_out, ev_path = sys.argv[1:10]
+          idx = json.loads(pathlib.Path(idx_path).read_text())
+          pdigs = {}
+          lines = [f"{repo}@{digest}"]
+          for m in idx.get("manifests", []):
+              p = m.get("platform", {})
+              os_name, arch = p.get("os"), p.get("architecture")
+              if os_name == "linux" and arch in ("amd64", "arm64"):
+                  plat = f"{os_name}/{arch}"
+                  pdigs[plat] = m["digest"]
+                  lines.append(f"{plat} {m['digest']}")
+          pathlib.Path(pin_path).write_text("\n".join(lines) + "\n")
+          ev_doc = yaml.safe_load(pathlib.Path(ev_path).read_text())
+          ev_doc["artifact_identity"] = f"{repo}@{digest}"
+          ev_doc["source_ref"] = sha_commit
+          ev_doc["lane"] = "release"
+          pathlib.Path(ev_path).write_text(yaml.safe_dump(ev_doc, sort_keys=False))
+          sha = lambda p: "sha256:" + hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          cert_id = f"https://github.com/{repo.removeprefix('ghcr.io/')}/.github/workflows/release.yml@refs/tags/{tag}"
+          issuer = "https://token.actions.githubusercontent.com"
+          rm = yaml.safe_load(pathlib.Path(rm_in).read_text())
+          rm["release"]["tag"] = tag
+          rm["release"]["version"] = tag.lstrip("v")
+          rm["release"]["source_ref"] = sha_commit
+          rm["release"]["built_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          rm["verify_command"] = f"make verify-release TAG={tag}"
+          rm["pipeline_stages"]["supply-chain-seal"] = "automated"
+          rm["artifacts"] = [
+              {
+                  "kind": "image",
+                  "ref": repo,
+                  "digest": digest,
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "image-pin.terzo-operator.txt"},
+                  **({"platform_digests": pdigs} if pdigs else {}),
+                  "sbom_ref": "sbom.spdx.json",
+                  "provenance_ref": f"{repo}@{digest}",
+              },
+              {
+                  "kind": "image-pin",
+                  "ref": "image-pin.terzo-operator.txt",
+                  "digest": sha("dist/image-pin.terzo-operator.txt"),
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "image-pin.terzo-operator.txt.sigstore.json"},
+              },
+              {
+                  "kind": "install-manifest",
+                  "ref": "install.yaml",
+                  "digest": sha("dist/install.yaml"),
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "install.yaml.sigstore.json"},
+              },
+              {
+                  "kind": "sbom",
+                  "ref": "sbom.spdx.json",
+                  "digest": sha("dist/sbom.spdx.json"),
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "sbom.spdx.json.sigstore.json"},
+              },
+              {
+                  "kind": "lifecycle",
+                  "ref": "lifecycle.sh",
+                  "digest": sha("dist/lifecycle.sh"),
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "lifecycle.sh.sigstore.json"},
+              },
+              {
+                  "kind": "evidence",
+                  "ref": "evidence-bundle.yaml",
+                  "digest": sha("dist/evidence-bundle.yaml"),
+                  "signature": {"identity": cert_id, "issuer": issuer, "bundle_ref": "evidence-bundle.yaml.sigstore.json"},
+              },
+          ]
+          pathlib.Path(rm_out).write_text(yaml.safe_dump(rm, sort_keys=False))
+          PY
+          rm -f dist/index.json
+          KUBECONFIG=/dev/null make verify-release TAG="${TAG}" RELEASE_MANIFEST=dist/release-manifest.yaml EVIDENCE_BUNDLE=dist/evidence-bundle.yaml
+
+      - name: Keyless OIDC sign image and all DS-31/DS-32 release assets
+        env:
+          TAG: ${{ github.ref_name }}
+          IMG_REF: ghcr.io/${{ github.repository }}@${{ steps.build-image.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "${IMG_REF}"
+          for asset in install.yaml lifecycle.sh image-pin.terzo-operator.txt sbom.spdx.json evidence-bundle.yaml release-manifest.yaml; do
+            cosign sign-blob --yes --bundle "dist/${asset}.sigstore.json" "dist/${asset}"
+          done
+
+      - name: Verify release manifest and offline signatures
+        env:
+          TAG: ${{ github.ref_name }}
+          CERT_ID: https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/tags/${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for asset in install.yaml lifecycle.sh image-pin.terzo-operator.txt sbom.spdx.json evidence-bundle.yaml release-manifest.yaml; do
+            cosign verify-blob \
+              --bundle "dist/${asset}.sigstore.json" \
+              --certificate-identity "${CERT_ID}" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --offline=true \
+              "dist/${asset}"
+          done
+
+      - name: Publish GitHub Release with §4a-f assets and .sigstore.json bundles
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "${TAG}" \
+            dist/install.yaml dist/install.yaml.sigstore.json \
+            dist/lifecycle.sh dist/lifecycle.sh.sigstore.json \
+            dist/image-pin.terzo-operator.txt dist/image-pin.terzo-operator.txt.sigstore.json \
+            dist/sbom.spdx.json dist/sbom.spdx.json.sigstore.json \
+            dist/evidence-bundle.yaml dist/evidence-bundle.yaml.sigstore.json \
+            dist/release-manifest.yaml dist/release-manifest.yaml.sigstore.json \
+            --title "Terzo Operator ${TAG}" \
+            --generate-notes

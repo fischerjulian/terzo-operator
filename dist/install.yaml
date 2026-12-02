@@ -63,8 +63,11 @@ spec:
               databaseName:
                 description: |-
                   DatabaseName, when set, exports a transactionally consistent online redb
-                  MVCC snapshot of the named database (`backup database to ...`) before
-                  archiving it to /backup/<name>.tar.gz. When omitted, archives /var/lib/terzo.
+                  MVCC snapshot of the named database (`backup database to ...`) into
+                  <DATABASE>/data.redb inside /backup/<name>.tar.gz so TerzoRestore restores
+                  it directly. When omitted, archives /var/lib/terzo.
+                maxLength: 64
+                pattern: ^[A-Za-z][A-Za-z0-9_]*$
                 type: string
               deletionPolicy:
                 default: Retain
@@ -767,13 +770,6 @@ rules:
 - apiGroups:
   - ""
   resources:
-  - events
-  verbs:
-  - create
-  - patch
-- apiGroups:
-  - ""
-  resources:
   - persistentvolumeclaims
   - secrets
   verbs:
@@ -792,6 +788,14 @@ rules:
   - patch
   - update
   - watch
+- apiGroups:
+  - ""
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
 - apiGroups:
   - apps
   resources:
@@ -1044,7 +1048,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:81cf4f15dd017e23bb85d7bbc82e0f00a55d927a724932ee995b74764bb91f94
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
         livenessProbe:
           httpGet:
             path: /healthz

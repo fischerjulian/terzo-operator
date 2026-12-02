@@ -268,5 +268,17 @@ slices:
   tag: v0.7.0-rc.1
   completed_at: '2026-12-02T07:50:00Z'
   barrier_reason: null
+- id: slice-25
+  title: Terzo Operator v0.7.0-rc.1 Fresh Container Builds, Live Kind SRT & E2E,
+    Cross-Version Upgrade & Rollback, Live MVCC Backup/Restore Fixes & Hosted
+    DataSmithOS v0.122.0 Release Workflow (FU-002 / FU-003 Progress)
+  status: done
+  handoff_id: slice-25__po-to-devctl
+  depends_on: slice-24
+  workspace_id: local-slice-25
+  change_kind: feature
+  tag: v0.7.0-rc.1
+  completed_at: '2026-12-02T00:30:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

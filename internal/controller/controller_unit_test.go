@@ -681,6 +681,9 @@ func testUnitTerzoRestoreLifecycle(t *testing.T) {
 	mustReconcile(t, reconciler, failKey, requeueProgressDelay)
 	failJob := &batchv1.Job{}
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: restoreJobName(failKey.Name), Namespace: unitNamespace}, failJob))
+	if cmd := strings.Join(failJob.Spec.Template.Spec.Containers[0].Command, " "); !strings.Contains(cmd, "--no-overwrite-dir --no-same-owner --no-same-permissions -m -xzf") {
+		t.Fatalf("expected non-root mountpoint-safe tar restore flags, got %q", cmd)
+	}
 	_ = drainEvents(recorder)
 	failJob.Status.Failed = 1
 	mustNoErr(t, cl.Status().Update(ctx, failJob))
@@ -867,12 +870,34 @@ func testUnitTerzoReadReplicasAndObjectStore(t *testing.T) {
 		Spec: databasev1alpha1.TerzoBackupSpec{
 			InstanceName:     instance.Name,
 			StorageClaimName: unitBackupPVCName,
-			DatabaseName:     "BERLINTEST",
+			DatabaseName:     "berlintest",
 		},
 	}
 	job := bkpReconciler.desiredBackupJob(onlineBkp, instance)
 	cmd := strings.Join(job.Spec.Template.Spec.Containers[0].Command, " ")
-	if !strings.Contains(cmd, "backup database to '/tmp/online-snap.redb'") {
-		t.Fatalf("expected online backup database command, got %s", cmd)
+	if !strings.Contains(cmd, "backup database to '/tmp/stage/BERLINTEST/data.redb'") {
+		t.Fatalf("expected online backup database command targeting BERLINTEST/data.redb, got %s", cmd)
+	}
+	if !strings.Contains(cmd, "tar -czf /backup/online-snap.tar.gz -C /tmp/stage BERLINTEST") {
+		t.Fatalf("expected online backup archive command packaging BERLINTEST, got %s", cmd)
+	}
+	for _, vm := range job.Spec.Template.Spec.Containers[0].VolumeMounts {
+		if vm.Name == dataVolumeName && vm.ReadOnly {
+			t.Fatalf("expected writable data volume mount for MVCC database lock directory")
+		}
+	}
+	// Filesystem backup without DatabaseName keeps read-only data mount
+	fsBkp := &databasev1alpha1.TerzoBackup{
+		ObjectMeta: metav1.ObjectMeta{Name: "fs-snap", Namespace: unitNamespace},
+		Spec: databasev1alpha1.TerzoBackupSpec{
+			InstanceName:     instance.Name,
+			StorageClaimName: unitBackupPVCName,
+		},
+	}
+	fsJob := bkpReconciler.desiredBackupJob(fsBkp, instance)
+	for _, vm := range fsJob.Spec.Template.Spec.Containers[0].VolumeMounts {
+		if vm.Name == dataVolumeName && !vm.ReadOnly {
+			t.Fatalf("expected read-only data volume mount for filesystem tar backup")
+		}
 	}
 }

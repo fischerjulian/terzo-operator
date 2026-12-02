@@ -82,6 +82,7 @@ gate_interface:
     - .github/workflows/test.yml
     - .github/workflows/lint.yml
     - .github/workflows/test-e2e.yml
+    - .github/workflows/release.yml
 suites:
   - id: controller-unit
     title: Fast fake-client controller unit suite
@@ -213,7 +214,7 @@ suites:
     included_in_primary_command: false
     evidence_output: explicit SKIP until TERZO_IMAGE is supplied; afterward resource status, Terzo query output, and Kubernetes diagnostics
     prerequisites:
-      - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673)
+      - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12)
       - Docker
       - Kind
     venue: hosted
@@ -241,7 +242,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying Available=True, real Terzo query execution, backup/restore, upgrade, and rollback
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
     venue: hosted
@@ -265,7 +266,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying in-place image upgrade convergence and post-upgrade Terzo query result
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
     venue: hosted
@@ -289,7 +290,7 @@ suites:
     included_in_primary_command: false
     evidence_output: Ginkgo E2E output verifying in-place image rollback convergence and post-rollback Terzo query result
     prerequisites:
-      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:7c29cd92436300f3864509c506cbe972c1b6746237117efbbb58cd8881af9673
+      - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
     venue: hosted
@@ -348,4 +349,5 @@ suites:
       - Clean Kubernetes cluster (Kind or hosted test cluster)
       - Verified release assets directory containing release-manifest.yaml, install.yaml, image-pin.terzo-operator.txt, and lifecycle.sh
       - Published or loaded Terzo operand image
+      - "Host tool: openssl 1.1+ (ephemeral self-signed TLS Secret for SRT Flight SQL listener)"
     venue: hosted

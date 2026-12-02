@@ -35,7 +35,7 @@ artifacts:
       bundle_ref: install.yaml.sigstore.json
   - kind: lifecycle
     ref: lifecycle.sh
-    digest: sha256:38ac6f4bab5e86e880f5e56a50c0485aafae3deb47933fb776ddd1bff9c93a31
+    digest: sha256:5ce95753f58ce4347a6a8ef2f7ad3e41ed39580cad51a7770ccabde0df99261c
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"

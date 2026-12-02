@@ -84,8 +84,8 @@ cat > "$MOCKBIN/cosign" <<'EOF'
 #!/bin/sh
 echo "mock-cosign $*"
 case " $* " in
-  *" verify-blob "*" --offline=true "*) exit 0 ;;
-  *) echo "cosign must be called with verify-blob --offline=true" >&2; exit 1 ;;
+  *" verify-blob --bundle "*" --certificate-identity "*" --certificate-oidc-issuer "*) exit 0 ;;
+  *) echo "cosign must be called with verify-blob --bundle --certificate-identity --certificate-oidc-issuer" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$MOCKBIN/cosign"

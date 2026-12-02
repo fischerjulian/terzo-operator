@@ -190,7 +190,6 @@ verify_asset_offline() {
       --bundle "$_bundle" \
       --certificate-identity "$_identity" \
       --certificate-oidc-issuer "$_issuer" \
-      --offline=true \
       "$_file" >> "$LOG_FILE" 2>&1 || fail "offline cosign verification failed for $_ref"
     log "verified offline cosign bundle $_ref.sigstore.json"
   else

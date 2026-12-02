@@ -88,6 +88,8 @@ jobs:
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ghcr.io/${{ github.repository }}@${{ steps.build-image.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
           output-file: dist/sbom.spdx.json
 
@@ -203,7 +205,6 @@ jobs:
               --bundle "dist/${asset}.sigstore.json" \
               --certificate-identity "${CERT_ID}" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-              --offline=true \
               "dist/${asset}"
           done
 
@@ -213,6 +214,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          PRERELEASE_FLAG=""
+          case "${TAG}" in
+            *-*) PRERELEASE_FLAG="--prerelease" ;;
+          esac
           gh release create "${TAG}" \
             dist/install.yaml dist/install.yaml.sigstore.json \
             dist/lifecycle.sh dist/lifecycle.sh.sigstore.json \
@@ -221,4 +226,5 @@ jobs:
             dist/evidence-bundle.yaml dist/evidence-bundle.yaml.sigstore.json \
             dist/release-manifest.yaml dist/release-manifest.yaml.sigstore.json \
             --title "Terzo Operator ${TAG}" \
+            ${PRERELEASE_FLAG} \
             --generate-notes

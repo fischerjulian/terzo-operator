@@ -361,12 +361,12 @@ suites:
       - "Host tool: openssl 1.1+ (ephemeral self-signed TLS Secret for SRT Flight SQL listener)"
     venue: hosted
   - id: ha-pitr-chaos-e2e
-    title: Kind HA, Workload-Driven Flight SQL, Chaos Fault-Injection & Live S3 PITR E2E (UC-CHA / UC-PITR)
+    title: 4-Node Multi-AZ Kind HA, Flight SQL, Network-Partition, Node-Loss & Live S3 PITR E2E (UC-CHA / UC-PITR)
     type: fault_injection
     layer: L5_resilience
-    purpose: Exercise a live 3-Pod mTLS Raft HA cluster with elastic darray workers and a hermetic in-cluster S3 archive endpoint under a continuous real Arrow Flight SQL client workload (TLS + Argon2id + stateless tzt1. bearer tokens + cross-pod TZTK1: tickets + x-terzo-min-lsn RYOW), injecting hard Primary Pod kill, zero-downtime OnDelete Switchover rolling upgrade, 2-Data + 1-Witness BestEffort Standby loss with live status.syncDegraded visibility-under-fault, and destructive table drop followed by TerzoRestore.spec.pointInTime recovery (enforcing InstanceNotSuspended before recovering pre-incident data).
-    proves: Real Kubernetes HA failover (RPO=0), dynamic role-labeled Service routing (<name> and <name>-ro), zero-downtime Switchover rolling upgrades, Visibility-under-Fault (HAPrimaryElected, HASwitchover, status.syncDegraded, Prometheus /metrics), Standby-only DR archiving (zero Primary uploads), and live S3-backed Point-in-Time Recovery (UC-PITR) work end-to-end against real Terzo binaries in Kind. Feeds docs/ha-contract.md (CHA-11).
-    does_not_prove: Multi-node or multi-AZ physical failure-domain survival (single-node Kind co-locates pods; see docs/ha-contract.md CHA-12 disclosure), 24-hour soak stability, or active-mode Jepsen linearizability.
+    purpose: Exercise a live 3-Pod mTLS Raft HA cluster (antiAffinity hard across 3 distinct worker nodes and 3 zones zone-a/zone-b/zone-c with node-local PVCs) plus elastic darray workers and a hermetic in-cluster S3 archive endpoint under a continuous real Arrow Flight SQL client workload (TLS + Argon2id + stateless tzt1. bearer tokens + cross-pod TZTK1: tickets + x-terzo-min-lsn RYOW), injecting hard Primary Pod kill, real iptables worker-node network partition with live fenced write rejection, real worker-node power-off (docker stop/start) with WAL catch-up, zero-downtime OnDelete Switchover rolling upgrade, 2-Data + 1-Witness BestEffort 3-zone spread & Standby isolation with live status.syncDegraded visibility-under-fault, and destructive table drop followed by TerzoRestore.spec.pointInTime recovery (enforcing InstanceNotSuspended before recovering pre-incident data).
+    proves: Real Multi-Node / Multi-AZ Kubernetes failure-domain scheduling (CHA-12, both 3-Data and 2-Data+1-Witness across 3 worker nodes & 3 zones), Pod-kill failover (RPO=0), real network-partition split-brain fencing (zero split-brain commits), hard worker-node power-loss failover and automatic StreamWal recovery, dynamic role-labeled Service routing (<name> and <name>-ro), zero-downtime Switchover rolling upgrades, Visibility-under-Fault (HAPrimaryElected, HASwitchover, status.syncDegraded, Prometheus /metrics), Standby-only DR archiving (zero Primary uploads), and live S3-backed Point-in-Time Recovery (UC-PITR) work end-to-end against real Terzo binaries. Feeds docs/ha-contract.md (CHA-11).
+    does_not_prove: Physical multi-hypervisor cloud AZ power-domain separation (Kind nodes share one host VM kernel; see docs/ha-contract.md CHA-12 boundary), WAN jitter/packet-loss injection, 24-hour soak stability, or active-mode Jepsen linearizability.
     command: make test-e2e-ha
     cadence: pre_merge
     required_for_claims:
@@ -381,15 +381,17 @@ suites:
       - fault-injection-ha-pitr
       - end-to-end-behavior
     included_in_primary_command: false
-    evidence_output: Ginkgo HA/Chaos/PITR E2E output plus measured RPO/RTO timings recorded in docs/ha-contract.md
+    evidence_output: Ginkgo 4-node Multi-AZ HA/Chaos/PITR E2E output plus measured RPO/RTO timings recorded in docs/ha-contract.md
     paths:
+      - test/e2e/kind-ha-multinode.yaml
+      - test/e2e/chaos_helpers.go
       - test/e2e/ha_pitr_e2e_test.go
       - test/e2e/flight_client.go
       - test/e2e/s3_fixture.go
       - docs/ha-contract.md
     prerequisites:
       - Local Terzo image built from Plan 0004 Phases 7.1-7.5 (ghcr.io/fischerjulian/terzo:latest)
-      - Docker
+      - Docker (with fs.inotify.max_user_instances >= 512 for 4-node Kind)
       - Kind
     venue: hosted
   - id: engine-ha-pitr-chaos

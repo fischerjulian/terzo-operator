@@ -148,10 +148,12 @@ test-all: test test-e2e test-e2e-ha ## Run default and disposable-cluster suites
 
 # The e2e setup assumes Kind is installed and builds and loads the manager image locally.
 KIND_CLUSTER ?= terzo-operator-test-e2e
+KIND_HA_CLUSTER ?= terzo-operator-ha-e2e
+KIND_HA_CONFIG ?= test/e2e/kind-ha-multinode.yaml
 KIND_NODE_IMAGE ?= kindest/node:v1.33.1@sha256:050072256b9a903bd914c0b2866828150cb229cea0efe5892e2b644d5dd3b34f
 
 .PHONY: setup-test-e2e
-setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
+setup-test-e2e: ## Set up a single-node Kind cluster for lifecycle e2e tests if it does not exist
 	@command -v $(KIND) >/dev/null 2>&1 || { \
 		echo "Kind is not installed. Please install Kind manually."; \
 		exit 1; \
@@ -164,15 +166,32 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 			$(KIND) create cluster --name $(KIND_CLUSTER) --image $(KIND_NODE_IMAGE) ;; \
 	esac
 
+.PHONY: setup-test-e2e-ha
+setup-test-e2e-ha: ## Set up a 4-node Multi-AZ Kind cluster (1 control-plane + 3 zoned workers) for HA/Chaos/PITR e2e tests
+	@command -v $(KIND) >/dev/null 2>&1 || { \
+		echo "Kind is not installed. Please install Kind manually."; \
+		exit 1; \
+	}
+	@case "$$($(KIND) get clusters)" in \
+		*"$(KIND_HA_CLUSTER)"*) \
+			echo "Kind HA cluster '$(KIND_HA_CLUSTER)' already exists. Skipping creation." ;; \
+		*) \
+			echo "Creating 4-node Multi-AZ Kind cluster '$(KIND_HA_CLUSTER)' from $(KIND_HA_CONFIG)..."; \
+			$(KIND) create cluster --name $(KIND_HA_CLUSTER) --image $(KIND_NODE_IMAGE) --config $(KIND_HA_CONFIG) ;; \
+	esac
+	@$(KUBECTL) label node $(KIND_HA_CLUSTER)-worker topology.kubernetes.io/zone=zone-a --overwrite
+	@$(KUBECTL) label node $(KIND_HA_CLUSTER)-worker2 topology.kubernetes.io/zone=zone-b --overwrite
+	@$(KUBECTL) label node $(KIND_HA_CLUSTER)-worker3 topology.kubernetes.io/zone=zone-c --overwrite
+
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the single-node lifecycle e2e tests in a disposable Kind cluster.
 	@set -e; trap '$(MAKE) cleanup-test-e2e' EXIT; \
 	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -ginkgo.v -ginkgo.focus="Primary kustomize install"
 
 .PHONY: test-e2e-ha
-test-e2e-ha: setup-test-e2e manifests generate fmt vet ## Run the HA, workload-driven Flight SQL, fault-injection & live S3 PITR e2e suite (UC-CHA/UC-PITR) in a disposable Kind cluster.
-	@set -e; trap '$(MAKE) cleanup-test-e2e' EXIT; \
-	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -timeout 20m -ginkgo.v -ginkgo.focus="HA, Fault-Injection & PITR"
+test-e2e-ha: setup-test-e2e-ha manifests generate fmt vet ## Run the Multi-AZ HA, Flight SQL, Network-Partition, Node-Loss & Live S3 PITR e2e suite (UC-CHA/UC-PITR) in a disposable 4-node Kind cluster.
+	@set -e; trap '$(MAKE) KIND_CLUSTER=$(KIND_HA_CLUSTER) cleanup-test-e2e' EXIT; \
+	KIND_CLUSTER=$(KIND_HA_CLUSTER) go test ./test/e2e/ -v -timeout 25m -ginkgo.v -ginkgo.focus="HA, Fault-Injection & PITR"
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests

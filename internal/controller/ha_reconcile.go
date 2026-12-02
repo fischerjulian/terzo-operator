@@ -562,6 +562,7 @@ func (r *TerzoReconciler) desiredWitnessStatefulSet(instance *databasev1alpha1.T
 				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: podAnnotations},
 				Spec: corev1.PodSpec{
 					AutomountServiceAccountToken: &automountToken,
+					Affinity:                     haAffinityFor(instance),
 					SecurityContext: &corev1.PodSecurityContext{
 						RunAsNonRoot:        &runAsNonRoot,
 						RunAsUser:           &nonRootUser,

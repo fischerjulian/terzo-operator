@@ -1,0 +1,14 @@
+# Multi-node Kind cluster configuration for Terzo HA, Fault-Injection & PITR E2E
+# (`make test-e2e-ha`, DataSmithOS CHA-10 / CHA-12).
+#
+# Topology: 1 control-plane node (hosts system/operator/test S3 pods) + 3 worker
+# nodes labeled topology.kubernetes.io/zone=zone-a, zone-b, zone-c by
+# `make setup-test-e2e-ha` so `antiAffinity: hard` distributes all 3 Raft voters
+# across distinct worker nodes and failure domains with node-local PVCs.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
+  - role: worker

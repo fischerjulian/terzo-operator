@@ -26,10 +26,8 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"math/big"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,27 +60,21 @@ const (
 
 var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, func() {
 	var (
-		tempDir          string
-		caCertPEM        []byte
-		statelessToken   string
-		preDropTimestamp string
+		tempDir           string
+		caCertPEM         []byte
+		statelessToken    string
+		preDropTimestamp  string
+		partitionedNode   string
+		stoppedWorkerNode string
 	)
 
 	BeforeAll(func() {
 		tempDir = GinkgoT().TempDir()
 
-		By("deploying the controller manager from config/default")
+		By("deploying the controller manager from config/default onto the control-plane node")
 		_, err := utils.Run(exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", projectImage)))
 		Expect(err).NotTo(HaveOccurred())
-		Eventually(func(g Gomega) {
-			out, err := utils.Run(exec.Command(
-				"kubectl", "get", "pods", "-n", namespace,
-				"-l", "control-plane=controller-manager",
-				"-o", "jsonpath={.items[0].status.containerStatuses[0].ready}",
-			))
-			g.Expect(err).NotTo(HaveOccurred())
-			g.Expect(strings.TrimSpace(out)).To(Equal("true"))
-		}, 3*time.Minute, time.Second).Should(Succeed())
+		pinDeploymentToControlPlane(namespace, "terzo-operator-controller-manager")
 
 		By("building and deploying the hermetic in-cluster S3 archive endpoint")
 		Expect(buildAndDeployHermeticS3(tempDir)).To(Succeed())
@@ -129,6 +121,13 @@ var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, f
 	})
 
 	AfterAll(func() {
+		if partitionedNode != "" {
+			healWorkerPartition(partitionedNode)
+		}
+		if stoppedWorkerNode != "" {
+			// #nosec G204 -- disposable Kind worker node cleanup.
+			_, _ = utils.Run(exec.Command("docker", "start", stoppedWorkerNode))
+		}
 		for _, res := range [][]string{
 			{"terzorestore", "pitr-rec-rst"},
 			{terzoResource, pitrTargetName},
@@ -149,6 +148,7 @@ var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, f
 			return
 		}
 		for _, args := range [][]string{
+			{kubectlGetVerb, "nodes", "--show-labels"},
 			{kubectlGetVerb, "terzo,terzobackup,terzorestore,pods,svc,jobs", "-A", "-o", "wide"},
 			{kubectlGetVerb, "events", "-A", "--sort-by=.lastTimestamp"},
 			{kubectlLogsVerb, haClusterName + "-0", "--tail=80"},
@@ -160,8 +160,8 @@ var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, f
 		}
 	})
 
-	It("runs 3-Pod mTLS HA, Flight SQL RYOW, Primary-Kill failover & Switchover upgrade", func() {
-		By("creating a 3-Pod full-mTLS HA cluster with 2 elastic workers and Standby-only S3 DR archiving")
+	It("runs 3-Node Multi-AZ mTLS HA, Flight SQL RYOW, Pod-Kill, Partition, Node-Loss & Switchover upgrade", func() {
+		By("creating a 3-Pod full-mTLS HA cluster (antiAffinity: hard) with 2 elastic workers and Standby S3 archiving")
 		haManifest := fmt.Sprintf(`apiVersion: database.terzo.io/v1alpha1
 kind: Terzo
 metadata:
@@ -183,7 +183,7 @@ spec:
     syncPolicy: strict
     groupCommitMs: 5
     tlsSecretName: %s
-    antiAffinity: soft
+    antiAffinity: hard
   workers:
     replicas: 2
   backup:
@@ -217,6 +217,10 @@ spec:
 			g.Expect(strings.Count(standbys, haClusterName+"-")).To(Equal(2))
 			g.Expect(ep).To(BeNumerically(">=", 1))
 		}, 4*time.Minute, 2*time.Second).Should(Succeed())
+
+		By("verifying CHA-12 failure-domain spread across 3 distinct worker nodes and 3 zones")
+		allDataPods := []string{haClusterName + "-0", haClusterName + "-1", haClusterName + "-2"}
+		assertMultiNodeZoneSpread(haClusterName, allDataPods)
 
 		By("running real Arrow Flight SQL writes on Primary and stateless cross-pod RYOW reads on Standbys")
 		pfPrimary, err := startServicePortForward(haClusterName)
@@ -272,7 +276,7 @@ spec:
 			g.Expect(earliest).NotTo(BeEmpty())
 		}, 90*time.Second, 2*time.Second).Should(Succeed())
 
-		primaryMetrics := fetchPodMetrics(primaryPod, 9090)
+		primaryMetrics := fetchPodHTTPPath(primaryPod, "/metrics")
 		Expect(primaryMetrics).To(MatchRegexp(`terzo_ha_archive_base_backups_total\{[^}]*\} 0\b`))
 		Expect(primaryMetrics).To(MatchRegexp(`terzo_ha_archive_wal_chunks_total\{[^}]*\} 0\b`))
 
@@ -377,7 +381,154 @@ spec:
 		_ = newPrimaryClient.Close()
 		pfNewPrimary.Stop()
 
-		By("FAULT CLASS 2: zero-downtime OnDelete Switchover rolling upgrade under live Flight SQL load")
+		By("FAULT CLASS 2: real worker-node network partition isolating Primary (split-brain fencing + heal)")
+		partPod := newPrimaryPod
+		partNode, _ := podNodeAndIP(partPod)
+		peerIPs := make([]string, 0, 2)
+		for _, p := range allDataPods {
+			if p != partPod {
+				_, ip := podNodeAndIP(p)
+				peerIPs = append(peerIPs, ip)
+			}
+		}
+		Expect(peerIPs).To(HaveLen(2))
+
+		partStart := time.Now()
+		partitionedNode = partNode
+		partitionWorkerFromPeerIPs(partNode, peerIPs)
+
+		var primaryAfterPart string
+		var epochAfterPart int64
+		Eventually(func(g Gomega) {
+			primaryAfterPart = kubectlJSONPath("terzo", haClusterName, "{.status.primaryPod}")
+			ep, _ := strconv.ParseInt(kubectlJSONPath("terzo", haClusterName, "{.status.epoch}"), 10, 64)
+			epochAfterPart = ep
+			g.Expect(primaryAfterPart).NotTo(BeEmpty())
+			g.Expect(primaryAfterPart).NotTo(Equal(partPod))
+			g.Expect(ep).To(BeNumerically(">", epochAfterFailover))
+		}, 2*time.Minute, time.Second).Should(Succeed())
+		partRTO := time.Since(partStart)
+		_, _ = fmt.Fprintf(GinkgoWriter, "MEASURED_NETWORK_PARTITION_FAILOVER_RTO=%s isolated=%s(%s) new=%s epoch=%d\n",
+			partRTO.Round(time.Millisecond), partPod, partNode, primaryAfterPart, epochAfterPart)
+
+		// Prove the live isolated ex-Primary self-fences and rejects Flight SQL writes (zero split-brain).
+		Eventually(func(g Gomega) {
+			roleJSON := fetchPodHTTPPath(partPod, "/role")
+			g.Expect(roleJSON).To(ContainSubstring(`"role":"fenced"`))
+		}, 30*time.Second, time.Second).Should(Succeed())
+
+		pfIso, err := startPodPortForward(partPod, 50051)
+		Expect(err).NotTo(HaveOccurred())
+		isoClient, err := dialFlightSQL(pfIso.addr, caCertPEM, haClusterName+".default.svc")
+		Expect(err).NotTo(HaveOccurred())
+		isoCtx, isoCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, fencedErr := isoClient.Execute(isoCtx, statelessToken, haDBName, 0, "let SplitBrainPhantom = 666")
+		isoCancel()
+		_ = isoClient.Close()
+		pfIso.Stop()
+		Expect(fencedErr).To(HaveOccurred(), "isolated ex-Primary must reject writes while fenced")
+		Expect(fencedErr.Error()).To(ContainSubstring("fenced:"))
+
+		// Prove majority commits cleanly while isolated worker node stays partitioned.
+		pfMaj, err := startServicePortForward(haClusterName)
+		Expect(err).NotTo(HaveOccurred())
+		majClient, err := dialFlightSQL(pfMaj.addr, caCertPEM, haClusterName+".default.svc")
+		Expect(err).NotTo(HaveOccurred())
+		majCtx, majCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, err = majClient.Execute(majCtx, statelessToken, haDBName, 0, "let PartitionMarker = 999")
+		majCancel()
+		_ = majClient.Close()
+		pfMaj.Stop()
+		Expect(err).NotTo(HaveOccurred())
+
+		// Heal network partition and assert full 3/3 self-healing convergence.
+		healWorkerPartition(partNode)
+		partitionedNode = ""
+		Eventually(func(g Gomega) {
+			phase := kubectlJSONPath("terzo", haClusterName, "{.status.phase}")
+			readyReps := kubectlJSONPath("terzo", haClusterName, "{.status.readyReplicas}")
+			standbys := kubectlJSONPath("terzo", haClusterName, "{.status.standbyPods}")
+			g.Expect(phase).To(Equal("Ready"))
+			g.Expect(readyReps).To(Equal("3"))
+			g.Expect(standbys).To(ContainSubstring(partPod))
+		}, 2*time.Minute, time.Second).Should(Succeed())
+
+		By("FAULT CLASS 3: hard worker-node / AZ power-off (docker stop) & full recovery (docker start)")
+		deadPrimaryPod := primaryAfterPart
+		deadWorkerNode, _ := podNodeAndIP(deadPrimaryPod)
+		nodeLossStart := time.Now()
+		stoppedWorkerNode = deadWorkerNode
+		powerOffWorkerNode(deadWorkerNode)
+
+		var primaryAfterNodeLoss string
+		var epochAfterNodeLoss int64
+		Eventually(func(g Gomega) {
+			primaryAfterNodeLoss = kubectlJSONPath("terzo", haClusterName, "{.status.primaryPod}")
+			ep, _ := strconv.ParseInt(kubectlJSONPath("terzo", haClusterName, "{.status.epoch}"), 10, 64)
+			epochAfterNodeLoss = ep
+			g.Expect(primaryAfterNodeLoss).NotTo(BeEmpty())
+			g.Expect(primaryAfterNodeLoss).NotTo(Equal(deadPrimaryPod))
+			g.Expect(ep).To(BeNumerically(">", epochAfterPart))
+		}, 2*time.Minute, time.Second).Should(Succeed())
+
+		// Commit a live Flight SQL write on the surviving 2 zones while deadWorkerNode is completely powered off.
+		var nodeLossLSN uint64
+		Eventually(func(g Gomega) {
+			pfSurv, pfErr := startServicePortForward(haClusterName)
+			g.Expect(pfErr).NotTo(HaveOccurred())
+			defer pfSurv.Stop()
+			survClient, dialErr := dialFlightSQL(pfSurv.addr, caCertPEM, haClusterName+".default.svc")
+			g.Expect(dialErr).NotTo(HaveOccurred())
+			defer func() { _ = survClient.Close() }()
+			sCtx, sCancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer sCancel()
+			pRes, qErr := survClient.Execute(sCtx, statelessToken, haDBName, 0, "query PartitionMarker")
+			g.Expect(qErr).NotTo(HaveOccurred())
+			pVal, decErr := decodeScalarInt64(pRes)
+			g.Expect(decErr).NotTo(HaveOccurred())
+			g.Expect(pVal).To(Equal(int64(999)))
+			wRes, wErr := survClient.Execute(sCtx, statelessToken, haDBName, 0, "let NodeLossMarker = 1337")
+			g.Expect(wErr).NotTo(HaveOccurred())
+			nodeLossLSN = wRes.LSN
+		}, 45*time.Second, 2*time.Second).Should(Succeed())
+		nodeLossRTO := time.Since(nodeLossStart)
+		_, _ = fmt.Fprintf(
+			GinkgoWriter,
+			"MEASURED_WORKER_NODE_LOSS_FAILOVER_RTO=%s deadNode=%s(%s) new=%s epoch=%d\n",
+			nodeLossRTO.Round(time.Millisecond), deadWorkerNode, deadPrimaryPod, primaryAfterNodeLoss, epochAfterNodeLoss,
+		)
+
+		// Power dead worker node back on and assert automatic WAL catch-up + 3/3 Ready convergence.
+		nodeRecStart := time.Now()
+		powerOnWorkerNode(deadWorkerNode)
+		stoppedWorkerNode = ""
+		Eventually(func(g Gomega) {
+			phase := kubectlJSONPath("terzo", haClusterName, "{.status.phase}")
+			readyReps := kubectlJSONPath("terzo", haClusterName, "{.status.readyReplicas}")
+			standbys := kubectlJSONPath("terzo", haClusterName, "{.status.standbyPods}")
+			g.Expect(phase).To(Equal("Ready"))
+			g.Expect(readyReps).To(Equal("3"))
+			g.Expect(standbys).To(ContainSubstring(deadPrimaryPod))
+		}, 3*time.Minute, 2*time.Second).Should(Succeed())
+		_, _ = fmt.Fprintf(GinkgoWriter, "MEASURED_WORKER_NODE_RECOVERY_TIME=%s node=%s\n",
+			time.Since(nodeRecStart).Round(time.Millisecond), deadWorkerNode)
+
+		// Prove the recovered Pod itself caught up NodeLossMarker=1337 via StreamWal (with RYOW minLSN).
+		pfRecPod, err := startPodPortForward(deadPrimaryPod, 50051)
+		Expect(err).NotTo(HaveOccurred())
+		recPodClient, err := dialFlightSQL(pfRecPod.addr, caCertPEM, haClusterName+".default.svc")
+		Expect(err).NotTo(HaveOccurred())
+		recPodCtx, recPodCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		nlRes, err := recPodClient.Execute(recPodCtx, statelessToken, haDBName, nodeLossLSN, "query NodeLossMarker")
+		recPodCancel()
+		_ = recPodClient.Close()
+		pfRecPod.Stop()
+		Expect(err).NotTo(HaveOccurred())
+		nlVal, err := decodeScalarInt64(nlRes)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(nlVal).To(Equal(int64(1337)))
+
+		By("FAULT CLASS 4: zero-downtime OnDelete Switchover rolling upgrade under live Flight SQL load")
 		upgradeStart := time.Now()
 		// #nosec G204 -- fixed cluster name and upgrade image tag.
 		_, err = utils.Run(exec.Command(
@@ -396,7 +547,7 @@ spec:
 			g.Expect(effImg).To(Equal(operandUpgradeImage))
 			g.Expect(phase).To(Equal("Ready"))
 			g.Expect(readyReps).To(Equal("3"))
-			g.Expect(ep).To(BeNumerically(">", epochAfterFailover))
+			g.Expect(ep).To(BeNumerically(">", epochAfterNodeLoss))
 		}, 4*time.Minute, 2*time.Second).Should(Succeed())
 		upgradeDur := time.Since(upgradeStart)
 		_, _ = fmt.Fprintf(GinkgoWriter, "MEASURED_HA_SWITCHOVER_UPGRADE=%s epoch=%d\n",
@@ -563,7 +714,7 @@ spec:
 		Expect(sentVal).To(Equal(int64(2026)))
 	})
 
-	It("runs 2-Data + 1-Witness (BestEffort) failover and verifies Witness is never promoted", func() {
+	It("runs 2-Data + 1-Witness (BestEffort) across 3 zones, syncDegraded visibility & Primary-Kill failover", func() {
 		witYAML := fmt.Sprintf(`apiVersion: database.terzo.io/v1alpha1
 kind: Terzo
 metadata:
@@ -587,7 +738,7 @@ spec:
     syncPolicy: best-effort
     degradeToAsyncAfterMs: 1500
     tlsSecretName: %s
-    antiAffinity: soft
+    antiAffinity: hard
 `, witnessCluster, operandImage, haUsersSecret, haTLSSecret, haMTLSSecret)
 		applyYAML(tempDir, "wit-e2e.yaml", witYAML)
 
@@ -606,10 +757,62 @@ spec:
 			g.Expect(witPrimary).NotTo(ContainSubstring("witness"))
 		}, 3*time.Minute, 2*time.Second).Should(Succeed())
 
+		By("verifying CHA-12 3-zone spread across 2 Data Pods + 1 Witness Pod")
+		witPods := []string{witnessCluster + "-0", witnessCluster + "-1", witnessCluster + "-witness-0"}
+		assertMultiNodeZoneSpread(witnessCluster, witPods)
+
+		By("isolating Standby zone in 2-Data + 1-Witness and verifying BestEffort syncDegraded=true visibility")
+		witStandby := witnessCluster + "-1"
+		if witPrimary == witStandby {
+			witStandby = witnessCluster + "-0"
+		}
+		pfWit, err := startServicePortForward(witnessCluster)
+		Expect(err).NotTo(HaveOccurred())
+		witClient, err := dialFlightSQL(pfWit.addr, caCertPEM, witnessCluster+".default.svc")
+		Expect(err).NotTo(HaveOccurred())
+		wCtx, wCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		witToken, _, err := witClient.Handshake(wCtx, haFlightUser, haFlightPass)
+		Expect(err).NotTo(HaveOccurred())
+		_, err = witClient.Execute(wCtx, witToken, "", 0, "create database witdb")
+		Expect(err).NotTo(HaveOccurred())
+		wCancel()
+
+		standbyNode, _ := podNodeAndIP(witStandby)
+		_, primaryIP := podNodeAndIP(witPrimary)
+		_, witnessIP := podNodeAndIP(witnessCluster + "-witness-0")
+		partitionedNode = standbyNode
+		partitionWorkerFromPeerIPs(standbyNode, []string{primaryIP, witnessIP})
+
+		time.Sleep(2 * time.Second)
+		degCtx, degCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, err = witClient.Execute(degCtx, witToken, "WITDB", 0, "let DegradedWrite = 42")
+		degCancel()
+		Expect(err).NotTo(HaveOccurred())
+		_ = witClient.Close()
+		pfWit.Stop()
+
+		Eventually(func(g Gomega) {
+			g.Expect(kubectlJSONPath("terzo", witnessCluster, "{.status.syncDegraded}")).To(Equal("true"))
+		}, 45*time.Second, time.Second).Should(Succeed())
+		_, _ = fmt.Fprintf(GinkgoWriter, "MEASURED_WITNESS_BEST_EFFORT_DEGRADED=true isolatedStandby=%s(%s)\n",
+			witStandby, standbyNode)
+
+		// Heal Standby zone and verify automatic return to sync (syncDegraded != true).
+		healWorkerPartition(standbyNode)
+		partitionedNode = ""
+		Eventually(func(g Gomega) {
+			phase := kubectlJSONPath("terzo", witnessCluster, "{.status.phase}")
+			degraded := kubectlJSONPath("terzo", witnessCluster, "{.status.syncDegraded}")
+			standbys := kubectlJSONPath("terzo", witnessCluster, "{.status.standbyPods}")
+			g.Expect(phase).To(Equal("Ready"))
+			g.Expect(degraded).NotTo(Equal("true"))
+			g.Expect(standbys).To(ContainSubstring(witStandby))
+		}, 2*time.Minute, time.Second).Should(Succeed())
+
 		By("hard-killing Primary in 2-Data + 1-Witness and asserting failover to surviving Data Pod")
 		witStart := time.Now()
 		// #nosec G204 -- witPrimary comes from reconciled Terzo status.
-		_, err := utils.Run(exec.Command("kubectl", "delete", "pod", witPrimary, "--grace-period=0", "--force"))
+		_, err = utils.Run(exec.Command("kubectl", "delete", "pod", witPrimary, "--grace-period=0", "--force"))
 		Expect(err).NotTo(HaveOccurred())
 
 		Eventually(func(g Gomega) {
@@ -624,6 +827,20 @@ spec:
 		}, 2*time.Minute, time.Second).Should(Succeed())
 		_, _ = fmt.Fprintf(GinkgoWriter, "MEASURED_WITNESS_2PLUS1_FAILOVER_RTO=%s\n",
 			time.Since(witStart).Round(time.Millisecond))
+
+		pfWitPost, err := startServicePortForward(witnessCluster)
+		Expect(err).NotTo(HaveOccurred())
+		defer pfWitPost.Stop()
+		witPostClient, err := dialFlightSQL(pfWitPost.addr, caCertPEM, witnessCluster+".default.svc")
+		Expect(err).NotTo(HaveOccurred())
+		defer func() { _ = witPostClient.Close() }()
+		wpCtx, wpCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer wpCancel()
+		dwRes, err := witPostClient.Execute(wpCtx, witToken, "WITDB", 0, "query DegradedWrite")
+		Expect(err).NotTo(HaveOccurred())
+		dwVal, err := decodeScalarInt64(dwRes)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(dwVal).To(Equal(int64(42)))
 	})
 })
 
@@ -633,49 +850,6 @@ func applyYAML(dir, filename, content string) {
 	// #nosec G204 -- path is generated in Ginkgo TempDir.
 	_, err := utils.Run(exec.Command("kubectl", "apply", "-f", path))
 	Expect(err).NotTo(HaveOccurred())
-}
-
-func kubectlJSONPath(kind, name, jsonpath string) string {
-	// #nosec G204 -- bounded test query parameters against disposable Kind cluster.
-	out, err := utils.Run(exec.Command("kubectl", "get", kind, name, "-o", "jsonpath="+jsonpath))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
-}
-
-func fetchPodMetrics(podName string, probePort int) string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	Expect(err).NotTo(HaveOccurred())
-	localPort := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-
-	// #nosec G204 -- podName from reconciled Terzo status in disposable Kind cluster.
-	cmd := exec.Command(
-		"kubectl", "port-forward", "-n", "default",
-		"pod/"+podName, fmt.Sprintf("%d:%d", localPort, probePort),
-	)
-	Expect(cmd.Start()).To(Succeed())
-	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_, _ = cmd.Process.Wait()
-		}
-	}()
-
-	url := fmt.Sprintf("http://127.0.0.1:%d/metrics", localPort)
-	client := &http.Client{Timeout: 2 * time.Second}
-	var body string
-	Eventually(func(g Gomega) {
-		resp, err := client.Get(url)
-		g.Expect(err).NotTo(HaveOccurred())
-		defer func() { _ = resp.Body.Close() }()
-		g.Expect(resp.StatusCode).To(Equal(http.StatusOK))
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-		g.Expect(err).NotTo(HaveOccurred())
-		body = string(raw)
-	}, 15*time.Second, 250*time.Millisecond).Should(Succeed())
-	return body
 }
 
 func generateUsersFileWithOperand(tempDir, image, user, password string) string {

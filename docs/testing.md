@@ -97,30 +97,44 @@ query, and exercises stateful in-place upgrade (`latest -> upgrade-e2e`) and
 rollback (`upgrade-e2e -> latest`) while verifying that `e2edb` data is
 preserved across both transitions (`upgrade-smoke` and `rollback-smoke`).
 
-`make test-e2e-ha` runs the dedicated HA, workload-driven Arrow Flight SQL,
-fault-injection, and live S3 PITR cluster suite (`test/e2e/ha_pitr_e2e_test.go`,
-`CHA-10` / `UC-CHA` / `UC-PITR`) on a disposable Kind cluster against a hermetic
-in-cluster S3 endpoint:
-- 3-Pod full-mTLS Raft HA cluster with elastic `darray` workers (`spec.workers`)
-  and continuous Standby-side DR WAL archiving (`spec.backup.archiveStore`) with
-  zero Primary archive I/O,
+`make test-e2e-ha` provisions a disposable **4-node Multi-AZ Kind cluster**
+(`test/e2e/kind-ha-multinode.yaml`: `1 control-plane` + `3 workers` labeled
+`topology.kubernetes.io/zone=zone-a`, `zone-b`, `zone-c`; ensure Linux/Colima
+`fs.inotify.max_user_instances >= 512`) and runs the dedicated HA,
+workload-driven Arrow Flight SQL, fault-injection, and live S3 PITR cluster
+suite (`test/e2e/ha_pitr_e2e_test.go`, `CHA-10` / `CHA-12` / `UC-CHA` /
+`UC-PITR`) against a hermetic in-cluster S3 endpoint:
+- 3-Pod full-mTLS Raft HA cluster (`antiAffinity: hard`, asserted across 3
+  distinct worker nodes & 3 zones with node-local PVCs), elastic `darray`
+  workers (`spec.workers`), and continuous Standby-side DR WAL archiving
+  (`spec.backup.archiveStore`) with zero Primary archive I/O,
 - Continuous real Arrow Flight SQL data-plane client (`test/e2e/flight_client.go`,
   TLS + Argon2id + stateless `tzt1.` bearer tokens + signed `TZTK1:` cross-pod
   read tickets + `x-terzo-min-lsn` RYOW) exercising `<name>` and `<name>-ro`
-  Services across hard Primary Pod-kill failover (`RPO = 0`) and zero-downtime
-  `OnDelete` Switchover rolling upgrade,
-- `2 Data + 1 Witness` (`BestEffort`) Standby loss proving Visibility-under-Fault
-  (`status.syncDegraded == true` while degraded, returning to `false` on rejoin),
+  Services across:
+  1. Hard Primary Pod-kill failover (`RPO = 0`),
+  2. Real worker-node network partition (`iptables` on Primary worker) proving
+     live `"role":"fenced"` self-fencing, direct Flight SQL write rejection
+     (`fenced:`), majority commit availability, and automatic heal,
+  3. Real hard worker-node / AZ power-off (`docker stop` / `docker start`)
+     proving fast Raft failover + live commits while the dead node is powered
+     off, followed by automatic node recovery & `StreamWal` catch-up,
+  4. Zero-downtime `OnDelete` Switchover rolling upgrade across all 3 nodes,
+- `2 Data + 1 Witness` (`BestEffort`, `antiAffinity: hard` asserted across 3
+  distinct worker nodes & 3 zones) Standby-zone isolation proving
+  Visibility-under-Fault (`status.syncDegraded == true` under live writes,
+  returning to `false` on heal) plus Primary-kill failover (Witness never
+  promoted),
 - Live destructive drop + `TerzoRestore.spec.pointInTime` (`InstanceNotSuspended`
   safety rejection followed by suspended S3 PITR recovery and post-recovery
   Flight SQL verification).
 
-Observed per-fault-class RPO/RTO guarantees, failure-domain disclosures
-(including single-node Kind co-location per `CHA-12`), and known issues are
-documented in [`docs/ha-contract.md`](ha-contract.md) (`CHA-11`). Companion
-engine-level Rust fault-injection suites (`ha_chaos`, `phase7_5_pitr`,
-`ha_flight`, `phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked
-in `.datasmith/test-manifest.yaml`.
+Observed per-fault-class RPO/RTO guarantees, Multi-AZ Kind failure-domain
+posture (`CHA-12`), and known issues are documented in
+[`docs/ha-contract.md`](ha-contract.md) (`CHA-11`). Companion engine-level Rust
+fault-injection suites (`ha_chaos`, `phase7_5_pitr`, `ha_flight`,
+`phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked in
+`.datasmith/test-manifest.yaml`.
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
 requires `TERZO_IMAGE` to exercise workload provisioning and execute a real

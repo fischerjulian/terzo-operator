@@ -611,6 +611,10 @@ func testUnitHA2DataPlusWitnessSuspendAndValidation(t *testing.T) {
 	if witSts.Spec.Replicas == nil || *witSts.Spec.Replicas != 1 {
 		t.Fatalf("expected witness StatefulSet replicas=1, got %v", witSts.Spec.Replicas)
 	}
+	if witSts.Spec.Template.Spec.Affinity == nil ||
+		len(witSts.Spec.Template.Spec.Affinity.PodAntiAffinity.RequiredDuringSchedulingIgnoredDuringExecution) != 1 {
+		t.Fatalf("expected hard PodAntiAffinity on witness StatefulSet to keep witness off data nodes")
+	}
 	witArgs := strings.Join(witSts.Spec.Template.Spec.Containers[0].Args, " ")
 	if !strings.Contains(witArgs, "--ha-role witness --node-id 3") ||
 		!strings.Contains(witArgs, "--ha-tls-ca /etc/terzo/ha-tls/ca.crt") ||

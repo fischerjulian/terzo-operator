@@ -1,0 +1,197 @@
+kind: consumer_conformance_review_record
+index_version: 1
+reviewed_at: "2026-12-03"
+repository: "https://github.com/fischerjulian/terzo-operator"
+release_tag: v0.7.0-rc.1
+source_ref: ae25c31
+source_commit: ae25c3174e73e5059e08ee7ca9ad406fcc4b183a
+slice_id: slice-26
+mode:
+  engagement_mode: brownfield
+  autonomy_mode: assisted
+canon_pin:
+  from: v0.122.0
+  to: v0.123.0
+  submodule_path: .datasmithos
+  gitlink_sha: c8790f4725b6b70a0102614071b304eb070f3d4b
+stack_triplet:
+  cookbook: .datasmithos/cookbooks/operator-sdk-go-v1.md
+  quality_profile: .datasmithos/quality/profiles/operator-sdk-go-v1.md#controller-change
+  quality_gate: .datasmithos/quality/gates/operator-sdk-go-v1.md
+predicates:
+  - id: pin-integrity
+    result: pass
+    evidence: "Committed gitlink in ae25c31 (git ls-tree ae25c31 .datasmithos) is c8790f4725b6b70a0102614071b304eb070f3d4b, matching live upstream canon tag v0.123.0; ae25c31:.gitmodules declares submodule..datasmithos.path = .datasmithos and submodule..datasmithos.url with zero branch keys; and all 9 active PIN_SURFACES in ae25c31 agree on exact token v0.123.0 via make verify-pin-integrity."
+  - id: no-canon-fork
+    result: pass
+    evidence: "Live query against upstream canon remote https://github.com/anynines/DataSmithOS.git confirms commit c8790f4725b6b70a0102614071b304eb070f3d4b exists at tag v0.123.0."
+  - id: ci-liveness
+    result: unknown
+    evidence: "GitHub Actions workflows under .github/workflows/ are intentionally removed on main (commit 9bfb0e0) and gate_interface.claimed_gate_workflows is empty ([]) while all tests and gates execute locally; reported unknown rather than pass."
+  - id: evidence-closure
+    result: pass
+    evidence: "All 26 done slices (slice-1..slice-26) in committed ae25c31:.agentsmith/plan.md have committed schema-conformant evidence/<slice_id>/bundle.yaml artifacts carrying every required field and explicit verdict: PASS."
+  - id: slice-identity
+    result: pass
+    evidence: "All 26 directories under ae25c31:evidence/ match ^[a-z0-9]+(-[a-z0-9]+)*$ and correspond 1-to-1 to the 26 declared slice IDs in ae25c31:.agentsmith/plan.md; all handoff slice IDs (slice-21, slice-22, slice-24, slice-25, slice-26) are declared in .agentsmith/plan.md."
+  - id: instruction-budget
+    result: pass
+    evidence: "ae25c31:AGENTS.md is 8,629 bytes (git ls-tree -l ae25c31 AGENTS.md), 26.33% of instruction_budget_bytes: 32768."
+  - id: domain-index-pointer
+    result: pass
+    evidence: "ae25c31:AGENTS.md names .datasmithos/reference-model/README.md as a pointer without importing it."
+  - id: release-manifest-present
+    result: pass
+    evidence: "Latest published GitHub Release v0.7.0-rc.1 carries all 12 DS-31/DS-32 assets (schema v2 release-manifest.yaml, multi-arch OCI image, SPDX SBOM, SLSA Build L3 provenance, 6/6 verified Cosign .sigstore.json bundles); portable Go hack/verify-release validates release-manifest.yaml and dist/ SHA-256 digests without PyYAML (SKIP_KUSTOMIZE_PARITY=1 KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1). Next release cut (v0.7.0 / v0.8.0-rc.1) will regenerate dist/install.yaml and upgrade release-manifest.yaml to DS-33 schema v3."
+  - id: canon-update-signal
+    result: fail
+    evidence: "ae25c31:.datasmith/repo-layout.yaml omits canon_update because .github/workflows/ is intentionally removed until hosted CI is re-enabled; per consumer-repo-layout.yaml a missing canon_update declaration fails this predicate."
+  - id: vendor-adapter-thin
+    result: pass
+    evidence: "instruction_surfaces.agent_facing is AGENTS.md with the neutral operating-canon section; zero unreferenced vendor adapter files (CLAUDE.md, GEMINI.md, .claude/, .gemini/) exist."
+  - id: bundle-registration-declared
+    result: unknown
+    evidence: "Target bundle anynines/a8s-ds-bundle and its contract are declared in AGENTS.md; repository registration in private anynines/a8s-ds-bundle registry.yaml is not yet confirmed."
+metrics:
+  M1:
+    name: pin_agreement
+    value: 1.00
+    numerator: 9
+    denominator: 9
+    command: "make verify-pin-integrity (exact token check for v0.123.0 across all 9 active PIN_SURFACES in ae25c31)"
+  M2:
+    name: pin_mobility
+    value: 0
+    command: "git config --blob ae25c31:.gitmodules --get-regexp 'submodule\\..*\\.branch'"
+  M3:
+    name: gate_realization
+    value: 1.00
+    numerator: 27
+    denominator: 27
+    command: "git show ae25c31:.datasmith/test-manifest.yaml gate_interface.gate_entry_points (27/27 catalog gate_ids realized, 0 unrealized)"
+    notes: "Rose from 22/22 at v0.122.0 to 27/27 at v0.123.0 by realizing buildability, update-delta-correctness, cluster-lifecycle-behavior, cluster-state-assertions, and restart-recovery-behavior."
+  M4:
+    name: instruction_budget
+    value: 0.2633
+    bytes: 8629
+    budget_bytes: 32768
+    command: "git ls-tree -l ae25c31 AGENTS.md"
+  M5:
+    name: tief_coverage
+    value: "9 / 9"
+    ratio: 1.00
+    command: "git show ae25c31:AGENTS.md | grep -cE '^## [1-9]\\.'"
+  M6:
+    name: evidence_density
+    value: 1.5637
+    evidence_bytes: 320267
+    source_go_bytes: 204810
+    extensions:
+      - ".go"
+    exclusions:
+      - "*_test.go"
+      - "files containing // Code generated (api/v1alpha1/zz_generated.deepcopy.go)"
+    command: "git ls-tree -r -l ae25c31 -- evidence/ api/ cmd/ internal/ test/utils/ hack/"
+  M7:
+    name: verdict_share
+    value: 1.00
+    numerator: 26
+    denominator: 26
+    command: "git show ae25c31:.agentsmith/plan.md and git ls-tree ae25c31 evidence/"
+  M8:
+    name: workflow_rootedness
+    value: unknown
+    numerator: 0
+    denominator: 0
+    denominator_basis: "gate_interface.claimed_gate_workflows is empty ([]) in ae25c31:.datasmith/test-manifest.yaml while GitHub Actions workflows are removed"
+    command: "git show ae25c31:.datasmith/test-manifest.yaml | grep -A2 claimed_gate_workflows"
+  M9:
+    name: workflow_liveness
+    value: unknown
+    numerator: 0
+    denominator: 0
+    command: "No claimed GitHub Actions workflows active (local-only CI posture since 9bfb0e0)"
+canon_delta:
+  - id: DS-33
+    release: v0.123.0
+    title: "Recovery after loss of the Kubernetes cluster as a required restore posture (release-manifest schema version 3)"
+    disposition: scheduled
+    owner: devctl
+    artifact: "hack/verify-release/main.go already validates schema v3 recovery.cluster_loss; terzo-operator already supports off-cluster S3 PITR without old cluster objects (TerzoRestore.spec.pointInTime.archiveStore, proven in make test-e2e-ha). Updating release-manifest.yaml to schema v3 and adding the dedicated cluster-loss-drill suite are scheduled for the next release cut (v0.7.0 / v0.8.0-rc.1)."
+  - id: DS-34
+    release: v0.123.0
+    title: "Bind recovery rules to the claim; rebind is a non-claim of transparency"
+    disposition: scheduled
+    owner: devctl
+    artifact: "Will be declared in the schema-v3 release-manifest.yaml recovery.beyond_data table at the next release cut."
+  - id: DS-35
+    release: v0.123.0
+    title: "Installer readings of the version-2 member interface (secret:// references, candidate posture, final-set-receipts)"
+    disposition: scheduled
+    owner: devctl
+    artifact: "Scheduled for scripts/lifecycle.sh and release-manifest.yaml v3 at the next release cut (historical tag v0.7.0-rc.1 is not rewritten)."
+  - id: DS-36
+    release: v0.123.0
+    title: "Record six a8s consumers at v0.122.0 in docs/consumers.json"
+    disposition: not-applicable
+    reason: "Canon-side registry update for six other anynines products; terzo-operator's own registry update request remains tracked as FU-004."
+  - id: DS-37
+    release: v0.123.0
+    title: "Settle final-set receipts of upgrade and rollback"
+    disposition: scheduled
+    owner: devctl
+    artifact: "Scheduled alongside DS-35 final-set-receipts-<tag>.json generation at the next release cut."
+  - id: DS-38
+    release: v0.123.0
+    title: "Fixed s3-object-store credential keys (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) and idempotent install/upgrade convergence"
+    disposition: scheduled
+    owner: devctl
+    artifact: "terzo-operator already uses AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY natively across Terzo.spec.objectStore, spec.backup.archiveStore, TerzoBackup, and TerzoRestore; cluster-release detection and second-run idempotency in scripts/lifecycle.sh are scheduled for the next release cut."
+follow_up_work:
+  - id: FU-004
+    predicate_or_metric: canon-registry-update
+    status: missing
+    owner: po
+    description: "Raise a registry update request against anynines/DataSmithOS docs/consumers.json recording terzo-operator pin v0.123.0 and review date 2026-12-03."
+  - id: FU-006
+    predicate_or_metric: ci-liveness / canon-update-signal / M8 / M9
+    status: declared-only
+    owner: devctl
+    description: "Re-enable hosted GitHub Actions gate workflows (including canon-update.yml) and restore claimed_gate_workflows when hosted CI is approved."
+  - id: FU-007
+    predicate_or_metric: DS-33..DS-38 release cut
+    status: scheduled
+    owner: devctl
+    description: "Cut next release (v0.7.0 / v0.8.0-rc.1) rebuilding dist/install.yaml with Phase 7.4/7.5/HA/Studio/PITR CRDs, upgrading release-manifest.yaml to schema v3 with recovery: block, and adopting DS-35/DS-37/DS-38 lifecycle.sh updates."
+compliance_index:
+  version: 1
+  dimensions:
+    D1_canon_conformance:
+      weight: 20
+      value: 0.7692
+      notes: "8 of 11 predicates pass (pin-integrity, no-canon-fork, evidence-closure, slice-identity, instruction-budget, domain-index-pointer, release-manifest-present, vendor-adapter-thin), 1 fails (canon-update-signal: workflow removed while CI is disabled), 2 remain unknown (ci-liveness, bundle-registration-declared); M1=1.00 (9/9); M5=1.00 (9/9) -> 10 / 13 = 0.7692."
+    D2_repo_local_surfaces:
+      weight: 10
+      value: 1.0000
+      notes: "All 4 repo-local governance surfaces complete at v0.123.0 in ae25c31 (4 / 4 = 1.0000)."
+    D3_use_case_maturity:
+      weight: 30
+      value: 0.7867
+      notes: "All 22 standard use cases present with valid applicability (1.00, weight 1); 15 in-scope top-level nodes (14 usable=0.75 including terzo.ha and terzo.pitr, 1 partial=0.50 -> mean 0.7333, weight 4) -> (1.0 + 4*0.733333)/5 = 0.7867."
+    D4_evidence_and_gates:
+      weight: 20
+      value: 0.6000
+      notes: "26/26 committed bundles carry required fields and verdict: PASS (1.00), M7=1.00 (26/26), M3=1.00 (27/27 catalog gates realized), M8=unknown (0), M9=unknown (0) -> 3.00 / 5 = 0.6000."
+    D5_delivery_contract:
+      weight: 15
+      value: 1.0000
+      notes: "Latest published release v0.7.0-rc.1 satisfies all 5 delivery items (5 / 5 = 1.0000); portable Go hack/verify-release validates local assets without PyYAML."
+    D6_canon_currency:
+      weight: 5
+      value: 1.0000
+      notes: "Live upstream check against https://github.com/anynines/DataSmithOS.git confirms v0.123.0 is the latest release tag (n=0 -> 1.00)."
+  coverage: 0.8667
+  score: 81.0
+  level: L1
+  approximations:
+    - "Measured strictly against committed tree ae25c31 (slice-26) with live upstream canon remote check (v0.123.0 latest, n=0). 26 of 30 items across D1..D6 are mechanically decided (coverage = 26/30 = 0.8667); 4 items are unknown due to intentional local-only CI posture (ci-liveness, M8, M9) and private bundle registry (bundle-registration-declared). Scoring unknowns as 0 yields 20*0.769231 + 10*1.0000 + 30*0.786667 + 20*0.6000 + 15*1.0000 + 5*1.0000 = 80.98 -> 81.0, level L1."

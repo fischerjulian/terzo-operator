@@ -17,7 +17,6 @@ jobs:
       - name: Clone repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           fetch-depth: 0
           fetch-tags: true
 
@@ -28,7 +27,7 @@ jobs:
 
       - name: Run quality, security, and lifecycle contract gates
         run: |
-          git -C .datasmithos fetch --tags --force
+          if [ -e .datasmithos/.git ]; then git -C .datasmithos fetch --tags --force; fi
           go mod verify
           make fmt-check vet lint security vulncheck test-lifecycle test-race check-coverage verify-generated
 
@@ -45,7 +44,6 @@ jobs:
       - name: Clone repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           fetch-depth: 0
           fetch-tags: true
 

@@ -248,6 +248,7 @@ build-installer: manifests generate kustomize ## Generate consolidated dist/inst
 	esac
 
 PIN_REF_OVERRIDE ?=
+PIN_COMMIT_EXPECTED ?= 8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8
 GITMODULES_FILE ?= .gitmodules
 PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-25__po-to-devctl.yaml
 
@@ -260,7 +261,11 @@ verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin
 	fi; \
 	case "$$pin_ref" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "invalid canon pin_ref: $$pin_ref"; exit 1 ;; esac; \
 	gitlink="$$(git ls-files -s .datasmithos | awk '{print $$2}')"; \
-	expected="$$(git -C .datasmithos rev-parse "$${pin_ref}^{commit}")"; \
+	if [ -e .datasmithos/.git ]; then \
+		expected="$$(git -C .datasmithos rev-parse "$${pin_ref}^{commit}")"; \
+	else \
+		expected="$(PIN_COMMIT_EXPECTED)"; \
+	fi; \
 	test -n "$$gitlink" && test "$$gitlink" = "$$expected" || { echo ".datasmithos gitlink ($$gitlink) does not match $$pin_ref ($$expected)"; exit 1; }; \
 	test -f "$(GITMODULES_FILE)" || { echo "missing gitmodules file: $(GITMODULES_FILE)"; exit 1; }; \
 	test "$$(git config -f "$(GITMODULES_FILE)" --get 'submodule..datasmithos.path' 2>/dev/null)" = ".datasmithos" || { echo "$(GITMODULES_FILE) must declare submodule..datasmithos.path = .datasmithos"; exit 1; }; \

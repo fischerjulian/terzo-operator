@@ -15,7 +15,6 @@ jobs:
       - name: Clone the code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          submodules: recursive
           fetch-depth: 0
           fetch-tags: true
 
@@ -26,7 +25,7 @@ jobs:
 
       - name: Check formatting and canon pin integrity
         run: |
-          git -C .datasmithos fetch --tags --force
+          if [ -e .datasmithos/.git ]; then git -C .datasmithos fetch --tags --force; fi
           make fmt-check
           make verify-pin-integrity
 

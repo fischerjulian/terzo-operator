@@ -1,0 +1,191 @@
+kind: consumer_conformance_review_record
+index_version: 1
+reviewed_at: "2026-12-02"
+repository: "https://github.com/fischerjulian/terzo-operator"
+release_tag: v0.7.0-rc.1
+source_ref: 79c02d6
+source_commit: 79c02d6d8dc65bbca157fb7a353a5e6de3a5d32b
+slice_id: slice-25
+mode:
+  engagement_mode: brownfield
+  autonomy_mode: assisted
+canon_pin:
+  from: v0.122.0
+  to: v0.122.0
+  submodule_path: .datasmithos
+  gitlink_sha: 8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8
+stack_triplet:
+  cookbook: .datasmithos/cookbooks/operator-sdk-go-v1.md
+  quality_profile: .datasmithos/quality/profiles/operator-sdk-go-v1.md#controller-change
+  quality_gate: .datasmithos/quality/gates/operator-sdk-go-v1.md
+predicates:
+  - id: pin-integrity
+    result: pass
+    evidence: "Committed gitlink in 79c02d6 (git ls-tree 79c02d6 .datasmithos) is 8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8, matching live upstream canon tag v0.122.0; 79c02d6:.gitmodules declares submodule..datasmithos.path = .datasmithos and submodule..datasmithos.url with zero branch keys; and all 9 active pin-bearing blobs in 79c02d6 agree on exact token v0.122.0."
+  - id: no-canon-fork
+    result: pass
+    evidence: "Live query against upstream canon remote https://github.com/anynines/DataSmithOS.git confirms commit 8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8 exists at tag v0.122.0."
+  - id: ci-liveness
+    result: pass
+    evidence: "Online GitHub Actions runs on 79c02d6 / v0.7.0-rc.1 succeeded live: Tests (46789407686, conclusion=success), Lint (46789407603, conclusion=success), and Release (46789407683, conclusion=success, verify + build-and-seal)."
+  - id: evidence-closure
+    result: pass
+    evidence: "All 25 done slices (slice-1..slice-25) in committed 79c02d6:.agentsmith/plan.md have committed schema-conformant evidence/<slice_id>/bundle.yaml artifacts carrying every required field and explicit verdict: PASS; published evidence-bundle.yaml on GitHub Release v0.7.0-rc.1 carries full schema-v4 live Kind installation and 6-step SRT proof."
+  - id: slice-identity
+    result: pass
+    evidence: "All 25 directories under 79c02d6:evidence/ match ^[a-z0-9]+(-[a-z0-9]+)*$ and correspond 1-to-1 to the 25 declared slice IDs in 79c02d6:.agentsmith/plan.md; all handoff slice IDs (slice-21, slice-22, slice-24, slice-25) are declared in .agentsmith/plan.md."
+  - id: instruction-budget
+    result: pass
+    evidence: "79c02d6:AGENTS.md is 8,508 bytes (git ls-tree -l 79c02d6 AGENTS.md), 25.96% of instruction_budget_bytes: 32768."
+  - id: domain-index-pointer
+    result: pass
+    evidence: "79c02d6:AGENTS.md names .datasmithos/reference-model/README.md as a pointer without importing it."
+  - id: release-manifest-present
+    result: pass
+    evidence: "GitHub Release https://github.com/fischerjulian/terzo-operator/releases/tag/v0.7.0-rc.1 (prerelease=true) published all 12 DS-31/DS-32 assets (6 artifacts + 6 keyless Cosign .sigstore.json bundles); independent local cosign verify-blob passed 6/6, cosign verify passed on multi-arch OCI image ghcr.io/fischerjulian/terzo-operator@sha256:b03e9befd6b63790a39db70b4beac57a2be73ca8fc9001657b1962e41c804abe (linux/amd64 sha256:61954a00..., linux/arm64 sha256:37f1757e...), gh attestation verify passed SLSA Build L3 provenance (https://slsa.dev/provenance/v1), and make verify-release TAG=v0.7.0-rc.1 passed against the downloaded release assets."
+  - id: canon-update-signal
+    result: unknown
+    evidence: "79c02d6:.datasmith/repo-layout.yaml declares canon_update and .github/workflows/canon-update.yml is active (ID 437742982); no scheduled run has executed yet on the newly created repository (and upstream anynines/DataSmithOS is private to GitHub Actions default GITHUB_TOKEN)."
+  - id: vendor-adapter-thin
+    result: pass
+    evidence: "instruction_surfaces.agent_facing is AGENTS.md with the neutral operating-canon section; zero unreferenced vendor adapter files exist at repo root."
+  - id: bundle-registration-declared
+    result: unknown
+    evidence: "Target bundle anynines/a8s-ds-bundle and its contract are declared in AGENTS.md; repository registration in private anynines/a8s-ds-bundle registry.yaml is not yet confirmed."
+metrics:
+  M1:
+    name: pin_agreement
+    value: 1.00
+    numerator: 9
+    denominator: 9
+    command: "git show 79c02d6:<surface> exact token check for v0.122.0 across all 9 active PIN_SURFACES"
+  M2:
+    name: pin_mobility
+    value: 0
+    command: "git config --blob 79c02d6:.gitmodules --get-regexp 'submodule\\..*\\.branch'"
+  M3:
+    name: gate_realization
+    value: 1.00
+    numerator: 22
+    denominator: 22
+    command: "python3 check over git show 79c02d6:.datasmith/test-manifest.yaml gate_interface.gate_entry_points"
+  M4:
+    name: instruction_budget
+    value: 0.2596
+    bytes: 8508
+    budget_bytes: 32768
+    command: "git ls-tree -l 79c02d6 AGENTS.md"
+  M5:
+    name: tief_coverage
+    value: "9 / 9"
+    ratio: 1.00
+    command: "git show 79c02d6:AGENTS.md | grep -E '^## [1-9]\\.' | wc -l"
+  M6:
+    name: evidence_density
+    value: 2.9835
+    evidence_bytes: 307769
+    source_go_bytes: 103156
+    extensions:
+      - ".go"
+    exclusions:
+      - "*_test.go"
+      - "files containing // Code generated (api/v1alpha1/zz_generated.deepcopy.go)"
+    command: "git ls-tree -r -l 79c02d6 -- evidence/ api/ cmd/ internal/ test/utils/"
+  M7:
+    name: verdict_share
+    value: 1.00
+    numerator: 25
+    denominator: 25
+    command: "git show 79c02d6:.agentsmith/plan.md and git ls-tree -r 79c02d6 -- evidence/"
+  M8:
+    name: workflow_rootedness
+    value: 1.00
+    numerator: 4
+    denominator: 4
+    denominator_basis: "gate_interface.claimed_gate_workflows in 79c02d6:.datasmith/test-manifest.yaml"
+    command: "git ls-tree 79c02d6 .github/workflows/test.yml .github/workflows/lint.yml .github/workflows/test-e2e.yml .github/workflows/release.yml"
+  M9:
+    name: workflow_liveness
+    value: 0.75
+    numerator: 3
+    denominator: 4
+    command: "gh run list --repo fischerjulian/terzo-operator (runs 46789407686 Tests=success, 46789407603 Lint=success, 46789407683 Release=success, 46789407729 E2E Tests=failure because private operand image ghcr.io/fischerjulian/terzo:latest is not published to GHCR)"
+canon_delta:
+  - id: DS-29
+    release: v0.120.0
+    title: "Native Service Round-Trip (service-round-trip) and recursive installation proof (evidence-bundle v4)"
+    disposition: adopted
+    artifact: "Live clean-cluster Kind v1.33.1 dist/lifecycle.sh SRT recorded in published v0.7.0-rc.1 evidence-bundle.yaml (verified with keyless Cosign .sigstore.json)."
+  - id: DS-30
+    release: v0.120.1
+    title: "Portable YAML quoting in release-manifest example (Ruby/Psych compatibility)"
+    disposition: adopted
+    artifact: "Published v0.7.0-rc.1 release-manifest.yaml validated with PyYAML SafeLoader."
+  - id: DS-31
+    release: v0.121.0
+    title: "One invocation interface for lifecycle verbs and release-manifest schema version 2"
+    disposition: adopted
+    artifact: "Published v0.7.0-rc.1 GitHub Release with schema-v2 release-manifest.yaml, executable lifecycle.sh, 6/6 <ref>.sigstore.json bundles, sbom.spdx.json, and evidence-bundle.yaml."
+  - id: DS-32
+    release: v0.122.0
+    title: "v2 lifecycle clarifications: target-release rollback, execute bit, kind: image-pin with platform_digests, host-tool floor"
+    disposition: adopted
+    artifact: "Published v0.7.0-rc.1 multi-arch image-pin.terzo-operator.txt (linux/amd64 + linux/arm64 platform_digests), host tool: openssl 1.1 declaration, Cosign v3 bundle verification."
+follow_up_work:
+  - id: FU-001
+    predicate_or_metric: slice-identity
+    status: evidenced
+    owner: devctl
+    description: "Closed in slice-24 (c1126cd); verified 25/25 in 79c02d6."
+  - id: FU-002
+    predicate_or_metric: release-manifest-present / D5_delivery_contract
+    status: evidenced
+    owner: devctl
+    description: "Closed on v0.7.0-rc.1 (GitHub Actions run 46789407683): published multi-arch OCI image (linux/amd64 + linux/arm64, sha256:b03e9bef...), 859 KB SPDX SBOM, verified SLSA Build L3 provenance, 6/6 offline-verified Cosign .sigstore.json bundles, and schema-v2 release-manifest.yaml (D5 = 1.00)."
+  - id: FU-003
+    predicate_or_metric: service-round-trip / upgrade.from / rollback_tested
+    status: evidenced
+    owner: devctl
+    description: "Closed locally in slice-25 (ea0b113); DS-32 upgrade.rollback_tested becomes true starting on v0.7.1 once v0.7.0 ships a DS-31 lifecycle.sh rollback entry point."
+  - id: FU-004
+    predicate_or_metric: canon-registry-update
+    status: missing
+    owner: po
+    description: "Raise a registry update request against anynines/DataSmithOS docs/consumers.json recording terzo-operator pin v0.122.0 and review date 2026-12-02."
+  - id: FU-005
+    predicate_or_metric: workflow_liveness (test-e2e.yml)
+    status: declared-only
+    owner: devctl
+    description: "Publish or build ghcr.io/fischerjulian/terzo:latest in hosted CI so .github/workflows/test-e2e.yml passes on GitHub runners (raising M9 from 0.75 to 1.00)."
+compliance_index:
+  version: 1
+  dimensions:
+    D1_canon_conformance:
+      weight: 20
+      value: 0.8462
+      notes: "9 of 11 predicates pass with live canon remote and live GitHub forge verification (pin-integrity, no-canon-fork, ci-liveness, evidence-closure, slice-identity, instruction-budget, domain-index-pointer, release-manifest-present, vendor-adapter-thin), 0 fail, and 2 remain unknown (canon-update-signal awaiting scheduled run / private canon read token, bundle-registration-declared in private a8s-ds-bundle); M1=1.00 (9/9); M5=1.00 (9/9) -> 11 / 13 = 0.8462."
+    D2_repo_local_surfaces:
+      weight: 10
+      value: 1.0000
+      notes: "All 4 repo-local governance surfaces complete at v0.122.0 in 79c02d6 (4 / 4 = 1.0000)."
+    D3_use_case_maturity:
+      weight: 30
+      value: 0.7846
+      notes: "All 22 standard use cases present with valid applicability (1.00, weight 1); 13 in-scope top-level nodes (12 usable=0.75, 1 partial=0.50 -> mean 0.7308, weight 4) -> (1.0 + 4*0.730769)/5 = 0.7846."
+    D4_evidence_and_gates:
+      weight: 20
+      value: 0.9500
+      notes: "25/25 committed bundles carry required fields and verdict: PASS (1.00), M7=1.00 (25/25), M3=1.00 (22/22), M8=1.00 (4/4), M9=0.75 (3/4 claimed gate workflows green live: Tests, Lint, Release) -> 4.75 / 5 = 0.9500."
+    D5_delivery_contract:
+      weight: 15
+      value: 1.0000
+      notes: "Live verified on GitHub Release v0.7.0-rc.1 (run 46789407683): release exists (1), release-manifest.yaml asset retrieved and validated (1), 6/6 assets carry verified .sigstore.json signatures (1), sbom.spdx.json asset present and verified (1), and public retrieval + make verify-release + SLSA Build L3 attestation verification succeeded (1) -> 5 / 5 = 1.0000."
+    D6_canon_currency:
+      weight: 5
+      value: 1.0000
+      notes: "Live upstream check against https://github.com/anynines/DataSmithOS.git confirms v0.122.0 is the latest release tag (n=0 -> 1.00)."
+  coverage: 0.9333
+  score: 89.5
+  level: L1
+  approximations:
+    - "Online measurement against live GitHub repository fischerjulian/terzo-operator, GitHub Release v0.7.0-rc.1, GHCR multi-arch image sha256:b03e9bef..., Sigstore Rekor, and upstream DataSmithOS canon remote decides 28 of 30 items across D1..D6 (coverage = 28/30 = 0.9333). Only 2 organizational predicates in D1 remain unknown (canon-update-signal and bundle-registration-declared). Scoring unknowns as 0 yields 20*0.846154 + 10*1.0000 + 30*0.784615 + 20*0.9500 + 15*1.0000 + 5*1.0000 = 89.46 -> 89.5, level L1 (D1=0.8462 >= 0.75; D2=1.00, D3=0.7846, D4=0.95, D5=1.00, D6=1.00; resolving the 2 organizational predicates in D1 reaches L3 immediately)."

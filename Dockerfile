@@ -1,5 +1,6 @@
-# Build the manager binary
-FROM golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 AS builder
+# Build the manager binary natively on $BUILDPLATFORM using Go cross-compilation
+# so multi-arch (linux/amd64 + linux/arm64) builds skip slow QEMU emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 

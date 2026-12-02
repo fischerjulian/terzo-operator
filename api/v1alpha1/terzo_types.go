@@ -186,6 +186,19 @@ type TerzoHighAvailabilitySpec struct {
 	AntiAffinity string `json:"antiAffinity,omitempty"`
 }
 
+// TerzoWorkersSpec configures an elastic pool of stateless Arrow Flight SQL
+// worker Pods for Distributed Arrays (`darray`/`dfarray`) discovered via headless DNS.
+type TerzoWorkersSpec struct {
+	// Replicas is the number of stateless worker Pods (0 disables the worker pool).
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:default:=0
+	Replicas int32 `json:"replicas,omitempty"`
+
+	// Resources declares optional CPU and memory requests/limits for worker Pods.
+	// +optional
+	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -248,6 +261,11 @@ type TerzoSpec struct {
 	// High Availability (3-Data or 2-Data + 1-Witness) with automatic failover.
 	// +optional
 	HighAvailability *TerzoHighAvailabilitySpec `json:"highAvailability,omitempty"`
+
+	// Workers configures an optional elastic pool of stateless Arrow Flight SQL
+	// worker Pods discovered automatically via headless DNS (`--workers-dns`).
+	// +optional
+	Workers *TerzoWorkersSpec `json:"workers,omitempty"`
 }
 
 // TerzoStatus defines the observed state of Terzo.
@@ -295,6 +313,9 @@ type TerzoStatus struct {
 
 	// SyncDegraded reports true when best-effort sync policy is temporarily degraded to async.
 	SyncDegraded bool `json:"syncDegraded,omitempty"`
+
+	// ReadyWorkers is the number of ready stateless distributed worker Pods.
+	ReadyWorkers int32 `json:"readyWorkers,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -879,6 +879,7 @@ var _ = Describe("Terzo Controller", func() {
 					MinSyncStandbys: 1,
 					AntiAffinity:    "soft",
 				},
+				Workers: &databasev1alpha1.TerzoWorkersSpec{Replicas: 2},
 			},
 		}
 		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
@@ -912,6 +913,16 @@ var _ = Describe("Terzo Controller", func() {
 		witSts := &appsv1.StatefulSet{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: witnessStatefulSetName(instance), Namespace: testNamespace}, witSts)).To(Succeed())
 		Expect(*witSts.Spec.Replicas).To(Equal(int32(1)))
+
+		wkSvc := &corev1.Service{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: workersHeadlessServiceName(instance), Namespace: testNamespace}, wkSvc)).To(Succeed())
+		Expect(wkSvc.Spec.ClusterIP).To(Equal(corev1.ClusterIPNone))
+		wkDep := &appsv1.Deployment{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: workersDeploymentName(instance), Namespace: testNamespace}, wkDep)).To(Succeed())
+		Expect(*wkDep.Spec.Replicas).To(Equal(int32(2)))
+		wkDep.Status.Replicas = 2
+		wkDep.Status.ReadyReplicas = 2
+		Expect(k8sClient.Status().Update(ctx, wkDep)).To(Succeed())
 
 		// Create 2 Data Pods in envtest API server and verify real merge-patch role labeling + status persistence.
 		pod0 := &corev1.Pod{
@@ -973,6 +984,7 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(current.Status.PrimaryPod).To(Equal(envtestHAPod0))
 		Expect(current.Status.Epoch).To(Equal(int64(7)))
 		Expect(current.Status.StandbyPods).To(Equal([]string{envtestHAPod1}))
+		Expect(current.Status.ReadyWorkers).To(Equal(int32(2)))
 
 		Expect(k8sClient.Delete(ctx, pod0)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, pod1)).To(Succeed())

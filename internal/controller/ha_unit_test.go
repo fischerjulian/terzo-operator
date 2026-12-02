@@ -33,6 +33,7 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
@@ -275,7 +276,7 @@ func createUnitHA3Cluster(t *testing.T, ctx context.Context, cl client.Client) (
 			TLSSecretName:   tlsSecret.Name,
 			ObjectStore: &databasev1alpha1.TerzoObjectStoreSpec{
 				URL:       "s3://terzo-dr/ha-3",
-				Endpoint:  "http://minio.default.svc:9000",
+				Endpoint:  unitMinioEndpoint,
 				AllowHTTP: true,
 			},
 			HighAvailability: &databasev1alpha1.TerzoHighAvailabilitySpec{
@@ -691,5 +692,110 @@ func assertPodRoleLabel(t *testing.T, ctx context.Context, cl client.Client, pod
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: podName, Namespace: unitNamespace}, pod))
 	if got := pod.Labels[roleLabelKey]; got != wantRole {
 		t.Fatalf("pod %s label %s = %q, want %q", podName, roleLabelKey, got, wantRole)
+	}
+}
+
+func testUnitTerzoElasticWorkers(t *testing.T) {
+	ctx := context.Background()
+	cl, scheme := newUnitTestClient(t)
+	recorder := events.NewFakeRecorder(50)
+	reconciler := &TerzoReconciler{
+		Client:   cl,
+		Scheme:   scheme,
+		Recorder: recorder,
+	}
+
+	usersSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "wk-users", Namespace: unitNamespace, UID: "uid-wk-users"},
+		Data:       map[string][]byte{usersSecretKey: []byte("admin:hash")},
+	}
+	tlsSecret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "wk-tls", Namespace: unitNamespace, UID: "uid-wk-tls"},
+		Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert"), corev1.TLSPrivateKeyKey: []byte("key")},
+	}
+	mustNoErr(t, cl.Create(ctx, usersSecret))
+	mustNoErr(t, cl.Create(ctx, tlsSecret))
+
+	key := types.NamespacedName{Name: "elastic-wk", Namespace: unitNamespace}
+	instance := &databasev1alpha1.Terzo{
+		ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace, Generation: 1},
+		Spec: databasev1alpha1.TerzoSpec{
+			Image:           unitTerzoImage,
+			UsersSecretName: usersSecret.Name,
+			TLSSecretName:   tlsSecret.Name,
+			ObjectStore: &databasev1alpha1.TerzoObjectStoreSpec{
+				URL:       "s3://terzo-data/wk",
+				Endpoint:  unitMinioEndpoint,
+				AllowHTTP: true,
+			},
+			Workers: &databasev1alpha1.TerzoWorkersSpec{
+				Replicas: 3,
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{
+						corev1.ResourceCPU:    resource.MustParse("500m"),
+						corev1.ResourceMemory: resource.MustParse("512Mi"),
+					},
+				},
+			},
+		},
+	}
+	mustNoErr(t, cl.Create(ctx, instance))
+	mustReconcile(t, reconciler, key, requeueWorkloadDelay)
+
+	// Verify headless discovery Service for workers (PublishNotReadyAddresses=false so DNS returns only Ready pods).
+	wkSvc := &corev1.Service{}
+	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Name: workersHeadlessServiceName(instance), Namespace: unitNamespace}, wkSvc))
+	if wkSvc.Spec.ClusterIP != corev1.ClusterIPNone || wkSvc.Spec.PublishNotReadyAddresses {
+		t.Fatalf("unexpected workers headless Service: clusterIP=%s publishNotReady=%t", wkSvc.Spec.ClusterIP, wkSvc.Spec.PublishNotReadyAddresses)
+	}
+
+	// Verify worker Deployment (`--role worker`, replicas=3, TLS+users mounts, custom resources).
+	wkDepKey := types.NamespacedName{Name: workersDeploymentName(instance), Namespace: unitNamespace}
+	wkDep := &appsv1.Deployment{}
+	mustNoErr(t, cl.Get(ctx, wkDepKey, wkDep))
+	if wkDep.Spec.Replicas == nil || *wkDep.Spec.Replicas != 3 {
+		t.Fatalf("expected workers Deployment replicas=3, got %v", wkDep.Spec.Replicas)
+	}
+	wkContainer := wkDep.Spec.Template.Spec.Containers[0]
+	wkArgs := strings.Join(wkContainer.Args, " ")
+	if !strings.Contains(wkArgs, "--role worker") || !strings.Contains(wkArgs, "--tls-cert /etc/terzo/tls/tls.crt") {
+		t.Fatalf("unexpected worker args: %s", wkArgs)
+	}
+	if wkContainer.Resources.Requests.Cpu().String() != "500m" {
+		t.Fatalf("expected custom worker CPU request 500m, got %s", wkContainer.Resources.Requests.Cpu().String())
+	}
+
+	// Verify primary StatefulSet automatically receives `--workers-dns` and worker TLS flags.
+	sts := &appsv1.StatefulSet{}
+	mustNoErr(t, cl.Get(ctx, key, sts))
+	primaryArgs := strings.Join(sts.Spec.Template.Spec.Containers[0].Args, " ")
+	if !strings.Contains(primaryArgs, "--workers-dns elastic-wk-workers-headless.default.svc.cluster.local:50051") ||
+		!strings.Contains(primaryArgs, "--worker-tls-ca /etc/terzo/tls/tls.crt") {
+		t.Fatalf("expected --workers-dns and worker TLS flags on primary StatefulSet, got %s", primaryArgs)
+	}
+
+	// Simulate StatefulSet + Workers ready -> status.readyWorkers == 3.
+	sts.Status.ObservedGeneration = sts.Generation
+	sts.Status.Replicas = 1
+	sts.Status.ReadyReplicas = 1
+	sts.Status.CurrentReplicas = 1
+	mustNoErr(t, cl.Status().Update(ctx, sts))
+	wkDep.Status.ReadyReplicas = 3
+	mustNoErr(t, cl.Status().Update(ctx, wkDep))
+	mustReconcile(t, reconciler, key, 0)
+
+	mustNoErr(t, cl.Get(ctx, key, instance))
+	if instance.Status.Phase != databasev1alpha1.TerzoPhaseReady || instance.Status.ReadyWorkers != 3 {
+		t.Fatalf("expected Phase=Ready and ReadyWorkers=3, got phase=%s workers=%d", instance.Status.Phase, instance.Status.ReadyWorkers)
+	}
+
+	// Default worker resources fallback when Workers.Resources is omitted + Suspend scales workers to 0.
+	instance.Spec.Workers.Resources = corev1.ResourceRequirements{}
+	instance.Spec.Suspended = true
+	mustNoErr(t, cl.Update(ctx, instance))
+	mustReconcile(t, reconciler, key, requeueWorkloadDelay)
+	mustNoErr(t, cl.Get(ctx, wkDepKey, wkDep))
+	if wkDep.Spec.Replicas == nil || *wkDep.Spec.Replicas != 0 {
+		t.Fatalf("expected workers scaled to 0 when suspended, got %v", wkDep.Spec.Replicas)
 	}
 }

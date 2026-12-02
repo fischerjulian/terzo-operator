@@ -52,6 +52,7 @@ const (
 	unitBackupPVCName       = "bkp-pvc"
 	unitRestoreInstanceName = "rst-instance"
 	unitRestoreBackupName   = "rst-backup"
+	unitMinioEndpoint       = "http://minio.default.svc:9000"
 )
 
 func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
@@ -120,6 +121,7 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoHAHTTPProber", testUnitHAHTTPProber)
 	t.Run("TerzoHA3PodLifecycleFailoverAndUpgrade_UC_CHA", testUnitHA3PodLifecycleFailoverAndUpgrade)
 	t.Run("TerzoHA2DataPlusWitnessSuspendAndValidation_UC_CHA", testUnitHA2DataPlusWitnessSuspendAndValidation)
+	t.Run("TerzoElasticWorkersPool", testUnitTerzoElasticWorkers)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)
@@ -805,7 +807,7 @@ func testUnitTerzoReadReplicasAndObjectStore(t *testing.T) {
 	instance.Spec.TLSSecretName = tlsSecret.Name
 	instance.Spec.ObjectStore = &databasev1alpha1.TerzoObjectStoreSpec{
 		URL:                   "s3://terzo-data/prod",
-		Endpoint:              "http://minio.default.svc:9000",
+		Endpoint:              unitMinioEndpoint,
 		Region:                "us-east-1",
 		CredentialsSecretName: s3Secret.Name,
 		AllowHTTP:             true,

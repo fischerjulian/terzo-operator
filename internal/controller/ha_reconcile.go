@@ -342,6 +342,7 @@ func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32) ([]
 			"--cache-dir", "/tmp/terzo-cache",
 		)
 	}
+	extraFlags = appendWorkerClientFlags(instance, extraFlags)
 
 	script := fmt.Sprintf(
 		`ORD="${HOSTNAME##*-}"; NODE_ID=$((ORD + 1)); exec /usr/local/bin/terzo --node-id "$NODE_ID" --ha-advertise "${HOSTNAME}.%s:%d" %s`,

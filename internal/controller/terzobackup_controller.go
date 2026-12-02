@@ -121,13 +121,31 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 	}
 
+	if isDRBackup(backup) {
+		if err := validateDRBackupPrerequisites(ctx, r.Client, backup); err != nil {
+			msg := err.Error()
+			log.Info("DR backup blocked by missing prerequisite", "reason", msg)
+			if !hasDegradedReasonAndMessage(backup.Status.Conditions, reasonPrerequisiteMissing, msg) {
+				r.event(backup, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+			}
+			if statusErr := r.setBackupFailedStatus(ctx, req.NamespacedName, backup.Generation, reasonPrerequisiteMissing, msg); statusErr != nil {
+				return ctrl.Result{}, statusErr
+			}
+			return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
+		}
+	}
+
 	jobKey := types.NamespacedName{Namespace: backup.Namespace, Name: backupJobName(backup.Name)}
 	job := &batchv1.Job{}
 	if err := r.Get(ctx, jobKey, job); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, fmt.Errorf("get backup Job %s: %w", jobKey, err)
 		}
-		job = r.desiredBackupJob(backup, instance)
+		if isDRBackup(backup) {
+			job = desiredDRBackupJob(backup, instance)
+		} else {
+			job = r.desiredBackupJob(backup, instance)
+		}
 		if err := controllerutil.SetControllerReference(backup, job, r.Scheme); err != nil {
 			return ctrl.Result{}, fmt.Errorf("set owner reference on backup Job: %w", err)
 		}
@@ -137,7 +155,7 @@ func (r *TerzoBackupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 	}
 
-	artifactPath := backupArtifactPath(backup.Name)
+	artifactPath := resolveBackupArtifactPath(backup)
 	if job.Status.Succeeded > 0 {
 		wasSucceeded := backup.Status.Phase == databasev1alpha1.TerzoBackupPhaseSucceeded
 		if err := r.setBackupSucceededStatus(ctx, req.NamespacedName, backup.Generation, artifactPath); err != nil {
@@ -204,7 +222,7 @@ func (r *TerzoBackupReconciler) reconcileBackupDeletion(
 		return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
 	}
 
-	if backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete {
+	if !isDRBackup(backup) && backup.Spec.StorageClaimName != "" && backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete {
 		done, res, err := r.reconcileBackupCleanupJob(ctx, key, backup)
 		if err != nil || !done {
 			return res, err

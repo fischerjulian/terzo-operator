@@ -82,19 +82,62 @@ spec:
                 x-kubernetes-validations:
                 - message: instanceName is immutable
                   rule: self == oldSelf
+              objectStore:
+                description: |-
+                  ObjectStore targets an off-cluster object store (s3://, gs://, az://, file://) for
+                  MVCC DR base backups (`terzo dr-backup`), including deduplicated Tier-2 Parquet segments.
+                  Requires spec.databaseName to be set. IRREVERSIBLE after creation.
+                properties:
+                  allowHTTP:
+                    description: AllowHTTP permits plain HTTP connections (for in-cluster
+                      MinIO / development).
+                    type: boolean
+                  credentialsSecretName:
+                    description: |-
+                      CredentialsSecretName references a Secret containing cloud credentials
+                      (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                    type: string
+                  endpoint:
+                    description: Endpoint overrides the S3-compatible endpoint (e.g.
+                      http://minio:9000).
+                    type: string
+                  region:
+                    description: Region sets the cloud region (e.g. us-east-1).
+                    type: string
+                  replicaSyncMs:
+                    description: ReplicaSyncMs sets the catalog polling interval in
+                      milliseconds on read replicas.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  url:
+                    description: |-
+                      URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                      az://container/prefix, or file:///mnt/shared).
+                    minLength: 1
+                    type: string
+                required:
+                - url
+                type: object
               storageClaimName:
                 description: |-
-                  StorageClaimName is the PersistentVolumeClaim where the backup archive is written.
+                  StorageClaimName is the PersistentVolumeClaim where the PVC-based backup archive is written.
+                  Required unless spec.objectStore is configured for off-cluster DR backups.
                   IRREVERSIBLE: the target backup PVC cannot be changed after creation.
-                minLength: 1
                 type: string
-                x-kubernetes-validations:
-                - message: storageClaimName is immutable
-                  rule: self == oldSelf
             required:
             - instanceName
-            - storageClaimName
             type: object
+            x-kubernetes-validations:
+            - message: either storageClaimName or objectStore must be specified
+              rule: (has(self.storageClaimName) && size(self.storageClaimName) > 0)
+                || has(self.objectStore)
+            - message: storageClaimName is immutable
+              rule: has(self.storageClaimName) == has(oldSelf.storageClaimName) &&
+                (!has(self.storageClaimName) || self.storageClaimName == oldSelf.storageClaimName)
+            - message: objectStore is immutable
+              rule: has(self.objectStore) == has(oldSelf.objectStore) && (!has(self.objectStore)
+                || self.objectStore == oldSelf.objectStore)
           status:
             description: TerzoBackupStatus defines the observed state of TerzoBackup.
             properties:

@@ -1099,6 +1099,116 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(k8sClient.Delete(ctx, usersSecret)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, llmSecret)).To(Succeed())
 	})
+
+	It("enforces DR backup & Point-in-Time Recovery CEL validation and Job lifecycle (UC-PITR)", func() {
+		const pitrInstanceName = "envtest-pitr-inst"
+		// CEL rejects TerzoBackup without storageClaimName or objectStore.
+		badBkp := &databasev1alpha1.TerzoBackup{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-bkp-neither", Namespace: testNamespace},
+			Spec:       databasev1alpha1.TerzoBackupSpec{InstanceName: pitrInstanceName},
+		}
+		Expect(k8sClient.Create(ctx, badBkp)).NotTo(Succeed())
+
+		// CEL rejects TerzoRestore without backupName or pointInTime.
+		badRst := &databasev1alpha1.TerzoRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-rst-neither", Namespace: testNamespace},
+			Spec:       databasev1alpha1.TerzoRestoreSpec{InstanceName: pitrInstanceName},
+		}
+		Expect(k8sClient.Create(ctx, badRst)).NotTo(Succeed())
+
+		s3Secret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-pitr-s3", Namespace: testNamespace},
+			Data:       map[string][]byte{unitAWSAccessKeyID: []byte("ak"), unitAWSSecretAccessKey: []byte("sk")},
+		}
+		Expect(k8sClient.Create(ctx, s3Secret)).To(Succeed())
+
+		instKey := types.NamespacedName{Name: pitrInstanceName, Namespace: testNamespace}
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: instKey.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				Backup: &databasev1alpha1.TerzoBackupArchiveSpec{
+					ArchiveStore: &databasev1alpha1.TerzoObjectStoreSpec{
+						URL:                   "s3://terzo-dr/envtest",
+						CredentialsSecretName: s3Secret.Name,
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+
+		// Off-cluster DR backup succeeds through TerzoBackupReconciler without a backup PVC.
+		bkpReconciler := &TerzoBackupReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		drBkpKey := types.NamespacedName{Name: "envtest-dr-bkp", Namespace: testNamespace}
+		drBkp := &databasev1alpha1.TerzoBackup{
+			ObjectMeta: metav1.ObjectMeta{Name: drBkpKey.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBackupSpec{
+				InstanceName: instKey.Name,
+				DatabaseName: "ENVGEO",
+				ObjectStore: &databasev1alpha1.TerzoObjectStoreSpec{
+					URL:                   "s3://terzo-dr/envtest",
+					CredentialsSecretName: s3Secret.Name,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, drBkp)).To(Succeed())
+		_, err := bkpReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: drBkpKey})
+		Expect(err).NotTo(HaveOccurred())
+		bkpJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(drBkp.Name), Namespace: testNamespace}, bkpJob)).To(Succeed())
+		Expect(bkpJob.Spec.Template.Spec.Containers[0].Args).To(ContainElement("dr-backup"))
+
+		// PITR restore enforces InstanceNotSuspended first, then spawns restricted `restore-pitr` Job when suspended.
+		rstReconciler := &TerzoRestoreReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		pitrKey := types.NamespacedName{Name: "envtest-pitr-rst", Namespace: testNamespace}
+		pitrRst := &databasev1alpha1.TerzoRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: pitrKey.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoRestoreSpec{
+				InstanceName: instKey.Name,
+				PointInTime: &databasev1alpha1.TerzoPointInTimeSpec{
+					DatabaseName: "ENVGEO",
+					TargetTime:   "2026-12-02T10:15:30Z",
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, pitrRst)).To(Succeed())
+
+		// CEL immutability: mutating spec.pointInTime after creation must be rejected.
+		mutated := pitrRst.DeepCopy()
+		mutated.Spec.PointInTime.TargetTime = "2026-12-02T11:00:00Z"
+		Expect(k8sClient.Update(ctx, mutated)).NotTo(Succeed())
+
+		_, err = rstReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: pitrKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, pitrKey, pitrRst)).To(Succeed())
+		Expect(pitrRst.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseFailed))
+
+		// Suspend target instance -> PITR Job is created and converges cleanly.
+		Expect(k8sClient.Get(ctx, instKey, inst)).To(Succeed())
+		inst.Spec.Suspended = true
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+
+		_, err = rstReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: pitrKey})
+		Expect(err).NotTo(HaveOccurred())
+		pitrJob := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: restoreJobName(pitrRst.Name), Namespace: testNamespace}, pitrJob)).To(Succeed())
+		Expect(pitrJob.Spec.Template.Spec.Containers[0].Args).To(ContainElements("restore-pitr", "--target-time", "2026-12-02T10:15:30Z"))
+
+		pitrJob.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, pitrJob)).To(Succeed())
+		_, err = rstReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: pitrKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, pitrKey, pitrRst)).To(Succeed())
+		Expect(pitrRst.Status.Phase).To(Equal(databasev1alpha1.TerzoRestorePhaseSucceeded))
+		Expect(pitrRst.Status.RecoveryPoint).To(Equal("time=2026-12-02T10:15:30Z"))
+		Expect(pitrRst.Status.TargetDatabase).To(Equal("ENVGEO"))
+
+		Expect(k8sClient.Delete(ctx, pitrRst)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, drBkp)).To(Succeed())
+		_, _ = bkpReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: drBkpKey})
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, s3Secret)).To(Succeed())
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {

@@ -199,6 +199,52 @@ type TerzoWorkersSpec struct {
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
+// TerzoBackupArchiveSpec configures optional off-cluster Disaster Recovery (DR)
+// base backups and continuous PITR WAL archiving executed from HA Standbys
+// (zero Primary write I/O impact; HA-D1 / UC-PITR).
+type TerzoBackupArchiveSpec struct {
+	// ArchiveStore configures the off-cluster object store (s3://, gs://, az://, file://)
+	// holding MVCC DR base backups, deduplicated Tier-2 Parquet segments, and continuous WAL archives.
+	ArchiveStore *TerzoObjectStoreSpec `json:"archiveStore"`
+
+	// ArchiveIntervalMs controls how frequently Standbys archive new WAL frames in ms (default: 5000).
+	// +kubebuilder:validation:Minimum=50
+	// +optional
+	ArchiveIntervalMs *int64 `json:"archiveIntervalMs,omitempty"`
+
+	// BaseBackupIntervalSecs controls periodic MVCC DR base backups in seconds (default: 86400; 0 = initial + on-demand).
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	BaseBackupIntervalSecs *int64 `json:"baseBackupIntervalSecs,omitempty"`
+
+	// RetentionBackups limits retained DR base backups per database (default: 7; 0 = keep all).
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	RetentionBackups *int32 `json:"retentionBackups,omitempty"`
+
+	// StandbyOnly restricts DR archiving strictly to HA Standbys (default: true).
+	// +optional
+	StandbyOnly *bool `json:"standbyOnly,omitempty"`
+}
+
+// TerzoArchiveStatus surfaces live DR WAL archiving & PITR recoverable-window posture (PITR-2).
+type TerzoArchiveStatus struct {
+	// Enabled is true when continuous off-cluster WAL archiving is configured on this instance.
+	Enabled bool `json:"enabled"`
+
+	// ArchivedLSN reports the highest WAL LSN confirmed archived off-cluster.
+	ArchivedLSN int64 `json:"archivedLsn,omitempty"`
+
+	// LastBaseBackupID reports the latest verified off-cluster MVCC DR base backup identifier.
+	LastBaseBackupID string `json:"lastBaseBackupId,omitempty"`
+
+	// EarliestRecoverableTime reports the earliest PITR timestamp (RFC 3339) in the archive window.
+	EarliestRecoverableTime string `json:"earliestRecoverableTime,omitempty"`
+
+	// LatestRecoverableTime reports the latest PITR timestamp (RFC 3339) in the archive window.
+	LatestRecoverableTime string `json:"latestRecoverableTime,omitempty"`
+}
+
 // TerzoStudioLLMSpec configures the optional server-side AI query builder and
 // plan analyzer inside Terzo Studio. Provider API keys live strictly in the
 // referenced Secret and are never exposed to browser clients.
@@ -343,6 +389,11 @@ type TerzoSpec struct {
 	// +optional
 	Workers *TerzoWorkersSpec `json:"workers,omitempty"`
 
+	// Backup configures optional Standby-side off-cluster DR base backups and
+	// continuous PITR WAL archiving to an external object store (UC-PITR).
+	// +optional
+	Backup *TerzoBackupArchiveSpec `json:"backup,omitempty"`
+
 	// Studio configures an optional standalone Terzo Studio browser workbench
 	// Deployment and Service connecting over Arrow Flight SQL.
 	// +optional
@@ -397,6 +448,10 @@ type TerzoStatus struct {
 
 	// ReadyWorkers is the number of ready stateless distributed worker Pods.
 	ReadyWorkers int32 `json:"readyWorkers,omitempty"`
+
+	// Archive surfaces live off-cluster DR WAL archiving and PITR recoverable-window state (UC-PITR).
+	// +optional
+	Archive *TerzoArchiveStatus `json:"archive,omitempty"`
 
 	// StudioEndpoint is the in-cluster HTTP URL of Terzo Studio when spec.studio.enabled is true.
 	StudioEndpoint string `json:"studioEndpoint,omitempty"`

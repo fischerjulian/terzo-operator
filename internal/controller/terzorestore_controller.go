@@ -80,18 +80,35 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, fmt.Errorf("get restore Job %s: %w", jobKey, jobErr)
 	}
 	if apierrors.IsNotFound(jobErr) {
-		instance, backup, err := r.validateRestorePrerequisites(ctx, restore)
-		if err != nil {
-			log.Info("restore blocked by missing prerequisite", "reason", err.Error())
-			if !hasDegradedReasonAndMessage(restore.Status.Conditions, reasonPrerequisiteMissing, err.Error()) {
-				r.event(restore, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
+		var createJob *batchv1.Job
+		if restore.Spec.PointInTime != nil {
+			instance, plan, failReason, err := validatePITRRestorePrerequisites(ctx, r.Client, restore)
+			if err != nil {
+				log.Info("PITR restore blocked by prerequisite", "reason", failReason, "detail", err.Error())
+				if !hasDegradedReasonAndMessage(restore.Status.Conditions, failReason, err.Error()) {
+					r.event(restore, corev1.EventTypeWarning, failReason, err.Error())
+				}
+				if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, failReason, err.Error()); statusErr != nil {
+					return ctrl.Result{}, statusErr
+				}
+				return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 			}
-			if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonPrerequisiteMissing, err.Error()); statusErr != nil {
-				return ctrl.Result{}, statusErr
+			createJob = desiredPITRRestoreJob(restore, instance, plan)
+		} else {
+			instance, backup, err := r.validateRestorePrerequisites(ctx, restore)
+			if err != nil {
+				log.Info("restore blocked by missing prerequisite", "reason", err.Error())
+				if !hasDegradedReasonAndMessage(restore.Status.Conditions, reasonPrerequisiteMissing, err.Error()) {
+					r.event(restore, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
+				}
+				if statusErr := r.setRestoreFailedStatus(ctx, req.NamespacedName, restore.Generation, reasonPrerequisiteMissing, err.Error()); statusErr != nil {
+					return ctrl.Result{}, statusErr
+				}
+				return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
 			}
-			return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
+			createJob = r.desiredRestoreJob(restore, instance, backup)
 		}
-		job = r.desiredRestoreJob(restore, instance, backup)
+		job = createJob
 		if err := controllerutil.SetControllerReference(restore, job, r.Scheme); err != nil {
 			return ctrl.Result{}, fmt.Errorf("set owner reference on restore Job: %w", err)
 		}
@@ -102,9 +119,9 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	if job.Status.Succeeded > 0 {
-		restoredFrom := r.resolveRestoredFrom(ctx, restore)
+		restoredFrom, targetDB, recoveryPoint := r.resolveRestoreOutcome(ctx, restore)
 		wasSucceeded := restore.Status.Phase == databasev1alpha1.TerzoRestorePhaseSucceeded
-		if err := r.setRestoreSucceededStatus(ctx, req.NamespacedName, restore.Generation, restoredFrom); err != nil {
+		if err := r.setRestoreSucceededStatus(ctx, req.NamespacedName, restore.Generation, restoredFrom, targetDB, recoveryPoint); err != nil {
 			return ctrl.Result{}, err
 		}
 		if !wasSucceeded {
@@ -129,6 +146,20 @@ func (r *TerzoRestoreReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
+}
+
+func (r *TerzoRestoreReconciler) resolveRestoreOutcome(ctx context.Context, restore *databasev1alpha1.TerzoRestore) (string, string, string) {
+	if restore.Spec.PointInTime != nil {
+		rp, _, _ := parsePITRTarget(restore.Spec.PointInTime)
+		dbUpper := restore.Spec.PointInTime.DatabaseName
+		instance := &databasev1alpha1.Terzo{}
+		_ = r.Get(ctx, types.NamespacedName{Namespace: restore.Namespace, Name: restore.Spec.InstanceName}, instance)
+		if store, err := resolvePITRArchiveStore(ctx, r.Client, restore, instance); err == nil {
+			return fmt.Sprintf("%s/%s@%s", store.URL, dbUpper, rp), dbUpper, rp
+		}
+		return rp, dbUpper, rp
+	}
+	return r.resolveRestoredFrom(ctx, restore), "", ""
 }
 
 func (r *TerzoRestoreReconciler) resolveRestoredFrom(ctx context.Context, restore *databasev1alpha1.TerzoRestore) string {
@@ -212,11 +243,13 @@ func (r *TerzoRestoreReconciler) setRestoreRunningStatus(ctx context.Context, ke
 	})
 }
 
-func (r *TerzoRestoreReconciler) setRestoreSucceededStatus(ctx context.Context, key types.NamespacedName, generation int64, restoredFrom string) error {
+func (r *TerzoRestoreReconciler) setRestoreSucceededStatus(ctx context.Context, key types.NamespacedName, generation int64, restoredFrom, targetDB, recoveryPoint string) error {
 	return r.updateRestoreStatus(ctx, key, func(status *databasev1alpha1.TerzoRestoreStatus) {
 		status.ObservedGeneration = generation
 		status.Phase = databasev1alpha1.TerzoRestorePhaseSucceeded
 		status.RestoredFrom = restoredFrom
+		status.TargetDatabase = targetDB
+		status.RecoveryPoint = recoveryPoint
 		if status.CompletedAt == nil {
 			now := metav1.Now()
 			status.CompletedAt = &now

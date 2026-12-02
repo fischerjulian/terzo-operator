@@ -53,6 +53,8 @@ const (
 	unitRestoreInstanceName = "rst-instance"
 	unitRestoreBackupName   = "rst-backup"
 	unitMinioEndpoint       = "http://minio.default.svc:9000"
+	unitAWSAccessKeyID      = "AWS_ACCESS_KEY_ID"
+	unitAWSSecretAccessKey  = "AWS_SECRET_ACCESS_KEY"
 )
 
 func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
@@ -122,6 +124,7 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoHA3PodLifecycleFailoverAndUpgrade_UC_CHA", testUnitHA3PodLifecycleFailoverAndUpgrade)
 	t.Run("TerzoHA2DataPlusWitnessSuspendAndValidation_UC_CHA", testUnitHA2DataPlusWitnessSuspendAndValidation)
 	t.Run("TerzoElasticWorkersPool", testUnitTerzoElasticWorkers)
+	t.Run("TerzoDRArchiveAndPITR_UC_PITR", testUnitTerzoDRArchiveAndPITR)
 	t.Run("TerzoStudioLifecycleAndSecurity", testUnitTerzoStudioLifecycleAndSecurity)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
@@ -790,7 +793,7 @@ func testUnitTerzoReadReplicasAndObjectStore(t *testing.T) {
 	// Attach S3/MinIO objectStore + credentials secret + auth/TLS secrets
 	s3Secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "s3-creds", Namespace: unitNamespace, UID: "uid-s3"},
-		Data:       map[string][]byte{"AWS_ACCESS_KEY_ID": []byte("minio"), "AWS_SECRET_ACCESS_KEY": []byte("minio123")},
+		Data:       map[string][]byte{unitAWSAccessKeyID: []byte("minio"), unitAWSSecretAccessKey: []byte("minio123")},
 	}
 	usersSecret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "ro-users", Namespace: unitNamespace, UID: "uid-ro-users"},

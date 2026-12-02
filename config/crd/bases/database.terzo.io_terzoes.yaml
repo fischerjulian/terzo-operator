@@ -52,6 +52,72 @@ spec:
           spec:
             description: TerzoSpec defines the desired state of Terzo.
             properties:
+              backup:
+                description: |-
+                  Backup configures optional Standby-side off-cluster DR base backups and
+                  continuous PITR WAL archiving to an external object store (UC-PITR).
+                properties:
+                  archiveIntervalMs:
+                    description: 'ArchiveIntervalMs controls how frequently Standbys
+                      archive new WAL frames in ms (default: 5000).'
+                    format: int64
+                    minimum: 50
+                    type: integer
+                  archiveStore:
+                    description: |-
+                      ArchiveStore configures the off-cluster object store (s3://, gs://, az://, file://)
+                      holding MVCC DR base backups, deduplicated Tier-2 Parquet segments, and continuous WAL archives.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  baseBackupIntervalSecs:
+                    description: 'BaseBackupIntervalSecs controls periodic MVCC DR
+                      base backups in seconds (default: 86400; 0 = initial + on-demand).'
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  retentionBackups:
+                    description: 'RetentionBackups limits retained DR base backups
+                      per database (default: 7; 0 = keep all).'
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  standbyOnly:
+                    description: 'StandbyOnly restricts DR archiving strictly to HA
+                      Standbys (default: true).'
+                    type: boolean
+                required:
+                - archiveStore
+                type: object
               flightPort:
                 default: 50051
                 description: FlightPort is the Arrow Flight SQL port.
@@ -640,6 +706,34 @@ spec:
           status:
             description: TerzoStatus defines the observed state of Terzo.
             properties:
+              archive:
+                description: Archive surfaces live off-cluster DR WAL archiving and
+                  PITR recoverable-window state (UC-PITR).
+                properties:
+                  archivedLsn:
+                    description: ArchivedLSN reports the highest WAL LSN confirmed
+                      archived off-cluster.
+                    format: int64
+                    type: integer
+                  earliestRecoverableTime:
+                    description: EarliestRecoverableTime reports the earliest PITR
+                      timestamp (RFC 3339) in the archive window.
+                    type: string
+                  enabled:
+                    description: Enabled is true when continuous off-cluster WAL archiving
+                      is configured on this instance.
+                    type: boolean
+                  lastBaseBackupId:
+                    description: LastBaseBackupID reports the latest verified off-cluster
+                      MVCC DR base backup identifier.
+                    type: string
+                  latestRecoverableTime:
+                    description: LatestRecoverableTime reports the latest PITR timestamp
+                      (RFC 3339) in the archive window.
+                    type: string
+                required:
+                - enabled
+                type: object
               conditions:
                 description: Conditions report progress, availability, and actionable
                   failure reasons.

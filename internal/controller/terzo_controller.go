@@ -421,6 +421,9 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 	if studioSecret := studioLLMCredentialsSecretName(instance); studioSecret != "" {
 		checks = append(checks, secretCheck{name: studioSecret, requireAnyNonZero: true})
 	}
+	if archSecret := archiveCredentialsSecretName(instance); archSecret != "" {
+		checks = append(checks, secretCheck{name: archSecret})
+	}
 
 	hasher := sha256.New()
 	hasSecret := false
@@ -567,9 +570,11 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 			envVars, envFrom = objectStoreEnv(instance.Spec.ObjectStore)
 		}
 		args = appendWorkerClientFlags(instance, args)
+		args = appendArchiveFlags(instance, args)
 		readinessProbe = tcpProbe(flightPort, 5, 5)
 		livenessProbe = tcpProbe(flightPort, 15, 10)
 	}
+	envVars, envFrom = appendArchiveEnv(instance, envVars, envFrom)
 
 	container := corev1.Container{
 		Name:            "terzo",
@@ -849,6 +854,7 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
 		status.StudioEndpoint = studioEndpoint(instance)
 		status.StudioReady = studioReady
+		status.Archive = effectiveArchiveStatus(instance, obs)
 		if isHAEnabled(instance) {
 			status.PrimaryPod = obs.primaryPod
 			status.Epoch = obs.epoch
@@ -956,7 +962,8 @@ func (r *TerzoReconciler) requestsForSecret(ctx context.Context, object client.O
 			haTLSSecret = instance.Spec.HighAvailability.TLSSecretName
 		}
 		studioSecret := studioLLMCredentialsSecretName(instance)
-		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name || haTLSSecret == secret.Name || studioSecret == secret.Name {
+		archSecret := archiveCredentialsSecretName(instance)
+		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name || haTLSSecret == secret.Name || studioSecret == secret.Name || archSecret == secret.Name {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(instance)})
 		}
 	}

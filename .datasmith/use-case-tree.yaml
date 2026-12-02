@@ -291,12 +291,33 @@ use_cases:
       code: UC-PITR
       path: use-cases/standard/point-in-time-recovery.md
     title: Point-in-time recovery for Terzo
-    applicability: unsupported
-    realization_status: absent
-    meaning: Continuous WAL/journal archiving and sub-snapshot timestamp replay are not supported by the single-node Terzo engine contract in v1alpha1.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators can enable continuous Standby-side off-cluster WAL archiving & MVCC DR base backups (`spec.backup.archiveStore`) with zero Primary write I/O impact, inspect the live recoverable time/LSN window in `status.archive`, and recover a suspended instance strictly up to a chosen RFC 3339 timestamp, exact WAL LSN, or latest archived point via `TerzoRestore.spec.pointInTime`.
     service_design: >
-      Recovery is archive-boundary-based via TerzoBackup and TerzoRestore;
-      point-in-time log replay is unsupported.
+      Configuring `spec.backup.archiveStore` injects `--archive-store` (plus optional
+      `--archive-interval-ms`, `--base-backup-interval-secs`, `--archive-retention-backups`,
+      and credentials Secret env vars) into Terzo pods so HA Standbys continuously upload
+      SHA-256-verified MVCC base snapshots, deduplicated content-addressed Tier-2 Parquet
+      segments, and CRC32C-framed WAL batches off-cluster while surfacing live
+      `status.archive` (`archivedLsn`, `lastBaseBackupId`, `earliestRecoverableTime`,
+      `latestRecoverableTime`) from `/role` probes. `TerzoBackup.spec.objectStore` supports
+      on-demand off-cluster DR base backups via `terzo dr-backup`. `TerzoRestore.spec.pointInTime`
+      validates recovery-point intent (`targetTime` RFC 3339, `targetLsn`, or `targetLatest`),
+      archive prerequisites, and target suspension (`Reason=InstanceNotSuspended` guard)
+      before spawning a restricted `batch/v1` Job executing `terzo restore-pitr --json`
+      with atomic staging, SHA-256/CRC32C/contiguity verification, strict stop-point control,
+      and explicit `status.recoveryPoint`/`status.targetDatabase`/`status.restoredFrom` reporting.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - api/v1alpha1/terzobackup_types.go
+      - api/v1alpha1/terzorestore_types.go
+      - internal/controller/pitr_reconcile.go
+      - internal/controller/terzobackup_controller.go
+      - internal/controller/terzorestore_controller.go
+    evidence_refs:
+      - internal/controller/ha_unit_test.go
+      - internal/controller/terzo_controller_test.go
   - id: terzo.disaster-recovery
     canon_ref:
       code: UC-DR

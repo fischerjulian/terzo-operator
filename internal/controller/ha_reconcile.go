@@ -69,16 +69,17 @@ const (
 
 // HARoleProbe mirrors the JSON response from Terzo's `GET /role` endpoint.
 type HARoleProbe struct {
-	NodeID       uint64 `json:"node_id"`
-	StaticRole   string `json:"static_role"`
-	Role         string `json:"role"`
-	RaftState    string `json:"raft_state"`
-	Epoch        int64  `json:"epoch"`
-	AppliedLSN   int64  `json:"applied_lsn"`
-	FlushedLSN   int64  `json:"flushed_lsn"`
-	SyncMode     string `json:"sync_mode"`
-	SyncDegraded bool   `json:"sync_degraded"`
-	Ready        bool   `json:"ready"`
+	NodeID       uint64          `json:"node_id"`
+	StaticRole   string          `json:"static_role"`
+	Role         string          `json:"role"`
+	RaftState    string          `json:"raft_state"`
+	Epoch        int64           `json:"epoch"`
+	AppliedLSN   int64           `json:"applied_lsn"`
+	FlushedLSN   int64           `json:"flushed_lsn"`
+	SyncMode     string          `json:"sync_mode"`
+	SyncDegraded bool            `json:"sync_degraded"`
+	Ready        bool            `json:"ready"`
+	Archive      *HAArchiveProbe `json:"archive,omitempty"`
 }
 
 // HARoleProber queries live HA Pods over their internal HTTP probe port and
@@ -343,6 +344,7 @@ func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32) ([]
 		)
 	}
 	extraFlags = appendWorkerClientFlags(instance, extraFlags)
+	extraFlags = appendArchiveFlags(instance, extraFlags)
 
 	script := fmt.Sprintf(
 		`ORD="${HOSTNAME##*-}"; NODE_ID=$((ORD + 1)); exec /usr/local/bin/terzo --node-id "$NODE_ID" --ha-advertise "${HOSTNAME}.%s:%d" %s`,
@@ -595,6 +597,7 @@ type haObservedState struct {
 	epoch         int64
 	syncDegraded  bool
 	upgradeActive bool
+	archive       *databasev1alpha1.TerzoArchiveStatus
 }
 
 type probedHADataPod struct {
@@ -671,6 +674,7 @@ func (r *TerzoReconciler) probeHADataPods(
 			continue
 		}
 		probed = append(probed, probedHADataPod{pod: pod, probe: info})
+		mergeHAArchiveProbe(obs, info)
 		if info.Epoch > obs.epoch {
 			obs.epoch = info.Epoch
 		}

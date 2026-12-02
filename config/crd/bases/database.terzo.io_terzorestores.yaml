@@ -55,12 +55,9 @@ spec:
               backupName:
                 description: |-
                   BackupName is the name of the TerzoBackup resource in the same namespace to restore from.
+                  Optional when spec.pointInTime is specified directly against an off-cluster DR archive.
                   IRREVERSIBLE: the source backup artifact for a restore operation is immutable.
-                minLength: 1
                 type: string
-                x-kubernetes-validations:
-                - message: backupName is immutable
-                  rule: self == oldSelf
               instanceName:
                 description: |-
                   InstanceName is the name of the target Terzo instance in the same namespace.
@@ -70,10 +67,84 @@ spec:
                 x-kubernetes-validations:
                 - message: instanceName is immutable
                   rule: self == oldSelf
+              pointInTime:
+                description: |-
+                  PointInTime configures Point-in-Time Recovery (`terzo restore-pitr`) replaying
+                  archived WAL segments strictly up to targetTime, targetLsn, or targetLatest (UC-PITR).
+                  Target Terzo instance must have spec.suspended=true before in-place PITR starts.
+                  IRREVERSIBLE after creation.
+                properties:
+                  archiveStore:
+                    description: |-
+                      ArchiveStore overrides the source DR archive object store. When omitted, uses the
+                      target Terzo instance's spec.backup.archiveStore or referenced TerzoBackup.spec.objectStore.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  databaseName:
+                    description: DatabaseName is the Terzo database to recover from
+                      the off-cluster DR archive.
+                    maxLength: 64
+                    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+                    type: string
+                  targetLatest:
+                    description: TargetLatest recovers through the latest contiguous
+                      archived WAL LSN.
+                    type: boolean
+                  targetLsn:
+                    description: TargetLSN recovers strictly up to this exact WAL
+                      LSN (mutually exclusive with targetTime/targetLatest).
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  targetTime:
+                    description: TargetTime recovers strictly up to this RFC 3339
+                      timestamp (mutually exclusive with targetLsn/targetLatest).
+                    type: string
+                required:
+                - databaseName
+                type: object
             required:
-            - backupName
             - instanceName
             type: object
+            x-kubernetes-validations:
+            - message: either backupName or pointInTime must be specified
+              rule: (has(self.backupName) && size(self.backupName) > 0) || has(self.pointInTime)
+            - message: backupName is immutable
+              rule: has(self.backupName) == has(oldSelf.backupName) && (!has(self.backupName)
+                || self.backupName == oldSelf.backupName)
+            - message: pointInTime is immutable
+              rule: has(self.pointInTime) == has(oldSelf.pointInTime) && (!has(self.pointInTime)
+                || self.pointInTime == oldSelf.pointInTime)
           status:
             description: TerzoRestoreStatus defines the observed state of TerzoRestore.
             properties:
@@ -155,8 +226,17 @@ spec:
                 - Succeeded
                 - Failed
                 type: string
+              recoveryPoint:
+                description: RecoveryPoint reports the interpreted historical recovery
+                  target (e.g. time=..., lsn=..., latest) (PITR-1 / PITR-8).
+                type: string
               restoredFrom:
-                description: RestoredFrom is the backup artifact path that was restored.
+                description: RestoredFrom is the backup artifact path or DR archive
+                  recovery reference that was restored.
+                type: string
+              targetDatabase:
+                description: TargetDatabase reports the database recovered by a Point-in-Time
+                  Recovery run (PITR-8).
                 type: string
             type: object
         type: object

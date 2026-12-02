@@ -42,6 +42,9 @@ const (
 )
 
 // TerzoBackupSpec defines the desired state of TerzoBackup.
+// +kubebuilder:validation:XValidation:rule="(has(self.storageClaimName) && size(self.storageClaimName) > 0) || has(self.objectStore)",message="either storageClaimName or objectStore must be specified"
+// +kubebuilder:validation:XValidation:rule="has(self.storageClaimName) == has(oldSelf.storageClaimName) && (!has(self.storageClaimName) || self.storageClaimName == oldSelf.storageClaimName)",message="storageClaimName is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.objectStore) == has(oldSelf.objectStore) && (!has(self.objectStore) || self.objectStore == oldSelf.objectStore)",message="objectStore is immutable"
 type TerzoBackupSpec struct {
 	// InstanceName is the name of the Terzo instance in the same namespace to back up.
 	// IRREVERSIBLE: a backup record is permanently bound to its source Terzo instance.
@@ -49,11 +52,17 @@ type TerzoBackupSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="instanceName is immutable"
 	InstanceName string `json:"instanceName"`
 
-	// StorageClaimName is the PersistentVolumeClaim where the backup archive is written.
+	// StorageClaimName is the PersistentVolumeClaim where the PVC-based backup archive is written.
+	// Required unless spec.objectStore is configured for off-cluster DR backups.
 	// IRREVERSIBLE: the target backup PVC cannot be changed after creation.
-	// +kubebuilder:validation:MinLength=1
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storageClaimName is immutable"
-	StorageClaimName string `json:"storageClaimName"`
+	// +optional
+	StorageClaimName string `json:"storageClaimName,omitempty"`
+
+	// ObjectStore targets an off-cluster object store (s3://, gs://, az://, file://) for
+	// MVCC DR base backups (`terzo dr-backup`), including deduplicated Tier-2 Parquet segments.
+	// Requires spec.databaseName to be set. IRREVERSIBLE after creation.
+	// +optional
+	ObjectStore *TerzoObjectStoreSpec `json:"objectStore,omitempty"`
 
 	// DeletionPolicy controls whether deleting the TerzoBackup CR retains the
 	// archive on the backup PVC (Retain, default) or runs a cleanup Job to remove

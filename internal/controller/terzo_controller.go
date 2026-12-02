@@ -22,11 +22,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -36,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	applyappsv1 "k8s.io/client-go/applyconfigurations/apps/v1"
 	applycorev1 "k8s.io/client-go/applyconfigurations/core/v1"
+	applypolicyv1 "k8s.io/client-go/applyconfigurations/policy/v1"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -57,7 +60,10 @@ const (
 	usersVolumeName                = "users"
 	usersSecretKey                 = "users.txt"
 	tlsVolumeName                  = "tls"
+	appsV1APIVersion               = "apps/v1"
 	kindService                    = "Service"
+	flagDBDir                      = "--db-dir"
+	flagFlight                     = "--flight"
 	flightPortName                 = "flight"
 	dropAllCapability              = "ALL"
 	defaultFlightPort        int32 = 50051
@@ -72,6 +78,7 @@ type TerzoReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
+	HAProber HARoleProber
 }
 
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzoes,verbs=get;list;watch;create;update;patch;delete
@@ -79,6 +86,8 @@ type TerzoReconciler struct {
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzoes/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;patch;update;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -99,70 +108,27 @@ type TerzoReconciler struct {
 // Reconcile-trigger conditions: Terzo CR create/update/delete, owned
 // StatefulSet or Service changes, or referenced Secret changes.
 func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := logf.FromContext(ctx).WithValues("terzo", req.NamespacedName)
 	instance := &databasev1alpha1.Terzo{}
 	if err := r.Get(ctx, req.NamespacedName, instance); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	if wantReadReplicas(instance) > 0 && instance.Spec.ObjectStore == nil {
-		msg := "spec.readReplicas > 0 requires spec.objectStore to be configured"
-		log.Info("reconciliation blocked by invalid prerequisite", "reason", msg)
-		if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, msg) {
-			r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
-		}
-		if statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, msg); statusErr != nil {
-			return ctrl.Result{}, statusErr
-		}
-		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
-	}
-
-	secretHash, err := r.validateReferencedSecrets(ctx, instance)
+	secretHash, blockedResult, err := r.checkPrerequisites(ctx, req.NamespacedName, instance)
 	if err != nil {
-		log.Info("reconciliation blocked by invalid prerequisite", "reason", err.Error())
-		if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, err.Error()) {
-			r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, err.Error())
-		}
-		statusErr := r.setBlockedStatus(ctx, req.NamespacedName, instance.Generation, err.Error())
-		if statusErr != nil {
-			return ctrl.Result{}, statusErr
-		}
-		return ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
+		return ctrl.Result{}, err
+	}
+	if blockedResult != nil {
+		return *blockedResult, nil
 	}
 
-	resources := []client.Object{
-		r.desiredHeadlessService(instance),
-		r.desiredClientService(instance),
-		r.desiredStatefulSet(instance, secretHash),
-	}
-	if wantReadReplicas(instance) > 0 {
-		resources = append(resources,
-			r.desiredReadReplicaService(instance),
-			r.desiredReadReplicaDeployment(instance, secretHash),
-		)
-	}
-	for _, object := range resources {
-		if err := controllerutil.SetControllerReference(instance, object, r.Scheme); err != nil {
-			return ctrl.Result{}, fmt.Errorf("set owner reference on %T: %w", object, err)
-		}
-		applyConfiguration, err := applyConfigurationFor(object)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if err := r.Apply(ctx, applyConfiguration, client.ForceOwnership, client.FieldOwner(fieldOwner)); err != nil {
-			r.event(instance, corev1.EventTypeWarning, "ApplyFailed", err.Error())
-			return ctrl.Result{}, fmt.Errorf("apply %T %s/%s: %w", object, object.GetNamespace(), object.GetName(), err)
-		}
+	if err := r.applyDesiredResources(ctx, instance, secretHash); err != nil {
+		return ctrl.Result{}, err
 	}
 
-	var readyReadReplicas int32
-	if wantReadReplicas(instance) > 0 {
-		dep := &appsv1.Deployment{}
-		depKey := types.NamespacedName{Namespace: instance.Namespace, Name: readReplicaName(instance)}
-		if err := r.Get(ctx, depKey, dep); err != nil {
-			return ctrl.Result{}, fmt.Errorf("read reconciled read-replica Deployment: %w", err)
-		}
-		readyReadReplicas = dep.Status.ReadyReplicas
+	haMode := isHAEnabled(instance)
+	readyReadReplicas, err := r.observeReadReplicaCount(ctx, instance, haMode)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
 	statefulSet := &appsv1.StatefulSet{}
@@ -171,33 +137,189 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 
 	if instance.Spec.Suspended {
-		suspended := isStatefulSetSuspended(statefulSet)
-		wasSuspended := instance.Status.Phase == databasev1alpha1.TerzoPhaseSuspended
-		if err := r.setSuspendedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, suspended); err != nil {
-			return ctrl.Result{}, err
-		}
-		if suspended {
-			if !wasSuspended {
-				r.event(instance, corev1.EventTypeNormal, reasonInstanceSuspended, "Terzo workload is suspended at zero replicas with PVC retained")
-			}
-			return ctrl.Result{}, nil
-		}
-		return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil
+		return r.reconcileSuspended(ctx, req.NamespacedName, instance, statefulSet, readyReadReplicas)
 	}
 
-	ready := isStatefulSetReady(statefulSet, instance.Spec.Image)
+	var obs haObservedState
+	witnessReady := true
+	if haMode {
+		obs, err = r.reconcileHARolesAndUpgrade(ctx, instance, statefulSet)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		readyReadReplicas = clampIntToInt32(len(obs.standbyPods))
+		witnessReady, err = r.isWitnessReady(ctx, instance)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	ready := r.isWorkloadReady(instance, statefulSet, witnessReady, obs)
 	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == instance.Spec.Image
-	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, ready); err != nil {
+	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, ready, obs); err != nil {
 		return ctrl.Result{}, err
 	}
 
-	if ready {
-		if !wasReadyOnImage {
-			r.event(instance, corev1.EventTypeNormal, "Ready", "Terzo workload reports one ready replica")
+	return r.reconcileResult(instance, statefulSet, obs, haMode, ready, wasReadyOnImage), nil
+}
+
+func (r *TerzoReconciler) blockPrerequisite(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, msg string) (*ctrl.Result, error) {
+	logf.FromContext(ctx).WithValues("terzo", key).Info("reconciliation blocked by invalid prerequisite", "reason", msg)
+	if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, msg) {
+		r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+	}
+	if err := r.setBlockedStatus(ctx, key, instance.Generation, msg); err != nil {
+		return nil, err
+	}
+	res := ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}
+	return &res, nil
+}
+
+func (r *TerzoReconciler) checkPrerequisites(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo) (string, *ctrl.Result, error) {
+	if wantReadReplicas(instance) > 0 && instance.Spec.ObjectStore == nil {
+		res, err := r.blockPrerequisite(ctx, key, instance, "spec.readReplicas > 0 requires spec.objectStore to be configured")
+		return "", res, err
+	}
+	if haErr := validateHASpec(instance); haErr != "" {
+		res, err := r.blockPrerequisite(ctx, key, instance, haErr)
+		return "", res, err
+	}
+	secretHash, err := r.validateReferencedSecrets(ctx, instance)
+	if err != nil {
+		res, statusErr := r.blockPrerequisite(ctx, key, instance, err.Error())
+		return "", res, statusErr
+	}
+	return secretHash, nil, nil
+}
+
+func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *databasev1alpha1.Terzo, secretHash string) error {
+	resources := []client.Object{
+		r.desiredHeadlessService(instance),
+		r.desiredClientService(instance),
+		r.desiredStatefulSet(instance, secretHash),
+	}
+	if isHAEnabled(instance) {
+		resources = append(resources,
+			haStandbyService(instance),
+			desiredPodDisruptionBudget(instance),
+		)
+		if isWitnessEnabled(instance) {
+			resources = append(resources, r.desiredWitnessStatefulSet(instance, secretHash))
+		}
+	} else if wantReadReplicas(instance) > 0 {
+		resources = append(resources,
+			r.desiredReadReplicaService(instance),
+			r.desiredReadReplicaDeployment(instance, secretHash),
+		)
+	}
+	for _, object := range resources {
+		if err := controllerutil.SetControllerReference(instance, object, r.Scheme); err != nil {
+			return fmt.Errorf("set owner reference on %T: %w", object, err)
+		}
+		applyConfiguration, err := applyConfigurationFor(object)
+		if err != nil {
+			return err
+		}
+		if err := r.Apply(ctx, applyConfiguration, client.ForceOwnership, client.FieldOwner(fieldOwner)); err != nil {
+			r.event(instance, corev1.EventTypeWarning, "ApplyFailed", err.Error())
+			return fmt.Errorf("apply %T %s/%s: %w", object, object.GetNamespace(), object.GetName(), err)
+		}
+	}
+	return nil
+}
+
+func (r *TerzoReconciler) observeReadReplicaCount(ctx context.Context, instance *databasev1alpha1.Terzo, haMode bool) (int32, error) {
+	if haMode || wantReadReplicas(instance) == 0 {
+		return 0, nil
+	}
+	dep := &appsv1.Deployment{}
+	depKey := types.NamespacedName{Namespace: instance.Namespace, Name: readReplicaName(instance)}
+	if err := r.Get(ctx, depKey, dep); err != nil {
+		return 0, fmt.Errorf("read reconciled read-replica Deployment: %w", err)
+	}
+	return dep.Status.ReadyReplicas, nil
+}
+
+func (r *TerzoReconciler) reconcileSuspended(
+	ctx context.Context,
+	key types.NamespacedName,
+	instance *databasev1alpha1.Terzo,
+	statefulSet *appsv1.StatefulSet,
+	readyReadReplicas int32,
+) (ctrl.Result, error) {
+	suspended := isStatefulSetSuspended(statefulSet)
+	if isWitnessEnabled(instance) {
+		witnessSts := &appsv1.StatefulSet{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: instance.Namespace, Name: witnessStatefulSetName(instance)}, witnessSts); err != nil {
+			return ctrl.Result{}, fmt.Errorf("read reconciled witness StatefulSet: %w", err)
+		}
+		suspended = suspended && isStatefulSetSuspended(witnessSts)
+	}
+	wasSuspended := instance.Status.Phase == databasev1alpha1.TerzoPhaseSuspended
+	if err := r.setSuspendedStatus(ctx, key, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, suspended); err != nil {
+		return ctrl.Result{}, err
+	}
+	if suspended {
+		if !wasSuspended {
+			r.event(instance, corev1.EventTypeNormal, reasonInstanceSuspended, "Terzo workload is suspended at zero replicas with PVC retained")
 		}
 		return ctrl.Result{}, nil
 	}
 	return ctrl.Result{RequeueAfter: requeueWorkloadDelay}, nil
+}
+
+func (r *TerzoReconciler) isWitnessReady(ctx context.Context, instance *databasev1alpha1.Terzo) (bool, error) {
+	if !isWitnessEnabled(instance) {
+		return true, nil
+	}
+	witnessSts := &appsv1.StatefulSet{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: instance.Namespace, Name: witnessStatefulSetName(instance)}, witnessSts); err != nil {
+		return false, fmt.Errorf("read reconciled witness StatefulSet: %w", err)
+	}
+	return isStatefulSetReady(witnessSts, instance.Spec.Image), nil
+}
+
+func (r *TerzoReconciler) isWorkloadReady(
+	instance *databasev1alpha1.Terzo,
+	statefulSet *appsv1.StatefulSet,
+	witnessReady bool,
+	obs haObservedState,
+) bool {
+	if isHAEnabled(instance) {
+		return isHAStatefulSetReady(statefulSet, instance.Spec.Image, haDataReplicas(instance)) &&
+			witnessReady &&
+			obs.primaryPod != "" &&
+			!obs.upgradeActive
+	}
+	return isStatefulSetReady(statefulSet, instance.Spec.Image)
+}
+
+func (r *TerzoReconciler) reconcileResult(
+	instance *databasev1alpha1.Terzo,
+	statefulSet *appsv1.StatefulSet,
+	obs haObservedState,
+	haMode, ready, wasReadyOnImage bool,
+) ctrl.Result {
+	if ready {
+		if !wasReadyOnImage {
+			msg := "Terzo workload reports one ready replica"
+			if haMode {
+				msg = fmt.Sprintf("Terzo HA cluster is ready with primary %s at epoch %d (%d/%d data pods ready)", obs.primaryPod, obs.epoch, statefulSet.Status.ReadyReplicas, haDataReplicas(instance))
+			}
+			r.event(instance, corev1.EventTypeNormal, "Ready", msg)
+		}
+		if haMode {
+			return ctrl.Result{RequeueAfter: requeueHAPollDelay}
+		}
+		return ctrl.Result{}
+	}
+	if haMode && obs.upgradeActive {
+		return ctrl.Result{RequeueAfter: requeueHAUpgradeDelay}
+	}
+	if haMode {
+		return ctrl.Result{RequeueAfter: requeueHAPollDelay}
+	}
+	return ctrl.Result{RequeueAfter: requeueWorkloadDelay}
 }
 
 func isStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string) bool {
@@ -209,6 +331,20 @@ func isStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string) bo
 		statefulSet.Status.ReadyReplicas == 1 &&
 		statefulSet.Status.CurrentReplicas == 1 &&
 		(statefulSet.Status.UpdateRevision == "" || statefulSet.Status.CurrentRevision == statefulSet.Status.UpdateRevision)
+}
+
+// isHAStatefulSetReady verifies HA StatefulSet convergence. Because HA mode uses
+// UpdateStrategy: OnDelete, Kubernetes intentionally leaves CurrentRevision at
+// the pre-upgrade revision and tracks rollout completion via UpdatedReplicas
+// (combined with per-Pod revision checks in obs.upgradeActive).
+func isHAStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string, desiredReplicas int32) bool {
+	return statefulSet.Spec.Replicas != nil &&
+		*statefulSet.Spec.Replicas == desiredReplicas &&
+		len(statefulSet.Spec.Template.Spec.Containers) > 0 &&
+		statefulSet.Spec.Template.Spec.Containers[0].Image == desiredImage &&
+		statefulSet.Status.ObservedGeneration >= statefulSet.Generation &&
+		statefulSet.Status.ReadyReplicas == desiredReplicas &&
+		statefulSet.Status.UpdatedReplicas == desiredReplicas
 }
 
 func isStatefulSetSuspended(statefulSet *appsv1.StatefulSet) bool {
@@ -232,6 +368,12 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 			name string
 			keys []string
 		}{name: instance.Spec.ObjectStore.CredentialsSecretName})
+	}
+	if isHAEnabled(instance) && instance.Spec.HighAvailability.TLSSecretName != "" {
+		checks = append(checks, struct {
+			name string
+			keys []string
+		}{name: instance.Spec.HighAvailability.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey, haCACertKey}})
 	}
 
 	hasher := sha256.New()
@@ -267,39 +409,58 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 
 func (r *TerzoReconciler) desiredHeadlessService(instance *databasev1alpha1.Terzo) *corev1.Service {
 	labels := labelsFor(instance)
+	ports := servicePorts(instance)
+	publishNotReady := false
+	if isHAEnabled(instance) {
+		publishNotReady = true
+		ports = append(ports,
+			corev1.ServicePort{Name: haPortName, Port: haPortOf(instance), Protocol: corev1.ProtocolTCP},
+			corev1.ServicePort{Name: probePortName, Port: haProbePortOf(instance), Protocol: corev1.ProtocolTCP},
+		)
+	}
 	return &corev1.Service{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
 		ObjectMeta: metav1.ObjectMeta{Name: headlessServiceName(instance), Namespace: instance.Namespace, Labels: labels},
 		Spec: corev1.ServiceSpec{
-			ClusterIP:  corev1.ClusterIPNone,
-			ClusterIPs: []string{corev1.ClusterIPNone},
-			Selector:   labels,
-			Ports:      servicePorts(instance),
+			ClusterIP:                corev1.ClusterIPNone,
+			ClusterIPs:               []string{corev1.ClusterIPNone},
+			PublishNotReadyAddresses: publishNotReady,
+			Selector:                 labels,
+			Ports:                    ports,
 		},
 	}
 }
 
 func (r *TerzoReconciler) desiredClientService(instance *databasev1alpha1.Terzo) *corev1.Service {
+	selector := labelsFor(instance)
+	if isHAEnabled(instance) {
+		selector[componentLabelKey] = componentData
+		selector[roleLabelKey] = rolePrimaryValue
+	}
 	return &corev1.Service{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: kindService},
 		ObjectMeta: metav1.ObjectMeta{Name: instance.Name, Namespace: instance.Namespace, Labels: labelsFor(instance)},
 		Spec: corev1.ServiceSpec{
 			Type:     serviceType(instance),
-			Selector: labelsFor(instance),
+			Selector: selector,
 			Ports:    servicePorts(instance),
 		},
 	}
 }
 
 func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.StatefulSet {
+	haMode := isHAEnabled(instance)
 	labels := labelsFor(instance)
+	if haMode {
+		labels[componentLabelKey] = componentData
+	}
 	var podAnnotations map[string]string
 	if secretHash != "" {
 		podAnnotations = map[string]string{
 			secretHashAnnotation: secretHash,
 		}
 	}
-	replicas := int32(1)
+	replicas := haDataReplicas(instance)
 	if instance.Spec.Suspended {
 		replicas = 0
 	}
@@ -312,32 +473,55 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	terminationGracePeriod := int64(30)
 	flightPort := flightPortOf(instance)
 
-	args := []string{
-		"--db-dir", dataMountPath,
-		"--flight", flightAddress(instance, flightPort),
-	}
+	var command []string
+	var args []string
 	var envVars []corev1.EnvVar
 	var envFrom []corev1.EnvFromSource
-	if instance.Spec.ObjectStore != nil {
-		args = append(args,
-			"--role", "primary",
-			"--object-store", instance.Spec.ObjectStore.URL,
-			"--cache-dir", "/tmp/terzo-cache",
+	ports := []corev1.ContainerPort{
+		{Name: flightPortName, ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
+	}
+	var readinessProbe, livenessProbe *corev1.Probe
+
+	if haMode {
+		command, args, envVars = haDataContainerSpec(instance, flightPort)
+		if instance.Spec.ObjectStore != nil {
+			objEnv, objEnvFrom := objectStoreEnv(instance.Spec.ObjectStore)
+			envVars = append(envVars, objEnv...)
+			envFrom = objEnvFrom
+		}
+		ports = append(ports,
+			corev1.ContainerPort{Name: haPortName, ContainerPort: haPortOf(instance), Protocol: corev1.ProtocolTCP},
+			corev1.ContainerPort{Name: probePortName, ContainerPort: haProbePortOf(instance), Protocol: corev1.ProtocolTCP},
 		)
-		envVars, envFrom = objectStoreEnv(instance.Spec.ObjectStore)
+		readinessProbe = httpProbe("/readyz", haProbePortOf(instance), 3, 3)
+		livenessProbe = httpProbe("/healthz", haProbePortOf(instance), 15, 10)
+	} else {
+		args = []string{
+			flagDBDir, dataMountPath,
+			flagFlight, flightAddress(instance, flightPort),
+		}
+		if instance.Spec.ObjectStore != nil {
+			args = append(args,
+				"--role", "primary",
+				"--object-store", instance.Spec.ObjectStore.URL,
+				"--cache-dir", "/tmp/terzo-cache",
+			)
+			envVars, envFrom = objectStoreEnv(instance.Spec.ObjectStore)
+		}
+		readinessProbe = tcpProbe(flightPort, 5, 5)
+		livenessProbe = tcpProbe(flightPort, 15, 10)
 	}
 
 	container := corev1.Container{
 		Name:            "terzo",
 		Image:           instance.Spec.Image,
 		ImagePullPolicy: pullPolicy(instance),
+		Command:         command,
 		Args:            args,
 		Env:             envVars,
 		EnvFrom:         envFrom,
-		Ports: []corev1.ContainerPort{
-			{Name: flightPortName, ContainerPort: flightPort, Protocol: corev1.ProtocolTCP},
-		},
-		Resources: effectiveResources(instance),
+		Ports:           ports,
+		Resources:       effectiveResources(instance),
 		SecurityContext: &corev1.SecurityContext{
 			AllowPrivilegeEscalation: &allowPrivilegeEscalation,
 			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{dropAllCapability}},
@@ -350,27 +534,35 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 			{Name: dataVolumeName, MountPath: dataMountPath},
 			{Name: tmpVolumeName, MountPath: tmpMountPath},
 		},
-		ReadinessProbe: tcpProbe(flightPort, 5, 5),
-		LivenessProbe:  tcpProbe(flightPort, 15, 10),
+		ReadinessProbe: readinessProbe,
+		LivenessProbe:  livenessProbe,
 	}
 
 	volumes := []corev1.Volume{{Name: tmpVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	if instance.Spec.UsersSecretName != "" {
-		container.Args = append(container.Args, "--users", "/etc/terzo/users/users.txt")
+		if !haMode {
+			container.Args = append(container.Args, "--users", "/etc/terzo/users/users.txt")
+		}
 		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usersVolumeName, MountPath: "/etc/terzo/users", ReadOnly: true})
 		volumes = append(volumes, secretVolume(usersVolumeName, instance.Spec.UsersSecretName))
 	}
 	if instance.Spec.TLSSecretName != "" {
-		container.Args = append(container.Args,
-			"--tls-cert", "/etc/terzo/tls/tls.crt",
-			"--tls-key", "/etc/terzo/tls/tls.key",
-		)
+		if !haMode {
+			container.Args = append(container.Args,
+				"--tls-cert", "/etc/terzo/tls/tls.crt",
+				"--tls-key", "/etc/terzo/tls/tls.key",
+			)
+		}
 		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: tlsVolumeName, MountPath: "/etc/terzo/tls", ReadOnly: true})
 		volumes = append(volumes, secretVolume(tlsVolumeName, instance.Spec.TLSSecretName))
 	}
+	if haMode && instance.Spec.HighAvailability.TLSSecretName != "" {
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: haTLSVolumeName, MountPath: haTLSMountPath, ReadOnly: true})
+		volumes = append(volumes, secretVolume(haTLSVolumeName, instance.Spec.HighAvailability.TLSSecretName))
+	}
 
-	return &appsv1.StatefulSet{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "StatefulSet"},
+	sts := &appsv1.StatefulSet{
+		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: "StatefulSet"},
 		ObjectMeta: metav1.ObjectMeta{Name: instance.Name, Namespace: instance.Namespace, Labels: labels},
 		Spec: appsv1.StatefulSetSpec{
 			ServiceName: headlessServiceName(instance),
@@ -409,6 +601,14 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 			}},
 		},
 	}
+	if haMode {
+		sts.Spec.PodManagementPolicy = appsv1.ParallelPodManagement
+		sts.Spec.UpdateStrategy = appsv1.StatefulSetUpdateStrategy{
+			Type: appsv1.OnDeleteStatefulSetStrategyType,
+		}
+		sts.Spec.Template.Spec.Affinity = haAffinityFor(instance)
+	}
+	return sts
 }
 
 func (r *TerzoReconciler) desiredReadReplicaService(instance *databasev1alpha1.Terzo) *corev1.Service {
@@ -446,11 +646,11 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 	flightPort := flightPortOf(instance)
 
 	args := []string{
-		"--db-dir", dataMountPath,
+		flagDBDir, dataMountPath,
 		"--role", "replica",
 		"--object-store", instance.Spec.ObjectStore.URL,
 		"--cache-dir", "/tmp/terzo-cache",
-		"--flight", flightAddress(instance, flightPort),
+		flagFlight, flightAddress(instance, flightPort),
 	}
 	if instance.Spec.ObjectStore.ReplicaSyncMs != nil {
 		args = append(args, "--sync-ms", fmt.Sprintf("%d", *instance.Spec.ObjectStore.ReplicaSyncMs))
@@ -503,7 +703,7 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 	}
 
 	return &appsv1.Deployment{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: readReplicaName(instance), Namespace: instance.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
@@ -575,7 +775,7 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 	})
 }
 
-func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas int32, ready bool) error {
+func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas int32, ready bool, obs haObservedState) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
@@ -584,17 +784,40 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 		status.ServiceName = instance.Name
 		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
 		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
+		if isHAEnabled(instance) {
+			status.PrimaryPod = obs.primaryPod
+			status.Epoch = obs.epoch
+			status.StandbyPods = obs.standbyPods
+			status.SyncDegraded = obs.syncDegraded
+		} else {
+			status.PrimaryPod = ""
+			status.Epoch = 0
+			status.StandbyPods = nil
+			status.SyncDegraded = false
+		}
 		if ready || status.EffectiveImage == "" {
 			status.EffectiveImage = instance.Spec.Image
 		}
 
 		if ready {
 			status.Phase = databasev1alpha1.TerzoPhaseReady
-			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionTrue, Reason: "WorkloadReady", Message: "The StatefulSet reports one ready replica", ObservedGeneration: instance.Generation})
+			readyMsg := "The StatefulSet reports one ready replica"
+			if isHAEnabled(instance) {
+				readyMsg = fmt.Sprintf("HA cluster ready: primary=%s epoch=%d standbys=%d", obs.primaryPod, obs.epoch, len(obs.standbyPods))
+			}
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionTrue, Reason: "WorkloadReady", Message: readyMsg, ObservedGeneration: instance.Generation})
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse, Reason: "Reconciled", Message: "The desired workload is reconciled", ObservedGeneration: instance.Generation})
 		} else {
 			status.Phase = databasev1alpha1.TerzoPhaseProgressing
-			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: "WorkloadNotReady", Message: "Waiting for the StatefulSet replica to become ready", ObservedGeneration: instance.Generation})
+			waitMsg := "Waiting for the StatefulSet replica to become ready"
+			if isHAEnabled(instance) {
+				if obs.upgradeActive {
+					waitMsg = fmt.Sprintf("Executing zero-downtime HA rolling upgrade (primary=%s, epoch=%d)", obs.primaryPod, obs.epoch)
+				} else {
+					waitMsg = fmt.Sprintf("Waiting for HA quorum and primary election (%d/%d data pods ready)", readyReplicas, haDataReplicas(instance))
+				}
+			}
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse, Reason: "WorkloadNotReady", Message: waitMsg, ObservedGeneration: instance.Generation})
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: "Reconciling", Message: "The workload has been applied and is converging", ObservedGeneration: instance.Generation})
 		}
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: reasonAsExpected, Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
@@ -636,6 +859,8 @@ func applyConfigurationFor(object client.Object) (runtime.ApplyConfiguration, er
 		configuration = &applyappsv1.DeploymentApplyConfiguration{}
 	case *corev1.Service:
 		configuration = &applycorev1.ServiceApplyConfiguration{}
+	case *policyv1.PodDisruptionBudget:
+		configuration = &applypolicyv1.PodDisruptionBudgetApplyConfiguration{}
 	default:
 		return nil, fmt.Errorf("no apply configuration registered for %T", object)
 	}
@@ -661,11 +886,27 @@ func (r *TerzoReconciler) requestsForSecret(ctx context.Context, object client.O
 		if instance.Spec.ObjectStore != nil {
 			objSecret = instance.Spec.ObjectStore.CredentialsSecretName
 		}
-		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name {
+		haTLSSecret := ""
+		if instance.Spec.HighAvailability != nil {
+			haTLSSecret = instance.Spec.HighAvailability.TLSSecretName
+		}
+		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name || haTLSSecret == secret.Name {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(instance)})
 		}
 	}
 	return requests
+}
+
+func (r *TerzoReconciler) requestsForPod(_ context.Context, object client.Object) []reconcile.Request {
+	pod, ok := object.(*corev1.Pod)
+	if !ok {
+		return nil
+	}
+	instanceName := pod.Labels[labelTerzoInstance]
+	if instanceName == "" || pod.Labels[componentLabelKey] != componentData {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: pod.Namespace, Name: instanceName}}}
 }
 
 // SetupWithManager sets up the controller with the Manager.
@@ -675,6 +916,8 @@ func (r *TerzoReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&appsv1.StatefulSet{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.requestsForPod)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecret)).
 		Named("terzo").
 		Complete(r)
@@ -685,7 +928,7 @@ func labelsFor(instance *databasev1alpha1.Terzo) map[string]string {
 		"app.kubernetes.io/name":       "terzo",
 		"app.kubernetes.io/instance":   instance.Name,
 		"app.kubernetes.io/managed-by": "terzo-operator",
-		"database.terzo.io/instance":   instance.Name,
+		labelTerzoInstance:             instance.Name,
 	}
 }
 
@@ -706,7 +949,7 @@ func wantReadReplicas(instance *databasev1alpha1.Terzo) int32 {
 }
 
 func readReplicaEndpoint(instance *databasev1alpha1.Terzo, flightPort int32) string {
-	if wantReadReplicas(instance) == 0 {
+	if !isHAEnabled(instance) && wantReadReplicas(instance) == 0 {
 		return ""
 	}
 	return fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), readReplicaName(instance), instance.Namespace, flightPort)
@@ -810,6 +1053,16 @@ func tcpProbe(port int32, initialDelay, period int32) *corev1.Probe {
 		TimeoutSeconds:      2,
 		FailureThreshold:    6,
 	}
+}
+
+func clampIntToInt32(n int) int32 {
+	if n <= 0 {
+		return 0
+	}
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(n)
 }
 
 func intstrFromInt32(value int32) intstr.IntOrString { return intstr.FromInt32(value) }

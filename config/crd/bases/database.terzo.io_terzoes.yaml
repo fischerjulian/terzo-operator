@@ -59,6 +59,180 @@ spec:
                 maximum: 65535
                 minimum: 1
                 type: integer
+              highAvailability:
+                description: |-
+                  HighAvailability configures shared-nothing Raft-coordinated streaming WAL
+                  High Availability (3-Data or 2-Data + 1-Witness) with automatic failover.
+                properties:
+                  antiAffinity:
+                    default: soft
+                    description: |-
+                      AntiAffinity controls pod spreading across availability zones and nodes:
+                      soft (default, preferred), hard (required per node), or none.
+                    enum:
+                    - soft
+                    - hard
+                    - none
+                    type: string
+                  degradeToAsyncAfterMs:
+                    default: 30000
+                    description: |-
+                      DegradeToAsyncAfterMs is the grace window in milliseconds before best-effort
+                      syncPolicy temporarily degrades to async while Raft quorum remains healthy.
+                    format: int64
+                    minimum: 500
+                    type: integer
+                  enabled:
+                    default: false
+                    description: Enabled turns on embedded Raft control plane + gRPC
+                      streaming WAL replication.
+                    type: boolean
+                  groupCommitMs:
+                    default: 5
+                    description: GroupCommitMs sets the WAL group-commit coalescing
+                      window in milliseconds (default 5).
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  haPort:
+                    default: 50052
+                    description: HAPort is the internal multiplexed Raft + WAL streaming
+                      gRPC port.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  minSyncStandbys:
+                    default: 1
+                    description: MinSyncStandbys is the minimum number of standby
+                      WAL ACKs required in sync mode.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  probePort:
+                    default: 9090
+                    description: ProbePort is the internal HTTP health/readiness/role/metrics/switchover
+                      port.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  replicas:
+                    default: 3
+                    description: |-
+                      Replicas is the number of voting Data Pods in the HA StatefulSet
+                      (3 for standard 3-data-node HA, or 2 when witness.enabled=true).
+                    format: int32
+                    maximum: 7
+                    minimum: 2
+                    type: integer
+                  syncMode:
+                    default: sync
+                    description: |-
+                      SyncMode selects streaming WAL replication durability: sync (default, RPO=0),
+                      quorum, or async.
+                    enum:
+                    - sync
+                    - quorum
+                    - async
+                    type: string
+                  syncPolicy:
+                    default: strict
+                    description: |-
+                      SyncPolicy controls primary write behavior when sync standbys are unreachable:
+                      strict (default, RPO=0) or best-effort (opt-in for 2-Data + 1-Witness).
+                    enum:
+                    - strict
+                    - best-effort
+                    type: string
+                  synchronousCommit:
+                    default: flush
+                    description: |-
+                      SynchronousCommit sets the standby ACK level: flush (default: WAL fsync ACK)
+                      or apply (after local redb apply).
+                    enum:
+                    - flush
+                    - apply
+                    type: string
+                  tlsSecretName:
+                    description: |-
+                      TLSSecretName references an optional Secret containing tls.crt, tls.key, and
+                      ca.crt for mutual TLS (mTLS) encryption of internal HA gRPC traffic.
+                    type: string
+                  witness:
+                    description: Witness configures an optional lightweight Raft tie-breaker
+                      Pod.
+                    properties:
+                      enabled:
+                        description: Enabled deploys a 1-replica Raft witness StatefulSet
+                          alongside the data StatefulSet.
+                        type: boolean
+                      resources:
+                        description: Resources declares CPU and memory requests and
+                          limits for the witness Pod.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    required:
+                    - enabled
+                    type: object
+                required:
+                - enabled
+                type: object
               image:
                 description: Image is a Terzo server container image. Pin a digest
                   for production.
@@ -308,6 +482,11 @@ spec:
                   EffectiveImage reports the converged StatefulSet workload image (or the
                   initial requested image before first readiness).
                 type: string
+              epoch:
+                description: Epoch reports the current monotonic HA fencing epoch
+                  observed from the cluster.
+                format: int64
+                type: integer
               flightEndpoint:
                 description: FlightEndpoint is the in-cluster Arrow Flight SQL primary
                   endpoint.
@@ -326,6 +505,11 @@ spec:
                 - Suspended
                 - Degraded
                 type: string
+              primaryPod:
+                description: |-
+                  PrimaryPod reports the currently elected HA primary Pod name when
+                  spec.highAvailability.enabled is true.
+                type: string
               readEndpoint:
                 description: |-
                   ReadEndpoint is the in-cluster Arrow Flight SQL read-replica endpoint
@@ -343,6 +527,15 @@ spec:
               serviceName:
                 description: ServiceName is the client-facing Kubernetes Service.
                 type: string
+              standbyPods:
+                description: StandbyPods lists the ready HA standby Pod names.
+                items:
+                  type: string
+                type: array
+              syncDegraded:
+                description: SyncDegraded reports true when best-effort sync policy
+                  is temporarily degraded to async.
+                type: boolean
             type: object
         type: object
     served: true

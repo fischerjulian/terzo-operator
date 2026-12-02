@@ -25,6 +25,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -45,6 +46,8 @@ import (
 const (
 	unitNamespace           = "default"
 	unitTerzoImage          = "ghcr.io/fischerjulian/terzo:v1"
+	unitRev1                = "rev-1"
+	unitRev2                = "rev-2"
 	unitBackupInstanceName  = "bkp-instance"
 	unitBackupPVCName       = "bkp-pvc"
 	unitRestoreInstanceName = "rst-instance"
@@ -65,6 +68,8 @@ func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
 			&appsv1.StatefulSet{},
 			&appsv1.Deployment{},
 			&batchv1.Job{},
+			&corev1.Pod{},
+			&policyv1.PodDisruptionBudget{},
 		).
 		Build()
 	return cl, s
@@ -112,6 +117,9 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoCreateSecretRotationAndReady", testUnitTerzoCreateAndSecretRotation)
 	t.Run("TerzoReadReplicasAndObjectStore", testUnitTerzoReadReplicasAndObjectStore)
 	t.Run("TerzoStopAndStartInstance_UC_SSI", testUnitTerzoStopAndStart)
+	t.Run("TerzoHAHTTPProber", testUnitHAHTTPProber)
+	t.Run("TerzoHA3PodLifecycleFailoverAndUpgrade_UC_CHA", testUnitHA3PodLifecycleFailoverAndUpgrade)
+	t.Run("TerzoHA2DataPlusWitnessSuspendAndValidation_UC_CHA", testUnitHA2DataPlusWitnessSuspendAndValidation)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)
@@ -198,8 +206,8 @@ func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
 	sts.Status.Replicas = 1
 	sts.Status.ReadyReplicas = 1
 	sts.Status.CurrentReplicas = 1
-	sts.Status.CurrentRevision = "rev-1"
-	sts.Status.UpdateRevision = "rev-1"
+	sts.Status.CurrentRevision = unitRev1
+	sts.Status.UpdateRevision = unitRev1
 	mustNoErr(t, cl.Status().Update(ctx, sts))
 	mustReconcile(t, reconciler, key, 0)
 

@@ -24,6 +24,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -850,6 +851,132 @@ var _ = Describe("Terzo Controller", func() {
 		_, err = backupReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: backupKey})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
+	})
+
+	It("reconciles a 3-Pod HA cluster with PDB, PublishNotReadyAddresses, role-labeled Services, and Witness mode (UC-CHA)", func() {
+		prober := newFakeHARoleProber()
+		haReconciler := &TerzoReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(40),
+			HAProber: prober,
+		}
+
+		const (
+			envtestHAPod0 = "envtest-ha-0"
+			envtestHAPod1 = "envtest-ha-1"
+		)
+		key := types.NamespacedName{Name: "envtest-ha", Namespace: testNamespace}
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				HighAvailability: &databasev1alpha1.TerzoHighAvailabilitySpec{
+					Enabled:         true,
+					Replicas:        2,
+					Witness:         &databasev1alpha1.TerzoWitnessSpec{Enabled: true},
+					SyncMode:        syncModeSync,
+					MinSyncStandbys: 1,
+					AntiAffinity:    "soft",
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		res, err := haReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(Equal(requeueHAPollDelay))
+
+		headless := &corev1.Service{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: headlessServiceName(instance), Namespace: testNamespace}, headless)).To(Succeed())
+		Expect(headless.Spec.PublishNotReadyAddresses).To(BeTrue())
+
+		clientSvc := &corev1.Service{}
+		Expect(k8sClient.Get(ctx, key, clientSvc)).To(Succeed())
+		Expect(clientSvc.Spec.Selector).To(HaveKeyWithValue(roleLabelKey, rolePrimaryValue))
+
+		roSvc := &corev1.Service{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: readReplicaName(instance), Namespace: testNamespace}, roSvc)).To(Succeed())
+		Expect(roSvc.Spec.Selector).To(HaveKeyWithValue(roleLabelKey, roleStandbyValue))
+
+		pdb := &policyv1.PodDisruptionBudget{}
+		Expect(k8sClient.Get(ctx, key, pdb)).To(Succeed())
+		Expect(pdb.Spec.MinAvailable).NotTo(BeNil())
+		Expect(pdb.Spec.MinAvailable.IntVal).To(Equal(int32(1)))
+
+		dataSts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, dataSts)).To(Succeed())
+		Expect(dataSts.Spec.PodManagementPolicy).To(Equal(appsv1.ParallelPodManagement))
+		Expect(dataSts.Spec.UpdateStrategy.Type).To(Equal(appsv1.OnDeleteStatefulSetStrategyType))
+
+		witSts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: witnessStatefulSetName(instance), Namespace: testNamespace}, witSts)).To(Succeed())
+		Expect(*witSts.Spec.Replicas).To(Equal(int32(1)))
+
+		// Create 2 Data Pods in envtest API server and verify real merge-patch role labeling + status persistence.
+		pod0 := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      envtestHAPod0,
+				Namespace: testNamespace,
+				Labels:    map[string]string{labelTerzoInstance: key.Name, componentLabelKey: componentData},
+			},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "terzo", Image: testTerzoImage}}},
+		}
+		pod1 := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      envtestHAPod1,
+				Namespace: testNamespace,
+				Labels:    map[string]string{labelTerzoInstance: key.Name, componentLabelKey: componentData},
+			},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "terzo", Image: testTerzoImage}}},
+		}
+		Expect(k8sClient.Create(ctx, pod0)).To(Succeed())
+		Expect(k8sClient.Create(ctx, pod1)).To(Succeed())
+
+		pod0.Status.Phase = corev1.PodRunning
+		pod0.Status.PodIP = "10.20.0.1"
+		pod0.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		Expect(k8sClient.Status().Update(ctx, pod0)).To(Succeed())
+
+		pod1.Status.Phase = corev1.PodRunning
+		pod1.Status.PodIP = "10.20.0.2"
+		pod1.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		Expect(k8sClient.Status().Update(ctx, pod1)).To(Succeed())
+
+		dataSts.Status.ObservedGeneration = dataSts.Generation
+		dataSts.Status.Replicas = 2
+		dataSts.Status.ReadyReplicas = 2
+		dataSts.Status.UpdatedReplicas = 2
+		Expect(k8sClient.Status().Update(ctx, dataSts)).To(Succeed())
+
+		witSts.Status.ObservedGeneration = witSts.Generation
+		witSts.Status.Replicas = 1
+		witSts.Status.ReadyReplicas = 1
+		witSts.Status.CurrentReplicas = 1
+		Expect(k8sClient.Status().Update(ctx, witSts)).To(Succeed())
+
+		prober.probes["10.20.0.1"] = &HARoleProbe{NodeID: 1, Role: rolePrimaryValue, Epoch: 7, Ready: true}
+		prober.probes["10.20.0.2"] = &HARoleProbe{NodeID: 2, Role: roleStandbyValue, Epoch: 7, Ready: true}
+
+		res, err = haReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(res.RequeueAfter).To(Equal(requeueHAPollDelay))
+
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: envtestHAPod0, Namespace: testNamespace}, pod0)).To(Succeed())
+		Expect(pod0.Labels).To(HaveKeyWithValue(roleLabelKey, rolePrimaryValue))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: envtestHAPod1, Namespace: testNamespace}, pod1)).To(Succeed())
+		Expect(pod1.Labels).To(HaveKeyWithValue(roleLabelKey, roleStandbyValue))
+
+		current := &databasev1alpha1.Terzo{}
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.Phase).To(Equal(databasev1alpha1.TerzoPhaseReady))
+		Expect(current.Status.PrimaryPod).To(Equal(envtestHAPod0))
+		Expect(current.Status.Epoch).To(Equal(int64(7)))
+		Expect(current.Status.StandbyPods).To(Equal([]string{envtestHAPod1}))
+
+		Expect(k8sClient.Delete(ctx, pod0)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, pod1)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 	})
 })
 

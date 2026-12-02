@@ -351,14 +351,30 @@ use_cases:
       code: UC-CHA
       path: use-cases/standard/cluster-management-high-availability.md
     title: Run Terzo with high availability
-    applicability: unsupported
-    realization_status: absent
-    meaning: Single-primary Terzo with optional stateless read replicas has no demonstrated automatic primary failover or quorum consensus contract.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators can deploy a shared-nothing Raft-coordinated streaming WAL Terzo HA cluster (3 Data Pods or 2 Data + 1 Witness) with automatic primary failover, dynamic role-based Service routing, PodDisruptionBudget protection, and zero-downtime switchover rolling upgrades without requiring an external Object Store.
     service_design: >
-      The operator fixes the primary StatefulSet at one active replica (or zero
-      when suspended) and optionally scales stateless read-only replicas
-      (`spec.readReplicas` with `spec.objectStore` and `<name>-ro` Service),
-      making no primary-failover HA claim.
+      Enabling spec.highAvailability reconciles a ParallelPodManagement HA Data
+      StatefulSet (UpdateStrategy: OnDelete, POSIX ordinal --node-id, HTTP
+      /readyz and /healthz probes, optional inter-Pod mTLS Secret, configurable
+      zone/host PodAntiAffinity), an optional lightweight Witness StatefulSet
+      (<name>-witness with 1Gi PVC), a PublishNotReadyAddresses headless Service,
+      role-filtered client (<name>, role=primary) and standby (<name>-ro,
+      role=standby) Services, and a PodDisruptionBudget (minAvailable=2 for
+      3-Data or 1 for 2-Data+1-Witness). The controller probes live Pod /role
+      endpoints to keep Pod role labels and status (primaryPod, epoch,
+      standbyPods, syncDegraded) synchronized across automatic Raft failovers,
+      and orchestrates zero-downtime rolling upgrades by recreating outdated
+      Standbys one-by-one before invoking POST /switchover on the Primary.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/ha_reconcile.go
+      - internal/controller/terzo_controller.go
+      - config/samples/database_v1alpha1_terzo_ha.yaml
+    evidence_refs:
+      - internal/controller/ha_unit_test.go
+      - internal/controller/terzo_controller_test.go
   - id: terzo.health
     canon_ref:
       code: UC-HOB

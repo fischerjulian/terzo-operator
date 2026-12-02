@@ -1,0 +1,25 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: Terzo
+metadata:
+  name: terzo-ha
+spec:
+  image: ghcr.io/fischerjulian/terzo:latest
+  storage:
+    size: 20Gi
+    retentionPolicy: Retain
+  highAvailability:
+    enabled: true
+    replicas: 3
+    syncMode: sync
+    minSyncStandbys: 1
+    synchronousCommit: flush
+    syncPolicy: strict
+    groupCommitMs: 5
+    antiAffinity: soft
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi

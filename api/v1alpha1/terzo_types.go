@@ -99,6 +99,93 @@ type TerzoObjectStoreSpec struct {
 	ReplicaSyncMs *int64 `json:"replicaSyncMs,omitempty"`
 }
 
+// TerzoWitnessSpec configures an optional lightweight Raft-only voting tie-breaker
+// Pod (no database data, no Flight SQL) for cost-optimized 2-Data + 1-Witness clusters.
+type TerzoWitnessSpec struct {
+	// Enabled deploys a 1-replica Raft witness StatefulSet alongside the data StatefulSet.
+	Enabled bool `json:"enabled"`
+
+	// Resources declares CPU and memory requests and limits for the witness Pod.
+	// +optional
+	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
+}
+
+// TerzoHighAvailabilitySpec configures shared-nothing Raft-coordinated streaming
+// WAL High Availability with automatic failover and zero runtime object-store dependency.
+type TerzoHighAvailabilitySpec struct {
+	// Enabled turns on embedded Raft control plane + gRPC streaming WAL replication.
+	// +kubebuilder:default:=false
+	Enabled bool `json:"enabled"`
+
+	// Replicas is the number of voting Data Pods in the HA StatefulSet
+	// (3 for standard 3-data-node HA, or 2 when witness.enabled=true).
+	// +kubebuilder:validation:Minimum=2
+	// +kubebuilder:validation:Maximum=7
+	// +kubebuilder:default:=3
+	Replicas int32 `json:"replicas,omitempty"`
+
+	// Witness configures an optional lightweight Raft tie-breaker Pod.
+	// +optional
+	Witness *TerzoWitnessSpec `json:"witness,omitempty"`
+
+	// SyncMode selects streaming WAL replication durability: sync (default, RPO=0),
+	// quorum, or async.
+	// +kubebuilder:validation:Enum=sync;quorum;async
+	// +kubebuilder:default:=sync
+	SyncMode string `json:"syncMode,omitempty"`
+
+	// MinSyncStandbys is the minimum number of standby WAL ACKs required in sync mode.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default:=1
+	MinSyncStandbys int32 `json:"minSyncStandbys,omitempty"`
+
+	// SynchronousCommit sets the standby ACK level: flush (default: WAL fsync ACK)
+	// or apply (after local redb apply).
+	// +kubebuilder:validation:Enum=flush;apply
+	// +kubebuilder:default:=flush
+	SynchronousCommit string `json:"synchronousCommit,omitempty"`
+
+	// SyncPolicy controls primary write behavior when sync standbys are unreachable:
+	// strict (default, RPO=0) or best-effort (opt-in for 2-Data + 1-Witness).
+	// +kubebuilder:validation:Enum=strict;best-effort
+	// +kubebuilder:default:=strict
+	SyncPolicy string `json:"syncPolicy,omitempty"`
+
+	// DegradeToAsyncAfterMs is the grace window in milliseconds before best-effort
+	// syncPolicy temporarily degrades to async while Raft quorum remains healthy.
+	// +kubebuilder:validation:Minimum=500
+	// +kubebuilder:default:=30000
+	DegradeToAsyncAfterMs int64 `json:"degradeToAsyncAfterMs,omitempty"`
+
+	// GroupCommitMs sets the WAL group-commit coalescing window in milliseconds (default 5).
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:default:=5
+	GroupCommitMs *int64 `json:"groupCommitMs,omitempty"`
+
+	// HAPort is the internal multiplexed Raft + WAL streaming gRPC port.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:default:=50052
+	HAPort int32 `json:"haPort,omitempty"`
+
+	// ProbePort is the internal HTTP health/readiness/role/metrics/switchover port.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:default:=9090
+	ProbePort int32 `json:"probePort,omitempty"`
+
+	// TLSSecretName references an optional Secret containing tls.crt, tls.key, and
+	// ca.crt for mutual TLS (mTLS) encryption of internal HA gRPC traffic.
+	// +optional
+	TLSSecretName string `json:"tlsSecretName,omitempty"`
+
+	// AntiAffinity controls pod spreading across availability zones and nodes:
+	// soft (default, preferred), hard (required per node), or none.
+	// +kubebuilder:validation:Enum=soft;hard;none
+	// +kubebuilder:default:=soft
+	AntiAffinity string `json:"antiAffinity,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -156,6 +243,11 @@ type TerzoSpec struct {
 	// When set, Arrow Flight SQL is served with TLS.
 	// +optional
 	TLSSecretName string `json:"tlsSecretName,omitempty"`
+
+	// HighAvailability configures shared-nothing Raft-coordinated streaming WAL
+	// High Availability (3-Data or 2-Data + 1-Witness) with automatic failover.
+	// +optional
+	HighAvailability *TerzoHighAvailabilitySpec `json:"highAvailability,omitempty"`
 }
 
 // TerzoStatus defines the observed state of Terzo.
@@ -190,6 +282,19 @@ type TerzoStatus struct {
 	// EffectiveImage reports the converged StatefulSet workload image (or the
 	// initial requested image before first readiness).
 	EffectiveImage string `json:"effectiveImage,omitempty"`
+
+	// PrimaryPod reports the currently elected HA primary Pod name when
+	// spec.highAvailability.enabled is true.
+	PrimaryPod string `json:"primaryPod,omitempty"`
+
+	// Epoch reports the current monotonic HA fencing epoch observed from the cluster.
+	Epoch int64 `json:"epoch,omitempty"`
+
+	// StandbyPods lists the ready HA standby Pod names.
+	StandbyPods []string `json:"standbyPods,omitempty"`
+
+	// SyncDegraded reports true when best-effort sync policy is temporarily degraded to async.
+	SyncDegraded bool `json:"syncDegraded,omitempty"`
 }
 
 // +kubebuilder:object:root=true

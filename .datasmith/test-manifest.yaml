@@ -96,6 +96,7 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.ha
       - terzo.health
       - terzo.transport-security
       - terzo.backup
@@ -105,6 +106,7 @@ suites:
     evidence_output: cover.out and Go test -v -race output
     paths:
       - internal/controller/controller_unit_test.go
+      - internal/controller/ha_unit_test.go
     use_case_tree_node_refs:
       - terzo.create.prerequisites
       - terzo.create.runtime
@@ -112,6 +114,7 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.ha
       - terzo.health
       - terzo.transport-security
       - terzo.backup
@@ -137,6 +140,7 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.ha
       - terzo.health
       - terzo.transport-security
       - terzo.backup
@@ -153,6 +157,7 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.ha
       - terzo.health
       - terzo.transport-security
       - terzo.backup

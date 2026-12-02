@@ -54,8 +54,6 @@ tag creation, and release publication require human approval per action.
 - `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
   (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
   (`.datasmith/repo-layout.yaml` and `.datasmith/layout.yaml`).
-- `.github/workflows/canon-update.yml`: weekly scheduled DataSmithOS canon
-  release-lag check publishing to signal surface `issue-label:canon-update`.
 - `docs/`: architecture, API, test guidance, and compliance records
   (`docs/compliance/records/`).
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
@@ -67,8 +65,8 @@ tag creation, and release publication require human approval per action.
 Planning intent authority is `.datasmith/use-case-tree.yaml` (and
 `.datasmith/roadmap.yaml` when present); delivery-flow state is tracked in
 `.agentsmith/plan.md` as declared in `.datasmith/repo-layout.yaml`. Flow state
-is not otherwise inferred from TODO comments. Canon release lag is monitored by
-`.github/workflows/canon-update.yml` and surfaced on `issue-label:canon-update`.
+is not otherwise inferred from TODO comments. GitHub Actions workflows are
+currently removed (all tests and checks run locally until CI is re-enabled).
 For group deployment (DS-25), this operator belongs to the target bundle
 `anynines/a8s-ds-bundle` under its bundle installation contract
 (`anynines/a8s-ds-bundle` `canon/BUNDLE_CONTRACT.md` and

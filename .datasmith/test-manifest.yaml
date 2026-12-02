@@ -18,7 +18,7 @@ test_interface:
   primary_command_scope: all_default_suites
   full_command: make test-all
   fast_command: make test-unit
-  ci_entrypoint: .github/workflows/test.yml
+  ci_entrypoint: "local-only (make test; GitHub Actions workflows removed until re-enabled)"
   prerequisites:
     - Go 1.26.11 or newer
   unavailable_or_external_suites_policy: >
@@ -78,11 +78,7 @@ gate_interface:
       entry_point: make test-lifecycle
     - gate_id: delivery-manifest-consistency
       entry_point: make verify-release TAG=v0.7.0-rc.1
-  claimed_gate_workflows:
-    - .github/workflows/test.yml
-    - .github/workflows/lint.yml
-    - .github/workflows/test-e2e.yml
-    - .github/workflows/release.yml
+  claimed_gate_workflows: []
 suites:
   - id: controller-unit
     title: Fast fake-client controller unit suite

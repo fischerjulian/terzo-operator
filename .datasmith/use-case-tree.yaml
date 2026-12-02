@@ -472,7 +472,6 @@ use_cases:
     implementation_refs:
       - Makefile
       - scripts/lifecycle.sh
-      - .github/workflows/release.yml
       - release-manifest.yaml
       - dist/install.yaml
       - dist/lifecycle.sh

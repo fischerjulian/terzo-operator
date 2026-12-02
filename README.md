@@ -279,9 +279,9 @@ and `platform_digests` content parity, `dist/lifecycle.sh` POSIX syntax and sheb
 exact SHA-256 digests across all listed release assets including `evidence_ref`, fresh
 `kustomize build` parity for `dist/install.yaml`, and
 `kubectl apply --dry-run=client` when a cluster is reachable); they do not push
-an image, create a tag, or publish a release. Tagged releases are built, attested
-(SPDX SBOM + SLSA Build L3), and signed (keyless Cosign `.sigstore.json`) by
-[.github/workflows/release.yml](.github/workflows/release.yml).
+an image, create a tag, or publish a release. GitHub Actions workflows are
+currently removed so all test and verification suites execute strictly locally
+until CI is re-enabled.
 
 ## DataSmithOS
 

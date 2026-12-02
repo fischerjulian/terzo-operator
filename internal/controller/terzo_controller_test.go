@@ -1156,7 +1156,9 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(err).NotTo(HaveOccurred())
 		bkpJob := &batchv1.Job{}
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(drBkp.Name), Namespace: testNamespace}, bkpJob)).To(Succeed())
-		Expect(bkpJob.Spec.Template.Spec.Containers[0].Args).To(ContainElement("dr-backup"))
+		Expect(bkpJob.Spec.Template.Spec.Containers[0].Args[0]).To(ContainSubstring("dr-backup"))
+		Expect(bkpJob.Spec.Template.Spec.Containers[0].Args[0]).To(ContainSubstring("/tmp/dr-snap"))
+		Expect(bkpJob.Spec.Template.Spec.Containers[0].Args).To(ContainElement("s3://terzo-dr/envtest"))
 
 		// PITR restore enforces InstanceNotSuspended first, then spawns restricted `restore-pitr` Job when suspended.
 		rstReconciler := &TerzoRestoreReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}

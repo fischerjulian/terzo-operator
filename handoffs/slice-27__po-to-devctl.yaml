@@ -1,0 +1,78 @@
+problem_statement: >
+  Following slice-26's DataSmithOS v0.123.0 canon-pin adoption, FU-007 tracked
+  upgrading the member delivery assets and release manifest from v0.7.0-rc.1
+  (schema v2) to v0.8.0-rc.1 (schema v3), adopting DS-33 cluster-loss recovery
+  drills, DS-34 beyond_data / consumer_changes parity, DS-35 candidate-posture
+  and secret://<ns>/<name> validation, and DS-38 s3-object-store shape plus
+  cluster-state release detection and idempotent install/upgrade convergence,
+  all strictly locally without pushing tags or re-enabling hosted CI.
+execution_goal: >
+  Upgrade scripts/lifecycle.sh and scripts/test-lifecycle.sh for DS-35 and
+  DS-38; extend portable Go hack/verify-release for full Schema v3 DS-33/DS-34
+  validation; build a fresh local linux/arm64 v0.8.0-rc.1 image and regenerate
+  dist/install.yaml, dist/lifecycle.sh, and dist/image-pin.terzo-operator.txt;
+  implement and execute a live Two-Cluster Kind DS-33 Cluster-Loss Recovery
+  Drill (make test-e2e-cluster-loss) proving off-cluster S3 store-alone listing,
+  total Cluster A deletion, Cluster B install from published assets, restore
+  strictly via TerzoRestore.spec.pointInTime with zero consumer changes, DS-38
+  idempotent second-run install/upgrade, live 6-step service-round-trip, and
+  live v0.7.0-rc.1 <-> v0.8.0-rc.1 operator upgrade and DS-32 rollback; upgrade
+  release-manifest.yaml to Schema version 3 passing full kustomize-parity
+  make verify-release TAG=v0.8.0-rc.1; close slice-27 in
+  evidence/slice-27/bundle.yaml; and record a fresh committed-tree DataSmithOS
+  v0.123.0 conformance record under docs/compliance/records/.
+value_or_priority_signal: >
+  Closes FU-007 locally with full DataSmithOS v0.123.0 DS-33..DS-38 conformance,
+  restores zero-diff kustomize parity between config/default and dist/install.yaml,
+  fixes two real production bugs surfaced by live cluster testing (read-only DR
+  backup redb staging and unannotated v0.7.0-rc.1 digest detection), and establishes
+  live rollback_tested: true for v0.8.0-rc.1.
+acceptance_intent: >
+  All nine active PIN_SURFACES agree on DataSmithOS v0.123.0 via make
+  verify-pin-integrity; make fmt-check vet lint security vulncheck test-lifecycle
+  check-coverage test-controller test-race verify-generated build pass with zero
+  findings; KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 passes with
+  full kustomize parity; live make test-e2e-cluster-loss passes all four phases
+  and leaves zero disposable clusters or containers; .agentsmith/plan.md and
+  evidence/slice-27/bundle.yaml close slice-27 with verdict: PASS; and
+  docs/compliance/records/2026-12-03-<short-commit>.yaml measures strictly the
+  committed slice-27 tree.
+scope_boundaries:
+  - Do not run git push, create git tags, push container images, publish GitHub Releases, or re-enable GitHub Actions workflows without explicit user approval.
+  - Never mutate or delete the existing a8s-dsb-local Kind cluster.
+  - Measure the conformance record strictly against the committed slice-27 tree after committing slice-27.
+sequencing_constraints:
+  - Commit slice-27 (all code, dist/, Schema-v3 release-manifest.yaml, docs, governance surfaces, and evidence/slice-27/bundle.yaml) before measuring and committing docs/compliance/records/2026-12-03-<short-commit>.yaml.
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - release-manifest.yaml
+  - scripts/lifecycle.sh
+  - hack/verify-release/main.go
+  - test/e2e/cluster_loss_drill_test.go
+  - docs/ha-contract.md
+  - docs/testing.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - Makefile
+escalation_triggers:
+  - Ask the user before pushing commits or images, creating tag v0.8.0-rc.1, publishing a GitHub Release, or re-enabling hosted GitHub Actions workflows.
+autonomy_mode: assisted
+engagement_mode: brownfield

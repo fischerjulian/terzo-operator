@@ -356,8 +356,13 @@ func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoB
 	)
 }
 
+const (
+	shellBin    = "/bin/sh"
+	shellFlagEC = "-ec"
+)
+
 func shellCommand(script string) []string {
-	return []string{"/bin/sh", "-ec", script}
+	return []string{shellBin, shellFlagEC, script}
 }
 
 func (r *TerzoBackupReconciler) setBackupRunningStatus(ctx context.Context, key types.NamespacedName, generation int64) error {

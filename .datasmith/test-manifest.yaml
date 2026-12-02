@@ -28,10 +28,10 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-12-03"
   last_reviewed_by: devctl
-  review_reason: slice-26-v0.123.0-conformance
+  review_reason: slice-27-ds33-ds38-v0.8.0-rc.1
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.7.0-rc.1
+  last_release_ref_checked: v0.8.0-rc.1
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -85,9 +85,13 @@ gate_interface:
     - gate_id: engineering-discipline-posture
       entry_point: make lint
     - gate_id: service-round-trip
-      entry_point: make test-lifecycle
+      entry_point: make test-e2e-cluster-loss
     - gate_id: delivery-manifest-consistency
-      entry_point: make verify-release TAG=v0.7.0-rc.1
+      entry_point: make verify-release TAG=v0.8.0-rc.1
+    - gate_id: drill-destroys-what-the-failure-destroys
+      entry_point: make test-e2e-cluster-loss
+    - gate_id: restore-through-the-published-interface
+      entry_point: make test-e2e-cluster-loss
   claimed_gate_workflows: []
 suites:
   - id: controller-unit
@@ -307,12 +311,12 @@ suites:
       - Docker
       - Kind
   - id: lifecycle-contract
-    title: DS-31/DS-32 lifecycle entry-point contract and negative-path probes
+    title: DS-31/DS-32/DS-35/DS-38 lifecycle entry-point contract and negative-path probes
     type: unit
     layer: L1_unit
-    purpose: Verify scripts/lifecycle.sh and staged dist/lifecycle.sh shebang, POSIX sh syntax, all seven DS-31 lifecycle verbs (install, upgrade, rollback, uninstall, health, diagnostics, service-round-trip), schema-v4 service-round-trip.json output, offline cosign verify-blob --offline=true invocation, and six negative-path rejections (bad verb, forbidden --previous-dir flag, missing flag, invalid infrastructure file, uninstall with live instances, tampered install.yaml digest).
-    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.123.0 five-input invocation contract and offline digest/signature verification rules without extra host tools."
-    does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by the service-round-trip suite).
+    purpose: Verify scripts/lifecycle.sh and staged dist/lifecycle.sh shebang, POSIX sh syntax, all seven DS-31 lifecycle verbs (install, upgrade, rollback, uninstall, health, diagnostics, service-round-trip), DS-38 cluster-state release detection and idempotent second-run install/upgrade convergence, schema-v4 service-round-trip.json output, offline cosign verify-blob --offline=true invocation, and thirteen negative-path rejections (bad verb, forbidden --previous-dir flag, missing flag, invalid infrastructure file, bare Secret name instead of secret://<ns>/<name>, configuration rejected when configuration_points is empty, UNPUBLISHED_CANDIDATE refusal, missing kind: evidence refusal, upgrade on clean cluster, install over upgrade.from, upgrade over foreign release, uninstall with live instances, tampered install.yaml digest).
+    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.123.0 five-input invocation contract, DS-35 candidate/secret rules, DS-38 idempotency/refusal matrix, and offline digest/signature verification rules without extra host tools."
+    does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by cluster-loss-drill and service-round-trip).
     command: make test-lifecycle
     cadence: local
     required_for_claims:
@@ -396,6 +400,43 @@ suites:
     prerequisites:
       - Local Terzo image built from Plan 0004 Phases 7.1-7.5 (ghcr.io/fischerjulian/terzo:latest)
       - Docker (with fs.inotify.max_user_instances >= 512 for 4-node Kind)
+      - Kind
+  - id: cluster-loss-drill
+    title: Two-Cluster Kind DS-33 Cluster-Loss Recovery Drill, DS-38 Idempotency, Live SRT & Live Upgrade/Rollback
+    type: fault_injection
+    layer: L5_resilience
+    purpose: Prove DS-33 third-posture recovery after total loss of the Kubernetes cluster alongside DS-38 idempotent install/upgrade convergence, live 6-step DS-31 service-round-trip, and live v0.7.0-rc.1 <-> v0.8.0-rc.1 operator upgrade and DS-32 rollback. Provisions external off-cluster S3 container terzo-drill-s3 outside Kubernetes, installs terzo-operator into Cluster A (terzo-drill-a) via dist/lifecycle.sh install, verifies DS-38 second-run idempotent install/upgrade, runs live 6-step service-round-trip, writes Flight SQL TLS data, backs up off-cluster via TerzoBackup.spec.objectStore, lists the backup from the store alone via terzo pitr-window, destroys Cluster A completely (kind delete cluster), installs from published assets into brand-new Cluster B (terzo-drill-b), restores strictly via TerzoRestore.spec.pointInTime from external S3 alone, verifies pre-loss data over Flight SQL TLS with zero consumer changes, and proves live v0.7.0-rc.1 -> v0.8.0-rc.1 upgrade (with DS-38 install refusal) and v0.8.0-rc.1 -> v0.7.0-rc.1 rollback via v0.7.0-rc.1 retained lifecycle.sh rollback.
+    proves: Complete cluster loss leaves only the declared external s3-object-store surviving; backups are listable from the store alone (terzo pitr-window), restored strictly through TerzoRestore.spec.pointInTime with zero Cluster A objects and zero consumer changes (DS-33/DS-34); dist/lifecycle.sh satisfies DS-38 idempotency/refusal rules, live 6-step SRT, and DS-32 retained-assets rollback.
+    does_not_prove: Multi-region cloud S3 replication or hosted Cosign Rekor sealing (covered by release pipeline when hosted CI is enabled).
+    command: make test-e2e-cluster-loss
+    cadence: release
+    required_for_claims:
+      - terzo.restore
+      - terzo.pitr
+      - terzo.product-delivery
+    use_case_tree_node_refs:
+      - terzo.restore
+      - terzo.pitr
+      - terzo.backup
+      - terzo.update
+      - terzo.product-delivery
+    quality_gate_refs:
+      - drill-destroys-what-the-failure-destroys
+      - restore-through-the-published-interface
+      - service-round-trip
+      - install-smoke
+      - upgrade-smoke
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo two-cluster drill output with MEASURED_DS33_* / MEASURED_DS38_* / MEASURED_LIVE_SRT_JSON_DIGEST / MEASURED_LIVE_UPGRADE_ROLLBACK records captured in evidence/slice-27/bundle.yaml and docs/ha-contract.md
+    paths:
+      - test/e2e/cluster_loss_drill_test.go
+      - test/e2e/s3server/main.go
+      - scripts/lifecycle.sh
+      - docs/ha-contract.md
+    prerequisites:
+      - Local terzo-operator:v0.8.0-rc.1, terzo-operator:v0.7.0-rc.1, and terzo:latest images in Docker/Colima
+      - Docker
       - Kind
   - id: engine-ha-pitr-chaos
     title: Companion Terzo Rust Engine HA, Partition Fencing, Scaling & PITR Chaos Suites (CHA-10)

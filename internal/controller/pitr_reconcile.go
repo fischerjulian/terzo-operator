@@ -200,12 +200,21 @@ func validateDRBackupPrerequisites(ctx context.Context, cl client.Client, backup
 
 func desiredDRBackupJob(backup *databasev1alpha1.TerzoBackup, instance *databasev1alpha1.Terzo) *batchv1.Job {
 	labels := labelsForBackup(backup)
+	// Stage a read-only copy of the database directory into writable /tmp so
+	// `terzo dr-backup` (which opens redb with an exclusive lock) never fails
+	// with EROFS on the read-only data PVC mount or collides with the running
+	// Terzo StatefulSet Pod's flock.
+	dbUpper := strings.ToUpper(strings.TrimSpace(backup.Spec.DatabaseName))
+	script := `set -eu
+mkdir -p /tmp/dr-snap
+cp -R "$1/$2" "/tmp/dr-snap/$2"
+exec /usr/local/bin/terzo dr-backup --db-dir /tmp/dr-snap --db "$2" --archive-store "$3" --json`
 	args := []string{
-		"dr-backup",
-		flagDBDir, dataMountPath,
-		"--db", backup.Spec.DatabaseName,
-		flagArchiveStore, backup.Spec.ObjectStore.URL,
-		"--json",
+		script,
+		"terzo-dr-backup",
+		dataMountPath,
+		dbUpper,
+		backup.Spec.ObjectStore.URL,
 	}
 	return buildRestrictedObjectStoreJob(
 		backupJobName(backup.Name),
@@ -213,7 +222,7 @@ func desiredDRBackupJob(backup *databasev1alpha1.TerzoBackup, instance *database
 		labels,
 		instance,
 		"dr-backup",
-		[]string{"/usr/local/bin/terzo"},
+		[]string{shellBin, shellFlagEC},
 		args,
 		backup.Spec.InstanceName,
 		true,

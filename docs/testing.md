@@ -53,7 +53,7 @@ make verify-pin-integrity
 make verify-generated
 make security
 make vulncheck
-make verify-release TAG=v0.7.0-rc.1
+make verify-release TAG=v0.8.0-rc.1
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
@@ -63,23 +63,24 @@ non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
 `.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-26__po-to-devctl.yaml`) are non-empty and agree on the exact
+`handoffs/slice-27__po-to-devctl.yaml`) are non-empty and agree on the exact
 token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
 `#!/bin/sh` shebang and syntax of `scripts/lifecycle.sh`, exact staged parity
-with `dist/lifecycle.sh`, all seven `DS-31`/`DS-32` lifecycle verbs (including
-`<out>/service-round-trip.json` schema compliance and offline `cosign verify-blob`),
-and six negative-path rejections.
+with `dist/lifecycle.sh`, all seven `DS-31`/`DS-32`/`DS-35`/`DS-38` lifecycle
+verbs (including idempotent second-run `install`/`upgrade`, `<out>/service-round-trip.json`
+schema compliance, and offline `cosign verify-blob`), and thirteen negative-path
+rejections.
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests, and then invokes `make test-lifecycle` and `make verify-pin-integrity`.
 `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` validates
 the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
-version 2 for historical tags and schema version 3 with `DS-33` `recovery:` for
-new releases) via the portable Go verifier `hack/verify-release` (no PyYAML
+version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
+parity) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
-`dist/image-pin.terzo-operator.txt`, and `evidence/slice-25/bundle.yaml`,
+`dist/image-pin.terzo-operator.txt`, and `evidence/slice-27/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
@@ -132,11 +133,25 @@ suite (`test/e2e/ha_pitr_e2e_test.go`, `CHA-10` / `CHA-12` / `UC-CHA` /
   Flight SQL verification).
 
 Observed per-fault-class RPO/RTO guarantees, Multi-AZ Kind failure-domain
-posture (`CHA-12`), and known issues are documented in
-[`docs/ha-contract.md`](ha-contract.md) (`CHA-11`). Companion engine-level Rust
-fault-injection suites (`ha_chaos`, `phase7_5_pitr`, `ha_flight`,
-`phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked in
-`.datasmith/test-manifest.yaml`.
+posture (`CHA-12`), store-alone backup listing (`DS-33`), and known issues are
+documented in [`docs/ha-contract.md`](ha-contract.md) (`CHA-11`).
+
+`make test-e2e-cluster-loss` runs the self-managed **Two-Cluster Kind `DS-33`
+Cluster-Loss Recovery Drill** (`test/e2e/cluster_loss_drill_test.go`,
+`cluster-loss-drill` suite): it starts a standalone external S3 container
+(`terzo-drill-s3`) outside Kubernetes, installs `v0.8.0-rc.1` into Cluster A
+(`terzo-drill-a`) via `dist/lifecycle.sh install`, proves `DS-38` idempotent
+second-run `install`/`upgrade` and the live 6-step `service-round-trip`, backs
+up `DRILLDB` off-cluster via `TerzoBackup.spec.objectStore`, verifies store-alone
+listing via `terzo pitr-window --json`, completely destroys Cluster A (`kind
+delete cluster`), installs from published assets into brand-new Cluster B
+(`terzo-drill-b`), restores strictly via `TerzoRestore.spec.pointInTime` from
+external S3 alone with zero consumer changes, and verifies live `v0.7.0-rc.1` →
+`v0.8.0-rc.1` upgrade (including `DS-38 Q-J` `install` refusal) and `DS-32`
+rollback to `v0.7.0-rc.1` using `v0.7.0-rc.1`'s own retained assets. Companion
+engine-level Rust fault-injection suites (`ha_chaos`, `phase7_5_pitr`,
+`ha_flight`, `phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked
+in `.datasmith/test-manifest.yaml`.
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
 requires `TERZO_IMAGE` to exercise workload provisioning and execute a real

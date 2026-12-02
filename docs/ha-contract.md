@@ -92,3 +92,34 @@ The following boundaries are explicitly documented and unmitigated in the curren
   * **Continuous Background Flight SQL Reader Workload (across Pod Kill + Network Partition + Worker-Node Power-Off + Switchover Upgrade):** **`532` successful Arrow Flight SQL TLS reads** (`Tracks count == 50`), **`0` corrupted responses**.
   * **Fault Class 5 (Live S3 Point-in-Time Recovery, `UC-PITR`, `terzo restore-pitr --target-time`):** `InstanceNotSuspended` guard rejected non-suspended target (`Phase=Failed`, `Reason=InstanceNotSuspended`), followed by **`33.28 s`** live S3 PITR Job recovery after `spec.suspended=true`; unsuspended recovered instance verified via Flight SQL TLS (`Tracks == 50`, `GoodSentinel == 2026`, `100 %` recovery after destructive `delete`).
   * **Fault Class 6 (`2 Data + 1 Witness`, `BestEffort` across 3 zones):** Standby zone (`worker3`, `wit-e2e-1`) isolated → live write `DegradedWrite = 42` succeeded while **`Terzo.status.syncDegraded == true`** → healed back to `sync` (`syncDegraded != true`) → Primary-Kill failover **`28.864 s`** RTO to surviving Data Pod (`Witness` never promoted, `DegradedWrite == 42` preserved).
+* **Two-Cluster Kind `DS-33` Cluster-Loss Recovery Drill, `DS-38` Idempotency, Live 6-Step SRT & Live `v0.7.0-rc.1` ↔ `v0.8.0-rc.1` Upgrade/Rollback (`make test-e2e-cluster-loss` — 1/1 PASS in `355.48 s`, all disposable clusters & external S3 container cleanly deleted):**
+  * **External Off-Cluster Survivor:** Standalone `terzo-drill-s3` container on the Docker `kind` network outside Kubernetes (`s3://terzo-drill/cluster-loss`, `object-store`).
+  * **Cluster A (`terzo-drill-a`):** Clean `dist/lifecycle.sh install` (`v0.8.0-rc.1`), `DS-38 Q-J` idempotent second-run `install` and `upgrade` (`Pod UID da4b92e6-6680-45c9-8635-dd1c3d6a9832`, unchanged), live 6-step `service-round-trip` (`urn:sha256:0e49a6aa97a6cbc5a624d4d1a9949bfadf2356e125047f97910de67516052884:service-round-trip.json`), Flight SQL TLS writes (`ClusterLossSentinel = 424242`, `Tracks = 75`), `TerzoBackup.spec.objectStore` (`terzo dr-backup` staged read-only via `/tmp/dr-snap`), and store-alone listing via `terzo pitr-window --json` (`backup_count: 1`, `bkp_1796249465679_e0_lsn000000000000_1`).
+  * **Loss Step:** Complete destruction of Cluster A (`kind delete cluster --name terzo-drill-a` in `939 ms`); only `object-store` survived.
+  * **Cluster B (`terzo-drill-b`) Recovery:** Brand-new Kind `v1.33.1` cluster installed via published `dist/lifecycle.sh install`, platform-owned `Terzo` spec and Secrets (`drill-tls`, `drill-users`, `drill-s3-creds`) adopted unchanged, restored strictly via `TerzoRestore.spec.pointInTime` (`targetLatest: true`, zero Cluster A objects), verified over Flight SQL TLS in **`2m21.091s`** (`ClusterLossSentinel == 424242`, `Tracks == 75`, **`consumer_changes = 0`**).
+  * **Live Operator Upgrade & Rollback (`DS-32` / `DS-38`):** Installed `v0.7.0-rc.1` from retained assets → verified `v0.8.0-rc.1 lifecycle.sh install` refuses naming `upgrade` without mutating cluster → upgraded `v0.7.0-rc.1` → `v0.8.0-rc.1` + idempotent second-run `upgrade` (`Pod UID b64ee7d7-9ca8-4d43-bd73-54f77e2b9692`, unchanged) → rolled back `v0.8.0-rc.1` → `v0.7.0-rc.1` strictly via `v0.7.0-rc.1`'s own `lifecycle.sh rollback` (`rollback_tested: true`).
+
+---
+
+## List Restorable Backups
+
+Per DataSmithOS `v0.123.0` (`DS-33`, `recovery.listing.kind: documented-listing`), an operator can enumerate every restorable base backup, WAL chunk, and contiguous PITR time/LSN window directly from the surviving off-cluster object store without any Kubernetes cluster or prior `TerzoBackup` object:
+
+```sh
+AWS_ACCESS_KEY_ID="<key>" \
+AWS_SECRET_ACCESS_KEY="<secret>" \
+terzo pitr-window \
+  --archive-store "s3://<bucket>/<prefix>" \
+  --db "<DATABASE_NAME>" \
+  --endpoint "<s3-endpoint-url>" \
+  --region "<region>" \
+  --json
+```
+
+For plaintext/local S3-compatible endpoints (e.g., MinIO or local drill stores), add `--allow-http`. The JSON output lists `backups[]` (`backup_id`, `epoch`, `lsn`, `data_redb_sha256_hex`, `data_redb_bytes`), `wal_chunks[]`, `earliest_timestamp_rfc3339`, `latest_timestamp_rfc3339`, `has_contiguous_wal`, and `gaps[]`.
+
+To restore into a fresh Kubernetes cluster after complete cluster loss without referencing any object from the lost cluster:
+
+1. Install `terzo-operator` from its verified release assets (`./dist/lifecycle.sh install ...`).
+2. Restore platform-owned Secrets (`spec.tlsSecretName`, `spec.usersSecretName`, `spec.highAvailability.tlsSecretName`, and the `DS-38` `s3-object-store` Secret carrying `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) and the `Terzo` custom resource from Git / platform secret storage (all five `recovery.beyond_data` items have `source: platform`, requiring zero consumer changes).
+3. Suspend the fresh target `Terzo` instance (`spec.suspended: true`), apply a `TerzoRestore` CR with `spec.pointInTime` (`databaseName`, `archiveStore`, and one of `targetTime`, `targetLsn`, or `targetLatest: true`), wait for `status.phase == Succeeded`, and resume (`spec.suspended: false`).

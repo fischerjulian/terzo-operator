@@ -913,6 +913,8 @@ func writeClusterMTLSBundle(dir string) (string, string, string, []byte) {
 			witnessCluster,
 			witnessCluster + ".default.svc",
 			"*." + witnessCluster + "-headless.default.svc.cluster.local",
+			drillInstanceName,
+			drillInstanceName + ".default.svc",
 		},
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}

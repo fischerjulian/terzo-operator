@@ -355,7 +355,7 @@ func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32) ([]
 	envVars := []corev1.EnvVar{
 		{Name: "TERZO_HA_PEERS", Value: haPeerList(instance)},
 	}
-	return []string{"/bin/sh", "-ec"}, []string{script}, envVars
+	return []string{shellBin, shellFlagEC}, []string{script}, envVars
 }
 
 func haAffinityFor(instance *databasev1alpha1.Terzo) *corev1.Affinity {

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Portable DataSmithOS release-manifest verifier (schema v2 and v3 / DS-31..DS-33)
+// Portable DataSmithOS release-manifest verifier (schema v2 and v3 / DS-31..DS-38)
 // replacing host PyYAML dependencies in `make verify-release`.
 package main
 
@@ -31,14 +31,16 @@ import (
 )
 
 type releaseManifest struct {
-	Kind          string                    `json:"kind"`
-	Version       int                       `json:"version"`
-	Release       releaseMeta               `json:"release"`
-	VerifyCommand string                    `json:"verify_command"`
-	EvidenceRef   string                    `json:"evidence_ref"`
-	Artifacts     []artifactEntry           `json:"artifacts"`
-	Lifecycle     map[string]lifecycleEntry `json:"lifecycle"`
-	Recovery      *recoveryBlock            `json:"recovery,omitempty"`
+	Kind             string                    `json:"kind"`
+	Version          int                       `json:"version"`
+	Release          releaseMeta               `json:"release"`
+	VerifyCommand    string                    `json:"verify_command"`
+	EvidenceRef      string                    `json:"evidence_ref"`
+	Artifacts        []artifactEntry           `json:"artifacts"`
+	Infrastructure   []infrastructureEntry     `json:"infrastructure"`
+	Lifecycle        map[string]lifecycleEntry `json:"lifecycle"`
+	Recovery         *recoveryBlock            `json:"recovery,omitempty"`
+	KnownLimitations []string                  `json:"known_limitations"`
 }
 
 type releaseMeta struct {
@@ -54,6 +56,11 @@ type artifactEntry struct {
 	PlatformDigests map[string]string `json:"platform_digests"`
 }
 
+type infrastructureEntry struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
 type signatureBlock struct {
 	Identity  string `json:"identity"`
 	Issuer    string `json:"issuer"`
@@ -66,16 +73,52 @@ type lifecycleEntry struct {
 }
 
 type recoveryBlock struct {
-	ClusterLoss string `json:"cluster_loss"`
+	ClusterLoss      string            `json:"cluster_loss"`
+	Listing          *listingBlock     `json:"listing,omitempty"`
+	BeyondData       []beyondDataEntry `json:"beyond_data"`
+	DrillEvidenceRef string            `json:"drill_evidence_ref,omitempty"`
+}
+
+type listingBlock struct {
+	Kind         string `json:"kind"`
+	DocumentedAt string `json:"documented_at"`
+}
+
+type beyondDataEntry struct {
+	Item   string `json:"item"`
+	Source string `json:"source"`
 }
 
 type evidenceMeta struct {
-	ArtifactIdentity string `json:"artifact_identity"`
+	ArtifactIdentity string                `json:"artifact_identity"`
+	Recovery         *evidenceRecoveryMeta `json:"recovery,omitempty"`
+}
+
+type evidenceRecoveryMeta struct {
+	SuiteID          string                `json:"suite_id"`
+	Store            string                `json:"store"`
+	LossStep         *evidenceLossStepMeta `json:"loss_step"`
+	Survivors        []string              `json:"survivors"`
+	RestoreInterface string                `json:"restore_interface"`
+	Verification     *evidenceVerifyMeta   `json:"verification"`
+	ConsumerChanges  []string              `json:"consumer_changes"`
+	EvidenceRef      string                `json:"evidence_ref"`
+}
+
+type evidenceLossStepMeta struct {
+	DestroyedCluster string `json:"destroyed_cluster"`
+	NewCluster       string `json:"new_cluster"`
+	EvidenceRef      string `json:"evidence_ref"`
+}
+
+type evidenceVerifyMeta struct {
+	Result      string `json:"result"`
+	EvidenceRef string `json:"evidence_ref"`
 }
 
 func main() {
 	manifestPath := flag.String("manifest", "", "path to release-manifest.yaml")
-	tag := flag.String("tag", "", "expected release tag (e.g. v0.7.0-rc.1)")
+	tag := flag.String("tag", "", "expected release tag (e.g. v0.8.0-rc.1)")
 	installPath := flag.String("install", "", "path to dist/install.yaml")
 	lifecyclePath := flag.String("lifecycle", "", "path to dist/lifecycle.sh")
 	imagePinPath := flag.String("image-pin", "", "path to dist/image-pin.terzo-operator.txt")
@@ -111,7 +154,14 @@ func verify(manifestPath, tag, installPath, lifecyclePath, imagePinPath, evidenc
 	if err := validateLifecycle(&rm, byKind["lifecycle"].Ref); err != nil {
 		return err
 	}
-	return validateEvidence(evidencePath, pinnedImage)
+	ev, err := validateEvidence(evidencePath, pinnedImage)
+	if err != nil {
+		return err
+	}
+	if rm.Version == 3 {
+		return validateRecoveryV3(&rm, byKind, ev)
+	}
+	return nil
 }
 
 func validateHeader(rm *releaseManifest, tag string) error {
@@ -121,9 +171,9 @@ func validateHeader(rm *releaseManifest, tag string) error {
 	if rm.Version != 2 && rm.Version != 3 {
 		return fmt.Errorf("expected release-manifest schema version 2 or 3, got %d", rm.Version)
 	}
-	if rm.Version == 3 {
-		if rm.Recovery == nil || (rm.Recovery.ClusterLoss != "claimed" && rm.Recovery.ClusterLoss != "not-claimed") {
-			return fmt.Errorf("schema v3 requires recovery.cluster_loss to be claimed or not-claimed")
+	for _, lim := range rm.KnownLimitations {
+		if strings.HasPrefix(strings.TrimSpace(lim), "UNPUBLISHED_CANDIDATE:") {
+			return fmt.Errorf("DS-35 Q-H: final release manifest must not carry UNPUBLISHED_CANDIDATE marker")
 		}
 	}
 	if rm.Release.Tag != tag {
@@ -240,17 +290,119 @@ func validateLifecycle(rm *releaseManifest, lifecycleRef string) error {
 	return nil
 }
 
-func validateEvidence(evidencePath, pinnedImage string) error {
+func validateEvidence(evidencePath, pinnedImage string) (*evidenceMeta, error) {
 	raw, err := os.ReadFile(evidencePath) // #nosec G304 -- CLI verifier path from Makefile
 	if err != nil {
-		return fmt.Errorf("read evidence %s: %w", evidencePath, err)
+		return nil, fmt.Errorf("read evidence %s: %w", evidencePath, err)
 	}
 	var ev evidenceMeta
 	if err := yaml.Unmarshal(raw, &ev); err != nil {
-		return fmt.Errorf("parse evidence %s: %w", evidencePath, err)
+		return nil, fmt.Errorf("parse evidence %s: %w", evidencePath, err)
 	}
 	if ev.ArtifactIdentity != pinnedImage {
-		return fmt.Errorf("evidence artifact_identity %q != pinned image %q", ev.ArtifactIdentity, pinnedImage)
+		return nil, fmt.Errorf("evidence artifact_identity %q != pinned image %q", ev.ArtifactIdentity, pinnedImage)
+	}
+	return &ev, nil
+}
+
+func validateRecoveryV3(rm *releaseManifest, byKind map[string]artifactEntry, ev *evidenceMeta) error {
+	if rm.Recovery == nil {
+		return fmt.Errorf("DS-33 schema v3 requires top-level recovery block")
+	}
+	rec := rm.Recovery
+	if rec.ClusterLoss != "claimed" && rec.ClusterLoss != "not-claimed" {
+		return fmt.Errorf("recovery.cluster_loss must be claimed or not-claimed, got %q", rec.ClusterLoss)
+	}
+	rebindItems, err := validateBeyondData(rec.BeyondData, rm.KnownLimitations)
+	if err != nil {
+		return err
+	}
+	if rec.ClusterLoss == "not-claimed" {
+		return validateNotClaimedLimitations(rm.KnownLimitations)
+	}
+	return validateClaimedRecovery(rm, byKind, ev, rebindItems)
+}
+
+func validateBeyondData(entries []beyondDataEntry, knownLimitations []string) ([]string, error) {
+	reqItems := []string{"bindings", "ca-and-certificates", "instance-spec", "store-credentials", "user-credentials"}
+	validSources := []string{"backup", "platform", "rebind"}
+	seen := make([]string, 0, len(entries))
+	var rebindItems []string
+	for _, entry := range entries {
+		if !slices.Contains(validSources, entry.Source) {
+			return nil, fmt.Errorf("recovery.beyond_data item %q has invalid source %q", entry.Item, entry.Source)
+		}
+		seen = append(seen, entry.Item)
+		if entry.Source == "rebind" {
+			rebindItems = append(rebindItems, entry.Item)
+			wantLim := "recovery: rebind " + entry.Item
+			if !slices.Contains(knownLimitations, wantLim) {
+				return nil, fmt.Errorf("DS-34: beyond_data rebind item %q requires known_limitations entry %q", entry.Item, wantLim)
+			}
+		}
+	}
+	slices.Sort(seen)
+	if !slices.Equal(seen, reqItems) {
+		return nil, fmt.Errorf("recovery.beyond_data items %v must equal %v exactly once", seen, reqItems)
+	}
+	return rebindItems, nil
+}
+
+func validateNotClaimedLimitations(knownLimitations []string) error {
+	validProps := []string{"artifacts-outlive-objects", "complete-scope", "listing", "restore-from-store-alone"}
+	for _, lim := range knownLimitations {
+		if prop, ok := strings.CutPrefix(strings.TrimSpace(lim), "recovery: not yet "); ok {
+			if !slices.Contains(validProps, strings.TrimSpace(prop)) {
+				return fmt.Errorf("unknown recovery: not yet property %q", prop)
+			}
+		}
+	}
+	return nil
+}
+
+func validateClaimedRecovery(
+	rm *releaseManifest,
+	byKind map[string]artifactEntry,
+	ev *evidenceMeta,
+	rebindItems []string,
+) error {
+	rec := rm.Recovery
+	validListing := []string{"documented-listing", "lifecycle-verb", "resource"}
+	if rec.Listing == nil || !slices.Contains(validListing, rec.Listing.Kind) || rec.Listing.DocumentedAt == "" {
+		return fmt.Errorf("DS-33 claimed recovery requires listing.kind and listing.documented_at")
+	}
+	if rec.DrillEvidenceRef == "" || rec.DrillEvidenceRef != byKind["evidence"].Ref {
+		return fmt.Errorf("DS-33 claimed recovery requires drill_evidence_ref matching evidence artifact ref")
+	}
+	if ev.Recovery == nil {
+		return fmt.Errorf("DS-33 claimed recovery requires evidence bundle recovery record")
+	}
+	er := ev.Recovery
+	if er.SuiteID != "cluster-loss-drill" || er.Store == "" || er.RestoreInterface == "" || er.EvidenceRef == "" {
+		return fmt.Errorf("evidence.recovery missing required suite_id/store/restore_interface/evidence_ref")
+	}
+	if er.LossStep == nil || er.LossStep.DestroyedCluster == "" ||
+		er.LossStep.NewCluster == "" || er.LossStep.DestroyedCluster == er.LossStep.NewCluster {
+		return fmt.Errorf("evidence.recovery.loss_step must name distinct destroyed_cluster and new_cluster")
+	}
+	if er.Verification == nil || er.Verification.Result != "PASS" {
+		return fmt.Errorf("evidence.recovery.verification.result must be PASS")
+	}
+	infraNames := make([]string, 0, len(rm.Infrastructure))
+	for _, inf := range rm.Infrastructure {
+		infraNames = append(infraNames, inf.Name)
+	}
+	if len(er.Survivors) == 0 {
+		return fmt.Errorf("evidence.recovery.survivors must list surviving declared infrastructure[] items")
+	}
+	for _, surv := range er.Survivors {
+		if !slices.Contains(infraNames, surv) {
+			return fmt.Errorf("DS-33: survivor %q is not a declared infrastructure[] name (%v)", surv, infraNames)
+		}
+	}
+	if len(er.ConsumerChanges) != len(rebindItems) {
+		return fmt.Errorf("DS-34: evidence.recovery.consumer_changes count (%d) != beyond_data rebind count (%d)",
+			len(er.ConsumerChanges), len(rebindItems))
 	}
 	return nil
 }

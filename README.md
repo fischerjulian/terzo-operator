@@ -35,14 +35,15 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-The published release candidate (`v0.7.0-rc.1`) covers single-instance lifecycle,
-stateless read replicas, and PVC backup/restore; current `main` additionally
-implements Shared-Nothing Raft HA (`UC-CHA`, 3-Data & 2-Data + 1-Witness with
-hard Multi-AZ anti-affinity and zero-downtime Switchover rolling upgrades),
-elastic `darray` workers (`spec.workers`), optional Terzo Studio (`spec.studio`),
-and Standby-only off-cluster DR archiving & Point-in-Time Recovery (`UC-PITR`),
-verified on a 4-node Multi-AZ Kind cluster (`make test-e2e-ha`). Generated
-credentials and external CA certificate issuance remain out of scope. See
+The local `v0.8.0-rc.1` release candidate covers single-instance lifecycle,
+stateless read replicas, PVC backup/restore, Shared-Nothing Raft HA (`UC-CHA`,
+3-Data & 2-Data + 1-Witness with hard Multi-AZ anti-affinity and zero-downtime
+Switchover rolling upgrades), elastic `darray` workers (`spec.workers`),
+optional Terzo Studio (`spec.studio`), and Standby-only off-cluster DR archiving
+& Point-in-Time Recovery (`UC-PITR`, including `DS-33` cluster-loss recovery
+verified across two disposable Kind clusters via `make test-e2e-cluster-loss`
+and 4-node Multi-AZ chaos E2E via `make test-e2e-ha`). Generated credentials and
+external CA certificate issuance remain out of scope. See
 [the HA contract](docs/ha-contract.md) and
 [the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
 DataSmithOS capability boundary.
@@ -277,19 +278,21 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.7.0-rc.1
+make verify-release TAG=v0.8.0-rc.1
 ```
 
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
-and `dist/image-pin.terzo-operator.txt` alongside schema-v2
+and `dist/image-pin.terzo-operator.txt` alongside schema-v3
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-25/bundle.yaml](evidence/slice-25/bundle.yaml) (`make verify-release`
-verifies schema version 2, all seven `DS-31` lifecycle verbs, offline `image-pin`
-and `platform_digests` content parity, `dist/lifecycle.sh` POSIX syntax and shebang,
-exact SHA-256 digests across all listed release assets including `evidence_ref`, fresh
-`kustomize build` parity for `dist/install.yaml`, and
-`kubectl apply --dry-run=client` when a cluster is reachable); they do not push
-an image, create a tag, or publish a release. GitHub Actions workflows are
+[evidence/slice-27/bundle.yaml](evidence/slice-27/bundle.yaml) (`make verify-release`
+verifies schema version 3 via portable Go `hack/verify-release`, including
+`DS-33` `recovery.cluster_loss`, `DS-34` `beyond_data`/`consumer_changes` parity,
+all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline
+`image-pin` and `platform_digests` content parity, `dist/lifecycle.sh` POSIX
+syntax and shebang, exact SHA-256 digests across all listed release assets
+including `evidence_ref`, fresh `kustomize build` parity for `dist/install.yaml`,
+and `kubectl apply --dry-run=client` when a cluster is reachable); they do not
+push an image, create a tag, or publish a release. GitHub Actions workflows are
 currently removed so all test and verification suites execute strictly locally
 until CI is re-enabled.
 

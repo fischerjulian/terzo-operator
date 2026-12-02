@@ -90,19 +90,62 @@ spec:
                 x-kubernetes-validations:
                 - message: instanceName is immutable
                   rule: self == oldSelf
+              objectStore:
+                description: |-
+                  ObjectStore targets an off-cluster object store (s3://, gs://, az://, file://) for
+                  MVCC DR base backups (`terzo dr-backup`), including deduplicated Tier-2 Parquet segments.
+                  Requires spec.databaseName to be set. IRREVERSIBLE after creation.
+                properties:
+                  allowHTTP:
+                    description: AllowHTTP permits plain HTTP connections (for in-cluster
+                      MinIO / development).
+                    type: boolean
+                  credentialsSecretName:
+                    description: |-
+                      CredentialsSecretName references a Secret containing cloud credentials
+                      (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                    type: string
+                  endpoint:
+                    description: Endpoint overrides the S3-compatible endpoint (e.g.
+                      http://minio:9000).
+                    type: string
+                  region:
+                    description: Region sets the cloud region (e.g. us-east-1).
+                    type: string
+                  replicaSyncMs:
+                    description: ReplicaSyncMs sets the catalog polling interval in
+                      milliseconds on read replicas.
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  url:
+                    description: |-
+                      URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                      az://container/prefix, or file:///mnt/shared).
+                    minLength: 1
+                    type: string
+                required:
+                - url
+                type: object
               storageClaimName:
                 description: |-
-                  StorageClaimName is the PersistentVolumeClaim where the backup archive is written.
+                  StorageClaimName is the PersistentVolumeClaim where the PVC-based backup archive is written.
+                  Required unless spec.objectStore is configured for off-cluster DR backups.
                   IRREVERSIBLE: the target backup PVC cannot be changed after creation.
-                minLength: 1
                 type: string
-                x-kubernetes-validations:
-                - message: storageClaimName is immutable
-                  rule: self == oldSelf
             required:
             - instanceName
-            - storageClaimName
             type: object
+            x-kubernetes-validations:
+            - message: either storageClaimName or objectStore must be specified
+              rule: (has(self.storageClaimName) && size(self.storageClaimName) > 0)
+                || has(self.objectStore)
+            - message: storageClaimName is immutable
+              rule: has(self.storageClaimName) == has(oldSelf.storageClaimName) &&
+                (!has(self.storageClaimName) || self.storageClaimName == oldSelf.storageClaimName)
+            - message: objectStore is immutable
+              rule: has(self.objectStore) == has(oldSelf.objectStore) && (!has(self.objectStore)
+                || self.objectStore == oldSelf.objectStore)
           status:
             description: TerzoBackupStatus defines the observed state of TerzoBackup.
             properties:
@@ -248,6 +291,72 @@ spec:
           spec:
             description: TerzoSpec defines the desired state of Terzo.
             properties:
+              backup:
+                description: |-
+                  Backup configures optional Standby-side off-cluster DR base backups and
+                  continuous PITR WAL archiving to an external object store (UC-PITR).
+                properties:
+                  archiveIntervalMs:
+                    description: 'ArchiveIntervalMs controls how frequently Standbys
+                      archive new WAL frames in ms (default: 5000).'
+                    format: int64
+                    minimum: 50
+                    type: integer
+                  archiveStore:
+                    description: |-
+                      ArchiveStore configures the off-cluster object store (s3://, gs://, az://, file://)
+                      holding MVCC DR base backups, deduplicated Tier-2 Parquet segments, and continuous WAL archives.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  baseBackupIntervalSecs:
+                    description: 'BaseBackupIntervalSecs controls periodic MVCC DR
+                      base backups in seconds (default: 86400; 0 = initial + on-demand).'
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  retentionBackups:
+                    description: 'RetentionBackups limits retained DR base backups
+                      per database (default: 7; 0 = keep all).'
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  standbyOnly:
+                    description: 'StandbyOnly restricts DR archiving strictly to HA
+                      Standbys (default: true).'
+                    type: boolean
+                required:
+                - archiveStore
+                type: object
               flightPort:
                 default: 50051
                 description: FlightPort is the Arrow Flight SQL port.
@@ -255,6 +364,180 @@ spec:
                 maximum: 65535
                 minimum: 1
                 type: integer
+              highAvailability:
+                description: |-
+                  HighAvailability configures shared-nothing Raft-coordinated streaming WAL
+                  High Availability (3-Data or 2-Data + 1-Witness) with automatic failover.
+                properties:
+                  antiAffinity:
+                    default: soft
+                    description: |-
+                      AntiAffinity controls pod spreading across availability zones and nodes:
+                      soft (default, preferred), hard (required per node), or none.
+                    enum:
+                    - soft
+                    - hard
+                    - none
+                    type: string
+                  degradeToAsyncAfterMs:
+                    default: 30000
+                    description: |-
+                      DegradeToAsyncAfterMs is the grace window in milliseconds before best-effort
+                      syncPolicy temporarily degrades to async while Raft quorum remains healthy.
+                    format: int64
+                    minimum: 500
+                    type: integer
+                  enabled:
+                    default: false
+                    description: Enabled turns on embedded Raft control plane + gRPC
+                      streaming WAL replication.
+                    type: boolean
+                  groupCommitMs:
+                    default: 5
+                    description: GroupCommitMs sets the WAL group-commit coalescing
+                      window in milliseconds (default 5).
+                    format: int64
+                    minimum: 0
+                    type: integer
+                  haPort:
+                    default: 50052
+                    description: HAPort is the internal multiplexed Raft + WAL streaming
+                      gRPC port.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  minSyncStandbys:
+                    default: 1
+                    description: MinSyncStandbys is the minimum number of standby
+                      WAL ACKs required in sync mode.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  probePort:
+                    default: 9090
+                    description: ProbePort is the internal HTTP health/readiness/role/metrics/switchover
+                      port.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  replicas:
+                    default: 3
+                    description: |-
+                      Replicas is the number of voting Data Pods in the HA StatefulSet
+                      (3 for standard 3-data-node HA, or 2 when witness.enabled=true).
+                    format: int32
+                    maximum: 7
+                    minimum: 2
+                    type: integer
+                  syncMode:
+                    default: sync
+                    description: |-
+                      SyncMode selects streaming WAL replication durability: sync (default, RPO=0),
+                      quorum, or async.
+                    enum:
+                    - sync
+                    - quorum
+                    - async
+                    type: string
+                  syncPolicy:
+                    default: strict
+                    description: |-
+                      SyncPolicy controls primary write behavior when sync standbys are unreachable:
+                      strict (default, RPO=0) or best-effort (opt-in for 2-Data + 1-Witness).
+                    enum:
+                    - strict
+                    - best-effort
+                    type: string
+                  synchronousCommit:
+                    default: flush
+                    description: |-
+                      SynchronousCommit sets the standby ACK level: flush (default: WAL fsync ACK)
+                      or apply (after local redb apply).
+                    enum:
+                    - flush
+                    - apply
+                    type: string
+                  tlsSecretName:
+                    description: |-
+                      TLSSecretName references an optional Secret containing tls.crt, tls.key, and
+                      ca.crt for mutual TLS (mTLS) encryption of internal HA gRPC traffic.
+                    type: string
+                  witness:
+                    description: Witness configures an optional lightweight Raft tie-breaker
+                      Pod.
+                    properties:
+                      enabled:
+                        description: Enabled deploys a 1-replica Raft witness StatefulSet
+                          alongside the data StatefulSet.
+                        type: boolean
+                      resources:
+                        description: Resources declares CPU and memory requests and
+                          limits for the witness Pod.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    required:
+                    - enabled
+                    type: object
+                required:
+                - enabled
+                type: object
               image:
                 description: Image is a Terzo server container image. Pin a digest
                   for production.
@@ -416,6 +699,157 @@ spec:
                 - message: storage is immutable in v1alpha1; create a new Terzo instance
                     to change it
                   rule: self == oldSelf
+              studio:
+                description: |-
+                  Studio configures an optional standalone Terzo Studio browser workbench
+                  Deployment and Service connecting over Arrow Flight SQL.
+                properties:
+                  enabled:
+                    default: false
+                    description: |-
+                      Enabled deploys the Terzo Studio Deployment and Service when true, or
+                      cleanly removes owned Studio resources when false.
+                    type: boolean
+                  image:
+                    description: |-
+                      Image is a Terzo Studio container image built from Dockerfile.studio.
+                      Required when enabled is true. Pin a digest for production.
+                    type: string
+                  llm:
+                    description: LLM configures optional server-side AI query assistance.
+                    properties:
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing provider API key env vars
+                          (e.g. TERZO_LLM_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY)
+                          injected server-side via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the LLM API base URL (e.g.
+                          an in-cluster Ollama or vLLM Service).
+                        type: string
+                      model:
+                        description: Model overrides the default model identifier
+                          for the chosen provider.
+                        type: string
+                      provider:
+                        default: offline
+                        description: |-
+                          Provider selects the AI backend: offline (default deterministic mode),
+                          gemini, openai, anthropic, ollama, or openai-compatible.
+                        enum:
+                        - offline
+                        - gemini
+                        - openai
+                        - anthropic
+                        - ollama
+                        - openai-compatible
+                        type: string
+                    type: object
+                  maxRows:
+                    description: MaxRows configures the browser row-cap guardrail
+                      per query (0 = unlimited).
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  port:
+                    default: 8080
+                    description: Port is the HTTP port served by terzo-studio.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  readOnly:
+                    description: 'ReadOnly enforces the BFF read-only mutation gate
+                      when true (default: true).'
+                    type: boolean
+                  resources:
+                    description: Resources declares optional CPU and memory requests/limits
+                      for Studio Pods.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                  service:
+                    description: Service configures the Studio Kubernetes Service
+                      (ClusterIP default).
+                    properties:
+                      type:
+                        default: ClusterIP
+                        description: Type controls how clients reach the instance.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
+                        type: string
+                    type: object
+                  targetEndpoint:
+                    default: auto
+                    description: |-
+                      TargetEndpoint selects which Arrow Flight SQL endpoint Studio connects to:
+                      auto (default: <name>-ro read endpoint when readReplicas > 0 or HA enabled,
+                      else primary <name>), primary, or replica.
+                    enum:
+                    - auto
+                    - primary
+                    - replica
+                    type: string
+                required:
+                - enabled
+                type: object
               suspended:
                 default: false
                 description: |-
@@ -432,12 +866,113 @@ spec:
                   UsersSecretName references a Secret containing a users.txt key generated
                   with `terzo --passwd`. When omitted, Terzo serves without authentication.
                 type: string
+              workers:
+                description: |-
+                  Workers configures an optional elastic pool of stateless Arrow Flight SQL
+                  worker Pods discovered automatically via headless DNS (`--workers-dns`).
+                properties:
+                  replicas:
+                    default: 0
+                    description: Replicas is the number of stateless worker Pods (0
+                      disables the worker pool).
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  resources:
+                    description: Resources declares optional CPU and memory requests/limits
+                      for worker Pods.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                type: object
             required:
             - image
             type: object
           status:
             description: TerzoStatus defines the observed state of Terzo.
             properties:
+              archive:
+                description: Archive surfaces live off-cluster DR WAL archiving and
+                  PITR recoverable-window state (UC-PITR).
+                properties:
+                  archivedLsn:
+                    description: ArchivedLSN reports the highest WAL LSN confirmed
+                      archived off-cluster.
+                    format: int64
+                    type: integer
+                  earliestRecoverableTime:
+                    description: EarliestRecoverableTime reports the earliest PITR
+                      timestamp (RFC 3339) in the archive window.
+                    type: string
+                  enabled:
+                    description: Enabled is true when continuous off-cluster WAL archiving
+                      is configured on this instance.
+                    type: boolean
+                  lastBaseBackupId:
+                    description: LastBaseBackupID reports the latest verified off-cluster
+                      MVCC DR base backup identifier.
+                    type: string
+                  latestRecoverableTime:
+                    description: LatestRecoverableTime reports the latest PITR timestamp
+                      (RFC 3339) in the archive window.
+                    type: string
+                required:
+                - enabled
+                type: object
               conditions:
                 description: Conditions report progress, availability, and actionable
                   failure reasons.
@@ -504,6 +1039,11 @@ spec:
                   EffectiveImage reports the converged StatefulSet workload image (or the
                   initial requested image before first readiness).
                 type: string
+              epoch:
+                description: Epoch reports the current monotonic HA fencing epoch
+                  observed from the cluster.
+                format: int64
+                type: integer
               flightEndpoint:
                 description: FlightEndpoint is the in-cluster Arrow Flight SQL primary
                   endpoint.
@@ -522,6 +1062,11 @@ spec:
                 - Suspended
                 - Degraded
                 type: string
+              primaryPod:
+                description: |-
+                  PrimaryPod reports the currently elected HA primary Pod name when
+                  spec.highAvailability.enabled is true.
+                type: string
               readEndpoint:
                 description: |-
                   ReadEndpoint is the in-cluster Arrow Flight SQL read-replica endpoint
@@ -536,9 +1081,31 @@ spec:
                 description: ReadyReplicas is the number of ready primary Terzo Pods.
                 format: int32
                 type: integer
+              readyWorkers:
+                description: ReadyWorkers is the number of ready stateless distributed
+                  worker Pods.
+                format: int32
+                type: integer
               serviceName:
                 description: ServiceName is the client-facing Kubernetes Service.
                 type: string
+              standbyPods:
+                description: StandbyPods lists the ready HA standby Pod names.
+                items:
+                  type: string
+                type: array
+              studioEndpoint:
+                description: StudioEndpoint is the in-cluster HTTP URL of Terzo Studio
+                  when spec.studio.enabled is true.
+                type: string
+              studioReady:
+                description: StudioReady reports true when the owned Terzo Studio
+                  Deployment has at least one ready Pod.
+                type: boolean
+              syncDegraded:
+                description: SyncDegraded reports true when best-effort sync policy
+                  is temporarily degraded to async.
+                type: boolean
             type: object
         type: object
     served: true
@@ -602,12 +1169,9 @@ spec:
               backupName:
                 description: |-
                   BackupName is the name of the TerzoBackup resource in the same namespace to restore from.
+                  Optional when spec.pointInTime is specified directly against an off-cluster DR archive.
                   IRREVERSIBLE: the source backup artifact for a restore operation is immutable.
-                minLength: 1
                 type: string
-                x-kubernetes-validations:
-                - message: backupName is immutable
-                  rule: self == oldSelf
               instanceName:
                 description: |-
                   InstanceName is the name of the target Terzo instance in the same namespace.
@@ -617,10 +1181,84 @@ spec:
                 x-kubernetes-validations:
                 - message: instanceName is immutable
                   rule: self == oldSelf
+              pointInTime:
+                description: |-
+                  PointInTime configures Point-in-Time Recovery (`terzo restore-pitr`) replaying
+                  archived WAL segments strictly up to targetTime, targetLsn, or targetLatest (UC-PITR).
+                  Target Terzo instance must have spec.suspended=true before in-place PITR starts.
+                  IRREVERSIBLE after creation.
+                properties:
+                  archiveStore:
+                    description: |-
+                      ArchiveStore overrides the source DR archive object store. When omitted, uses the
+                      target Terzo instance's spec.backup.archiveStore or referenced TerzoBackup.spec.objectStore.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  databaseName:
+                    description: DatabaseName is the Terzo database to recover from
+                      the off-cluster DR archive.
+                    maxLength: 64
+                    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+                    type: string
+                  targetLatest:
+                    description: TargetLatest recovers through the latest contiguous
+                      archived WAL LSN.
+                    type: boolean
+                  targetLsn:
+                    description: TargetLSN recovers strictly up to this exact WAL
+                      LSN (mutually exclusive with targetTime/targetLatest).
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  targetTime:
+                    description: TargetTime recovers strictly up to this RFC 3339
+                      timestamp (mutually exclusive with targetLsn/targetLatest).
+                    type: string
+                required:
+                - databaseName
+                type: object
             required:
-            - backupName
             - instanceName
             type: object
+            x-kubernetes-validations:
+            - message: either backupName or pointInTime must be specified
+              rule: (has(self.backupName) && size(self.backupName) > 0) || has(self.pointInTime)
+            - message: backupName is immutable
+              rule: has(self.backupName) == has(oldSelf.backupName) && (!has(self.backupName)
+                || self.backupName == oldSelf.backupName)
+            - message: pointInTime is immutable
+              rule: has(self.pointInTime) == has(oldSelf.pointInTime) && (!has(self.pointInTime)
+                || self.pointInTime == oldSelf.pointInTime)
           status:
             description: TerzoRestoreStatus defines the observed state of TerzoRestore.
             properties:
@@ -702,8 +1340,17 @@ spec:
                 - Succeeded
                 - Failed
                 type: string
+              recoveryPoint:
+                description: RecoveryPoint reports the interpreted historical recovery
+                  target (e.g. time=..., lsn=..., latest) (PITR-1 / PITR-8).
+                type: string
               restoredFrom:
-                description: RestoredFrom is the backup artifact path that was restored.
+                description: RestoredFrom is the backup artifact path or DR archive
+                  recovery reference that was restored.
+                type: string
+              targetDatabase:
+                description: TargetDatabase reports the database recovered by a Point-in-Time
+                  Recovery run (PITR-8).
                 type: string
             type: object
         type: object
@@ -775,6 +1422,17 @@ rules:
   verbs:
   - get
   - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - delete
+  - get
+  - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - ""
@@ -853,6 +1511,18 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - policy
+  resources:
+  - poddisruptionbudgets
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -1048,7 +1718,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:25614f065b7c1ba9777e5fb9bb3ee568b44c487164eafad8bc80184b1a584010
         livenessProbe:
           httpGet:
             path: /healthz

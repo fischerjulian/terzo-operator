@@ -286,6 +286,7 @@ use_cases:
       - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+      - test/e2e/cluster_loss_drill_test.go
   - id: terzo.pitr
     canon_ref:
       code: UC-PITR

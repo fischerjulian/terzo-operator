@@ -1,5 +1,5 @@
 #!/bin/sh
-# DataSmithOS v0.122.0 (DS-31 / DS-32) kind: lifecycle entry point for terzo-operator.
+# DataSmithOS v0.123.0 (DS-31 / DS-32 / DS-35 / DS-38) kind: lifecycle entry point for terzo-operator.
 #
 # Invocation (the whole interface — no product-specific flags or env vars):
 #   <assets>/lifecycle.sh <verb> \
@@ -9,7 +9,7 @@
 # Supported verbs:
 #   install | upgrade | rollback | uninstall | health | diagnostics | service-round-trip
 #
-# Host tools required: POSIX sh, kubectl, cosign (and standard POSIX coreutils).
+# Host tools required: POSIX sh, kubectl, cosign (and openssl 1.1+ for service-round-trip).
 set -eu
 
 VERB=""
@@ -105,7 +105,7 @@ sha256_file() {
   fi
 }
 
-# Validate optional --infrastructure file (installation_infrastructure v1) without logging secrets.
+# Validate optional --infrastructure file (installation_infrastructure v1, DS-35 Q-A/Q-F) without logging secrets.
 validate_infrastructure() {
   [ -n "$INFRA_FILE" ] || return 0
   [ -f "$INFRA_FILE" ] || fail "infrastructure file not found: $INFRA_FILE"
@@ -113,7 +113,104 @@ validate_infrastructure() {
     || fail "infrastructure file must declare kind: installation_infrastructure"
   grep -Eq '^[[:space:]]*version:[[:space:]]*1([[:space:]]|$)' "$INFRA_FILE" \
     || fail "infrastructure file must declare version: 1"
+
+  # DS-35 Q-A: Kubernetes Secret references must use secret://<namespace>/<name> (never bare names).
+  _bad_sec="$(awk '
+    /^[[:space:]]*(credential_ref|ca_secret):[[:space:]]*/ {
+      val = $0
+      sub(/^[[:space:]]*(credential_ref|ca_secret):[[:space:]]*/, "", val)
+      gsub(/^["'\'']|["'\'']$/, "", val)
+      sub(/[[:space:]]*$/, "", val)
+      if (val != "" && val !~ /^secret:\/\/[a-z0-9-]+\/[a-z0-9._-]+$/) {
+        print val
+        exit
+      }
+    }
+  ' "$INFRA_FILE")"
+  if [ -n "$_bad_sec" ]; then
+    fail "DS-35 Q-A violation: Secret reference must use secret://<namespace>/<name> (got $_bad_sec)"
+  fi
+
+  # DS-35 Q-F: Reject configuration values when release-manifest.yaml declares configuration_points: [].
+  _manifest="$ASSETS_DIR/release-manifest.yaml"
+  if [ -f "$_manifest" ] && grep -Eq '^configuration_points:[[:space:]]*\[\][[:space:]]*$' "$_manifest"; then
+    _has_cfg="$(awk '
+      /^configuration:[[:space:]]*$/ { in_cfg = 1; next }
+      /^configuration:[[:space:]]*\{[[:space:]]*\}[[:space:]]*$/ { next }
+      /^configuration:[[:space:]]*[^#[:space:]]/ { print "yes"; exit }
+      /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_cfg = 0; next }
+      in_cfg && /^[[:space:]]+[A-Za-z0-9_.-]+:/ { print "yes"; exit }
+    ' "$INFRA_FILE")"
+    if [ -n "$_has_cfg" ]; then
+      fail "DS-35 Q-F violation: infrastructure file passed configuration values but release declares configuration_points: []"
+    fi
+  fi
   log "validated installation_infrastructure v1 file: $INFRA_FILE"
+}
+
+# DS-35 Q-H: Refuse unpublished candidate manifests carrying UNPUBLISHED_CANDIDATE: or omitting kind: evidence.
+verify_manifest_not_candidate() {
+  _manifest="$ASSETS_DIR/release-manifest.yaml"
+  [ -f "$_manifest" ] || fail "missing release-manifest.yaml in --assets ($ASSETS_DIR)"
+  if grep -Fq "UNPUBLISHED_CANDIDATE:" "$_manifest"; then
+    fail "DS-35 Q-H refusal: release-manifest.yaml carries UNPUBLISHED_CANDIDATE: marker"
+  fi
+  _has_ev="$(awk '
+    /^artifacts:/ { in_art = 1; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_art = 0; next }
+    in_art && /^[[:space:]]*-[[:space:]]*kind:[[:space:]]*["'\'']?evidence["'\'']?([[:space:]]|$)/ { print "yes"; exit }
+  ' "$_manifest")"
+  if [ -z "$_has_ev" ]; then
+    fail "DS-35 Q-H refusal: release-manifest.yaml omits a kind: evidence artifact"
+  fi
+}
+
+# Extract release.tag from release-manifest.yaml.
+manifest_release_tag() {
+  _manifest="$1"
+  awk '
+    /^release:/ { in_rel = 1; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_rel = 0; next }
+    in_rel && /^[[:space:]]*tag:[[:space:]]*/ {
+      val = $0
+      sub(/^[[:space:]]*tag:[[:space:]]*/, "", val)
+      gsub(/^["'\'']|["'\'']$/, "", val)
+      sub(/[[:space:]]*$/, "", val)
+      print val
+      exit
+    }
+  ' "$_manifest"
+}
+
+# Extract newline-separated tags from upgrade.from in release-manifest.yaml.
+manifest_upgrade_from() {
+  _manifest="$1"
+  awk '
+    /^upgrade:/ { in_upg = 1; in_from = 0; next }
+    /^[A-Za-z_][A-Za-z0-9_-]*:/ { in_upg = 0; in_from = 0; next }
+    in_upg && /^[[:space:]]*from:[[:space:]]*\[/ {
+      val = $0
+      sub(/^[[:space:]]*from:[[:space:]]*\[/, "", val)
+      sub(/\].*$/, "", val)
+      n = split(val, parts, ",")
+      for (i = 1; i <= n; i++) {
+        gsub(/^[[:space:]"'\'']+|[[:space:]"'\'']+$/, "", parts[i])
+        if (parts[i] != "") print parts[i]
+      }
+      in_from = 0
+      next
+    }
+    in_upg && /^[[:space:]]*from:[[:space:]]*$/ { in_from = 1; next }
+    in_upg && in_from && /^[[:space:]]*-[[:space:]]*/ {
+      val = $0
+      sub(/^[[:space:]]*-[[:space:]]*/, "", val)
+      gsub(/^["'\'']|["'\'']$/, "", val)
+      sub(/[[:space:]]*$/, "", val)
+      if (val != "") print val
+      next
+    }
+    in_upg && in_from && /^[[:space:]]*[A-Za-z_]/ { in_from = 0 }
+  ' "$_manifest"
 }
 
 # Extract a field for a given artifact ref from release-manifest.yaml using pure POSIX awk.
@@ -197,6 +294,46 @@ verify_asset_offline() {
   fi
 }
 
+# DS-38 Q-J: Detect installed release from the live cluster (never from an input).
+# Prints "none", "<tag>", or "foreign".
+detect_installed_release() {
+  _target_tag="$1"
+  _pin_file="$ASSETS_DIR/image-pin.terzo-operator.txt"
+  _dep_info="$(kctl -n terzo-operator-system get deployment terzo-operator-controller-manager \
+    -o jsonpath='{.metadata.annotations.database\.terzo\.io/release-tag}|{.spec.template.spec.containers[0].image}' 2>>"$LOG_FILE" || true)"
+  if [ -z "$_dep_info" ] || [ "$_dep_info" = "|" ]; then
+    printf 'none'
+    return 0
+  fi
+  _ann_tag="$(printf '%s' "$_dep_info" | awk -F'|' '{print $1}')"
+  _cur_img="$(printf '%s' "$_dep_info" | awk -F'|' '{print $2}')"
+  if [ -n "$_ann_tag" ]; then
+    printf '%s' "$_ann_tag"
+    return 0
+  fi
+  _cur_digest="$(printf '%s' "$_cur_img" | sed -n 's/.*\(sha256:[a-f0-9]\{64\}\).*/\1/p')"
+  if [ -n "$_cur_digest" ] && [ -f "$_pin_file" ] && grep -Fq "$_cur_digest" "$_pin_file"; then
+    printf '%s' "$_target_tag"
+    return 0
+  fi
+  # Recognize published predecessor releases that predate the DS-38 release-tag annotation
+  # strictly from their pinned image digests in cluster state (never from a CLI input).
+  case "$_cur_digest" in
+    sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118|sha256:639de2865880f4e3d8b6ff56445a9461c4c895ac8e3deb2d04d66c15ce996f6d)
+      printf 'v0.7.0-rc.1'
+      return 0
+      ;;
+  esac
+  printf 'foreign'
+}
+
+tag_in_upgrade_from() {
+  _needle="$1"
+  _from_list="$2"
+  [ -n "$_needle" ] || return 1
+  printf '%s\n' "$_from_list" | grep -Fxq "$_needle"
+}
+
 # Verify the running Ready controller pod image digest against image-pin.terzo-operator.txt (DS-32).
 verify_controller_pod_digest() {
   _pin_file="$ASSETS_DIR/image-pin.terzo-operator.txt"
@@ -220,9 +357,15 @@ verify_controller_pod_digest() {
 }
 
 apply_and_wait_operator() {
+  _target_tag="$1"
   verify_asset_offline "install.yaml"
   kctl apply -f "$ASSETS_DIR/install.yaml" >> "$LOG_FILE" 2>&1 \
     || fail "kubectl apply -f $ASSETS_DIR/install.yaml failed"
+  if [ -n "$_target_tag" ]; then
+    kctl -n terzo-operator-system annotate deployment/terzo-operator-controller-manager \
+      "database.terzo.io/release-tag=$_target_tag" --overwrite >> "$LOG_FILE" 2>&1 \
+      || fail "failed to record installed release-tag annotation $_target_tag"
+  fi
   kctl -n terzo-operator-system rollout status deployment/terzo-operator-controller-manager \
     --timeout=180s >> "$LOG_FILE" 2>&1 \
     || fail "terzo-operator-controller-manager did not become ready"
@@ -233,25 +376,56 @@ validate_infrastructure
 
 case "$VERB" in
   install)
-    log "installing terzo-operator from verified --assets"
-    apply_and_wait_operator
+    verify_manifest_not_candidate
+    _target_tag="$(manifest_release_tag "$ASSETS_DIR/release-manifest.yaml")"
+    _from_list="$(manifest_upgrade_from "$ASSETS_DIR/release-manifest.yaml")"
+    _installed="$(detect_installed_release "$_target_tag")"
+    log "install check: installed=$_installed target=$_target_tag"
+    if [ "$_installed" = "none" ]; then
+      log "installing terzo-operator $_target_tag from verified --assets"
+      apply_and_wait_operator "$_target_tag"
+    elif [ "$_installed" = "$_target_tag" ]; then
+      log "converging idempotent install at installed release $_target_tag (DS-38 Q-J)"
+      apply_and_wait_operator "$_target_tag"
+    elif tag_in_upgrade_from "$_installed" "$_from_list"; then
+      fail "DS-38 Q-J refusal: release $_installed is already installed (listed in upgrade.from); use upgrade instead of install"
+    else
+      fail "DS-38 Q-J refusal: unrecognized or foreign installation ($_installed) found; refusing install"
+    fi
     log "install completed successfully"
     ;;
 
   upgrade)
-    log "upgrading terzo-operator in place from verified --assets"
-    apply_and_wait_operator
+    verify_manifest_not_candidate
+    _target_tag="$(manifest_release_tag "$ASSETS_DIR/release-manifest.yaml")"
+    _from_list="$(manifest_upgrade_from "$ASSETS_DIR/release-manifest.yaml")"
+    _installed="$(detect_installed_release "$_target_tag")"
+    log "upgrade check: installed=$_installed target=$_target_tag"
+    if [ "$_installed" = "none" ]; then
+      fail "DS-38 Q-J refusal: terzo-operator is not installed; use install instead of upgrade"
+    elif [ "$_installed" = "$_target_tag" ]; then
+      log "reconciling idempotent upgrade at installed release $_target_tag (DS-38 Q-J)"
+      apply_and_wait_operator "$_target_tag"
+    elif tag_in_upgrade_from "$_installed" "$_from_list"; then
+      log "upgrading terzo-operator from $_installed to $_target_tag using verified --assets"
+      apply_and_wait_operator "$_target_tag"
+    else
+      fail "DS-38 Q-J refusal: installed release $_installed is not listed in upgrade.from; refusing upgrade"
+    fi
     log "upgrade completed successfully"
     ;;
 
   rollback)
     # DS-32: rollback runs the target release's own entry point from its retained, verified --assets.
-    log "rolling back terzo-operator using this release's verified --assets"
-    apply_and_wait_operator
+    verify_manifest_not_candidate
+    _target_tag="$(manifest_release_tag "$ASSETS_DIR/release-manifest.yaml")"
+    log "rolling back terzo-operator to $_target_tag using this release's verified --assets"
+    apply_and_wait_operator "$_target_tag"
     log "rollback completed successfully"
     ;;
 
   uninstall)
+    verify_manifest_not_candidate
     verify_asset_offline "install.yaml"
     _live="$(kctl get terzo --all-namespaces --no-headers 2>>"$LOG_FILE" || true)"
     if [ -n "$_live" ]; then
@@ -289,6 +463,7 @@ case "$VERB" in
 
   service-round-trip)
     # DS-29 / DS-31: native 6-step Service Round-Trip writing <out>/service-round-trip.json.
+    verify_manifest_not_candidate
     verify_asset_offline "install.yaml"
     _operand_img="$(manifest_operand_image "$ASSETS_DIR/release-manifest.yaml")"
     [ -n "$_operand_img" ] || fail "missing components[name=terzo].digest in release-manifest.yaml"

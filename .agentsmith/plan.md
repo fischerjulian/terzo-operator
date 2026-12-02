@@ -292,5 +292,17 @@ slices:
   tag: null
   completed_at: '2026-12-03T06:35:00Z'
   barrier_reason: null
+- id: slice-27
+  title: Full Local DataSmithOS v0.123.0 DS-33..DS-38 Adoption, Schema-v3 v0.8.0-rc.1
+    Release Manifest & Dist Parity, Live Two-Cluster DS-33 Recovery Drill, DS-38
+    Idempotency & Live v0.7.0-rc.1 <-> v0.8.0-rc.1 Upgrade/Rollback (FU-007)
+  status: done
+  handoff_id: slice-27__po-to-devctl
+  depends_on: slice-26
+  workspace_id: local-slice-27
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-03T08:19:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

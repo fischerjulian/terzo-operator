@@ -47,6 +47,9 @@ func TestE2E(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
+	if os.Getenv("TERZO_E2E_SELF_MANAGED_CLUSTERS") == "1" {
+		return
+	}
 	By("building the current controller image")
 	_, err := utils.Run(exec.Command("make", "docker-build", fmt.Sprintf("IMG=%s", projectImage)))
 	Expect(err).NotTo(HaveOccurred())

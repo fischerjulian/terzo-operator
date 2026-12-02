@@ -220,9 +220,13 @@ func assertUnitDRBackupLifecycle(
 
 	job := &batchv1.Job{}
 	mustNoErr(t, cl.Get(ctx, types.NamespacedName{Namespace: unitNamespace, Name: backupJobName(bkp.Name)}, job))
-	args := strings.Join(job.Spec.Template.Spec.Containers[0].Args, " ")
-	if !strings.Contains(args, "dr-backup") || !strings.Contains(args, "--archive-store "+unitDRArchiveURL) {
+	c := job.Spec.Template.Spec.Containers[0]
+	args := strings.Join(c.Args, " ")
+	if !strings.Contains(args, "dr-backup") || !strings.Contains(args, "/tmp/dr-snap") || !strings.Contains(args, unitDRArchiveURL) {
 		t.Fatalf("unexpected DR backup Job args: %s", args)
+	}
+	if len(c.VolumeMounts) == 0 || !c.VolumeMounts[0].ReadOnly {
+		t.Fatalf("expected DR backup Job data mount to stay ReadOnly=true, got %+v", c.VolumeMounts)
 	}
 	job.Status.Succeeded = 1
 	mustNoErr(t, cl.Status().Update(ctx, job))

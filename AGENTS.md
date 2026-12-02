@@ -3,7 +3,7 @@ audience: agent
 type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
-applies_to_version: v0.8.0-dev
+applies_to_version: v0.8.0-rc.1
 applies_to_canon_version: v0.123.0
 last_reviewed: "2026-12-03"
 engagement_mode: brownfield
@@ -49,7 +49,7 @@ tag creation, and release publication require human approval per action.
 - `cmd/`: controller-manager entry point.
 - `config/`: kustomize install source. `config/crd/bases/` and
   `config/rbac/role.yaml` are generated; never hand-edit them.
-- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`) and 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`).
+- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`), 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`), and two-cluster `DS-33` cluster-loss recovery drill (`make test-e2e-cluster-loss`).
 - `tryout/`: disposable local sandbox, not a supported production environment.
 - `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
   (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
@@ -113,6 +113,7 @@ Run the cheapest relevant checks first:
 | Static checks | `make vet lint` |
 | Generated drift and pin integrity | `make verify-generated` / `make verify-pin-integrity` |
 | Multi-AZ HA, Chaos & S3 PITR E2E | `make test-e2e-ha` |
+| Two-Cluster DS-33 Recovery Drill | `make test-e2e-cluster-loss` |
 | Disposable cluster smoke | `make tryout-up && make tryout-test` |
 | Teardown | `make tryout-down` |
 

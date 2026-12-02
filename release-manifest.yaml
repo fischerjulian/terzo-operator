@@ -1,60 +1,60 @@
 kind: data_service_release_manifest
-version: 2
+version: 3
 product:
   name: terzo-operator
   repository: "https://github.com/fischerjulian/terzo-operator"
 release:
-  tag: v0.7.0-rc.1
-  version: 0.7.0-rc.1
-  source_ref: 6eb6947aa3f840fbb83b0b5623960ff776c0d979
-  built_at: "2026-12-02T00:30:00Z"
+  tag: v0.8.0-rc.1
+  version: 0.8.0-rc.1
+  source_ref: 812cb712f72dca5b84c529c0aa836bfa3769c754
+  built_at: "2026-12-03T08:05:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
-    digest: sha256:a5a8657f28a0e0fae7395d68d1a911a912027fa47dca53c7a7f7a16b38079118
+    digest: sha256:25614f065b7c1ba9777e5fb9bb3ee568b44c487164eafad8bc80184b1a584010
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt
     platform_digests:
-      linux/arm64: sha256:639de2865880f4e3d8b6ff56445a9461c4c895ac8e3deb2d04d66c15ce996f6d
+      linux/arm64: sha256:b800f96810b6c55ae762e8b71063979c770477ae5bd6dce2566beeec5274f01e
   - kind: image-pin
     ref: image-pin.terzo-operator.txt
-    digest: sha256:3d45f5499f9e526b175ca064ea48faae9ee6c6806fffa986c1d334c179fde1c1
+    digest: sha256:29e5fb796e02803092de90876fc639342aaf9eb41158c7af6450451fe0358f35
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt.sigstore.json
   - kind: install-manifest
     ref: install.yaml
-    digest: sha256:a1eb4f8bc34acd923dbef80d68cb2d2f93387cfa6d58feae99e1cf1874d369cc
+    digest: sha256:a1eaffb8cf1e2fc8300ffcbc7f3ae9f6bd3186fd1d876158aa41eeb69f080f8f
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: install.yaml.sigstore.json
   - kind: lifecycle
     ref: lifecycle.sh
-    digest: sha256:5ce95753f58ce4347a6a8ef2f7ad3e41ed39580cad51a7770ccabde0df99261c
+    digest: sha256:14b1662dabe71e0cb1d5473c015cf7b36c84b9c7d79abccd084a8b9f6732b759
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: lifecycle.sh.sigstore.json
   - kind: evidence
     ref: evidence-bundle.yaml
-    digest: sha256:e2f3128d3e0b0a6f674078f86e9a0568a1e4954acb763babb177d389c864efd3
+    digest: sha256:50fa208de77a26799c6fbd556639c2967a20d29ff3eddfcf49b5f11ba81a1819
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.7.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: evidence-bundle.yaml.sigstore.json
 components:
   - name: terzo
     version: "0.1.0"
-    digest: sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
+    digest: sha256:0a04b8fa2fff9ed0bfe4c26d0e22c7df2286bad725b9beb29e93749927401a0a
     role: operand
     upstream:
       repo: "https://github.com/fischerjulian/terzo"
-      ref: 746d86c96b3674827982273dc7061aec36f5c9b2
+      ref: b2b6fb26e44df125867fb5be23782c7fccc7f27d
       digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
   - name: kubernetes
     version: ">=1.31.0, <1.34.0"
@@ -65,7 +65,14 @@ infrastructure:
   - name: object-store
     kind: s3-object-store
     required: false
-    description: Optional shared S3/GCS/Azure/MinIO object store for stateless Terzo.spec.readReplicas and Terzo.spec.objectStore
+    description: >
+      Optional S3-compatible object store for Standby-side off-cluster DR archiving
+      and PITR (Terzo.spec.backup.archiveStore, TerzoBackup.spec.objectStore,
+      TerzoRestore.spec.pointInTime.archiveStore) and stateless read replicas.
+      Conforms to DS-38 s3-object-store shape: endpoint, credential_ref
+      (secret://<namespace>/<name> with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY),
+      values.bucket, optional values.region, optional values.prefix, and optional
+      values.ca_secret (secret://<namespace>/<name> with ca.crt).
 supported:
   kubernetes:
     - "1.31"
@@ -78,12 +85,12 @@ supported:
     - linux/arm64
 upgrade:
   from:
-    - v0.6.6
+    - v0.7.0-rc.1
   tested_paths:
-    - from: v0.6.6
-      to: v0.7.0-rc.1
+    - from: v0.7.0-rc.1
+      to: v0.8.0-rc.1
       evidence_ref: evidence-bundle.yaml
-  rollback_tested: false
+  rollback_tested: true
   instance_disruption: declared
 support_window:
   policy: latest-two-minors
@@ -110,14 +117,36 @@ lifecycle:
     tested_by: install-smoke
   diagnostics:
     entrypoint: lifecycle.sh diagnostics
-    documented_at: docs/testing.md#cluster-tests
+    documented_at: docs/testing.md#cluster-fault-injection-tests-l4-l5
     tested_by: install-smoke
   service-round-trip:
     entrypoint: lifecycle.sh service-round-trip
     documented_at: README.md#install
     tested_by: service-round-trip
-verify_command: make verify-release TAG=v0.7.0-rc.1
+verify_command: make verify-release TAG=v0.8.0-rc.1
 evidence_ref: evidence-bundle.yaml
+recovery:
+  cluster_loss: claimed
+  listing:
+    kind: documented-listing
+    documented_at: docs/ha-contract.md#list-restorable-backups
+  beyond_data:
+    - item: instance-spec
+      source: platform
+      note: Terzo CR YAML restored from Git / platform desired state and adopted unchanged.
+    - item: user-credentials
+      source: platform
+      note: Existing users.txt Secret referenced by spec.usersSecretName adopted unchanged.
+    - item: ca-and-certificates
+      source: platform
+      note: Existing TLS / HA mTLS Secrets referenced by spec.tlsSecretName and spec.highAvailability.tlsSecretName adopted unchanged.
+    - item: bindings
+      source: platform
+      note: Service DNS names (<name>.<ns>.svc:50051 / <name>-ro.<ns>.svc:50051) and UC-CSB non-binding posture preserve zero consumer changes.
+    - item: store-credentials
+      source: platform
+      note: DS-38 S3 Secret (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) referenced via secret://<ns>/<name> adopted unchanged.
+  drill_evidence_ref: evidence-bundle.yaml
 pipeline_stages:
   detect: manual
   assess: manual
@@ -129,11 +158,10 @@ pipeline_stages:
   disclose: manual
 known_limitations:
   - "host tool: openssl 1.1"
-  - "Single-primary StatefulSet rolling updates and rollbacks briefly restart the primary Terzo Pod while preserving the data-<name>-0 PersistentVolumeClaim; optional stateless read replicas (spec.readReplicas > 0) roll out independently via Deployment."
-  - "DS-32 rollback_tested remains false for v0.7.0-rc.1 because v0.6.6 predates DS-31's lifecycle.sh rollback entry point and emits the legacy --server flag removed in Terzo Phase 0 (T-0003). Live rollback v0.7.0-rc.1 -> v0.6.6 (via v0.6.6 install.yaml with suspended instance or pre-Phase-0 operand image) and target-release lifecycle.sh rollback back to v0.7.0-rc.1 both succeeded on Kind v1.33.1 with PVC data preserved."
-  - "Local candidate build scope: artifacts[kind=image] and components[name=terzo] were built locally on linux/arm64 in Colima (platform_digests records linux/arm64); multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOMs, SLSA Build L3 provenance, and keyless Cosign .sigstore.json bundles execute in hosted GitHub Actions (.github/workflows/release.yml) upon release tag push (supply-chain-seal: gap for unsealed local candidate)."
-  - "Primary-failover high availability (terzo.ha), point-in-time recovery (terzo.pitr), automatic credential generation, and external TLS certificate issuance are out of scope for v0.7.0-rc.1."
+  - "Single-instance StatefulSet rolling updates and rollbacks briefly restart the standalone Terzo Pod while preserving data-<name>-0; HA clusters (spec.highAvailability.enabled=true) perform zero-downtime OnDelete Switchover rolling upgrades across Standbys before draining and switching the Primary."
+  - "Local unsealed release candidate scope: artifacts[kind=image] and components[name=terzo] were built locally on linux/arm64 in Colima (platform_digests records linux/arm64) from the slice-27 working tree; multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOMs, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json execute in hosted GitHub Actions upon explicit tag/release approval (supply-chain-seal: gap)."
+  - "Automatic credential generation, external CA certificate issuance, scheduled recurring backups (UC-SBK), and dedicated ServiceBinding CRDs (UC-CSB/UC-DSB) remain out of scope for v0.8.0-rc.1."
 notes:
-  - "Conforms to DataSmithOS v0.122.0 release-manifest schema version 2 (DS-29, DS-30, DS-31, DS-32). dist/lifecycle.sh uses POSIX sh, kubectl, and cosign plus declared host tool openssl 1.1+ for ephemeral service-round-trip TLS certificates."
-  - "make verify-release TAG=v0.7.0-rc.1 validates schema version 2, all seven DS-31 lifecycle verbs, dist/lifecycle.sh shebang and POSIX syntax, dist/image-pin.terzo-operator.txt content and platform_digests parity, exact SHA-256 digests across dist/install.yaml, dist/lifecycle.sh, dist/image-pin.terzo-operator.txt, and evidence/slice-25/bundle.yaml, and fresh kustomize build parity."
-  - "configuration_points: [] (DS-27) declares that dist/install.yaml exposes no operator install-time scalar replacements; Kubernetes overlays may perform only digest-preserving image-registry relocation."
+  - "Conforms to DataSmithOS v0.123.0 release-manifest schema version 3 (DS-29..DS-35, DS-37, DS-38). dist/lifecycle.sh uses POSIX sh, kubectl, and cosign plus declared host tool openssl 1.1+ for ephemeral service-round-trip TLS certificates."
+  - "make verify-release TAG=v0.8.0-rc.1 validates schema version 3 via portable Go hack/verify-release (zero PyYAML dependency), including DS-33 recovery.cluster_loss, DS-34 beyond_data/consumer_changes parity, all seven DS-31 lifecycle verbs, DS-35 candidate-marker absence, image-pin platform_digests parity, exact SHA-256 digests across dist/ and evidence/slice-27/bundle.yaml, and full kustomize build parity against dist/install.yaml."
+  - "configuration_points: [] (DS-27 / DS-35) declares that dist/install.yaml exposes no operator install-time scalar replacements; scripts/lifecycle.sh rejects any infrastructure.yaml configuration block."

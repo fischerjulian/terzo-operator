@@ -1,0 +1,88 @@
+# Terzo High Availability & PITR Behavior Contract (`CHA-11` / `CHA-12`)
+
+* **Applies to:** `terzo-operator` (`v0.7.x+`) managing `terzo` (`Plan 0004`, Phases 7.1–7.6)
+* **DataSmithOS Canon:** `v0.122.0` (`UC-CHA` `CHA-1`–`CHA-12`, `UC-PITR` `PITR-1`–`PITR-9`, `chaos-testing-patterns.md`)
+* **Architecture Baseline:** Shared-Nothing PVC-based Raft Control Plane (`openraft`) + gRPC mTLS Streaming WAL Data Plane (`Terzo-WAL`) — **zero Object Store in the live HA read/write path** (`HA-D1`). Object Store (`s3://`, `gs://`, `az://`, MinIO) is used strictly for Standby-side off-cluster DR base backups & continuous PITR WAL archiving.
+
+---
+
+## 1. Steady-State Hypothesis (`chaos-testing-patterns.md` Layer 1)
+
+Before and after every fault-injection experiment, a healthy Terzo HA cluster satisfies all four measurable SLIs:
+
+| Signal | Steady-State Target | Where Observed |
+|---|---|---|
+| **Primary & Role Truth** | Exactly one `role=primary` Pod (`status.primaryPod` non-empty) and `N - 1` ready `role=standby` Pods (`status.standbyPods`) at monotonic `status.epoch >= 1`. | `Terzo.status`, Pod labels `database.terzo.io/role`, `GET /role` |
+| **Data-Plane Correctness** | Arrow Flight SQL writes succeed against `svc/<name>:50051` (returning `x-terzo-lsn`); stateless cross-pod reads succeed against `svc/<name>-ro:50051` (with `x-terzo-min-lsn` RYOW visibility). | Real Flight SQL client (`test/e2e/flight_client.go`) |
+| **Replication Durability** | In default `syncMode: sync` (`minSyncStandbys: 1`, `synchronousCommit: flush`), `terzo_ha_replication_lag_lsn` converges to `0` and `status.syncDegraded == false`. | `GET /metrics`, `GET /role`, `Terzo.status.syncDegraded` |
+| **DR Archive Window (when enabled)** | Standby-only archiving keeps `status.archive.archivedLsn` advancing and `terzo_ha_archive_base_backups_total == 0` on the Primary. | `Terzo.status.archive`, `GET /archive`, `GET /metrics` |
+
+---
+
+## 2. Per-Fault-Class Behavior Contract (`CHA-10` / `CHA-11`)
+
+Every fault class below is exercised deterministically by either the Rust engine chaos suite (`terzo/crates/terzo-ha/tests/ha_chaos.rs`, `phase7_5_pitr.rs`) and/or the Kubernetes cluster E2E suite (`test/e2e/ha_pitr_e2e_test.go`, `make test-e2e-ha`).
+
+| Fault Class | Topology & Mode | Expected RPO | Expected RTO | Consumer-Visible Behavior | Visibility-Under-Fault Signal | Recovery Path |
+|---|---|---|---|---|---|---|
+| **1. Hard Primary Crash (`SIGKILL` / `pod delete --force`)** | 3-Data (`sync`, `strict`) or 2-Data + 1-Witness (`sync`) | **0** (zero committed writes lost) | **< 3 s** (engine Raft election); **~7–15 s** end-to-end incl. K8s Service relabeling | In-flight writes return transient gRPC error/retryable abort; client reconnects to `svc/<name>` and resumes against new Primary at `epoch + 1`. Standby reads on `svc/<name>-ro` remain available. | `Terzo.status.primaryPod` changes, `status.epoch` increments, `HAPrimaryElected` K8s Event emitted, `terzo_ha_failover_total` increments. | StatefulSet restarts crashed Pod; Pod rejoins automatically as Standby via `RewindCheck` + `StreamWal` (or `StreamBaseSnapshot` if WAL pruned). |
+| **2. Asymmetric / Symmetric Network Partition Isolating Primary** | 3-Data (`sync`, `strict`) | **0** (zero split-brain commits) | **< 3 s** (majority elects new Primary at `epoch + 1`) | Partitioned ex-Primary immediately rejects writes with `FAILED_PRECONDITION` (`fenced:`) once Raft quorum lease expires (zero split-brain leakage). Majority serves read/write traffic normally. | Ex-Primary `GET /role` reports `role="fenced"` (`ready=false`, `/readyz` returns `503`), `terzo_ha_fenced_writes_total` increments; operator removes `role=primary` label. | When partition heals, ex-Primary sees higher `epoch`, demotes to Standby, validates timeline via `RewindCheck`, and streams missing WAL frames. |
+| **3. Async Partition Divergence (Stale Primary Commits Locally)** | 3-Data (`async`) | Bounded by async lag (`> 0` by design of `async` mode) | **< 3 s** election + automatic rewind on heal | Clients choosing `syncMode: async` trade RPO=0 for minimal write latency; uncommitted-to-majority commits on isolated ex-Primary are discarded upon heal. | `terzo_ha_rewind_total` increments; `terzo_ha_base_snapshot_total` increments if rewind requires snapshot resync. | Automatic `RewindCheck` detects diverging `(epoch, lsn)` and triggers WAL truncation + `StreamBaseSnapshot` convergence (bit-identical to new Primary). |
+| **4. Controlled Zero-Downtime Rolling Upgrade (`OnDelete` Switchover)** | 3-Data (`sync`, `strict`) | **0** | **< 1 s** write drain pause during `POST /switchover` | Outdated Standbys recreate one-by-one first while Primary serves traffic; then Primary drains writes, waits for target Standby `applied_lsn >= primary_lsn`, promotes at `epoch + 1`, and recreates old Primary. | `HARollingUpgrade` and `HASwitchover` K8s Events; `status.phase=Progressing` while `upgradeActive`, returning to `Ready` with updated `status.effectiveImage` and `epoch + 1`. | Fully automated by `TerzoReconciler.reconcileHARollingUpgrade`; rollback repeats the exact same switchover sequence to the previous image. |
+| **5. Single Standby Loss in `2 Data + 1 Witness`** | 2-Data + 1-Witness (`sync`, `best-effort`) | **0** until `degradeToAsyncAfterMs`; async while degraded | **0 s** (Primary retains Raft quorum with Witness) | Writes block up to `degradeToAsyncAfterMs`, then automatically degrade to `async` so the cluster stays writable during single data-node maintenance; Witness is **never** promoted. | **`Terzo.status.syncDegraded == true`**, `GET /role` reports `sync_degraded: true`, Prometheus `terzo_ha_sync_degraded == 1`. | Returning Standby catches up via `StreamWal` and cluster automatically returns to `sync` (`syncDegraded == false`). |
+| **6. Single Standby Loss in `3 Data` (`strict`)** | 3-Data (`sync`, `strict`, `minSyncStandbys: 1`) | **0** | **0 s** (second Standby satisfies `minSyncStandbys: 1`) | Uninterrupted read/write availability; if archiving Standby died, surviving Standby takes over DR WAL archiving automatically with zero LSN gaps. | `status.standbyPods` shrinks from 2 to 1; `terzo_ha_replication_lag_lsn` reflects surviving Standby. | StatefulSet recreates failed Standby; catches up automatically via `StreamWal`. |
+| **7. Quorum Loss (2 of 3 Voters Down)** | 3-Data or 2-Data + 1-Witness | **0** (writes refused safely) | Manual/platform restore of >= 1 lost voter | Surviving minority refuses all writes (`fenced:`) to guarantee zero split-brain; local MVCC read-only queries remain inspectable directly on the surviving node if needed. | `GET /readyz` returns `503`, `role="fenced"`, `Terzo.status.phase` leaves `Ready`. | Restoring at least one failed voter restores Raft quorum automatically with zero manual Raft surgery. |
+| **8. Standby Archiver Crash During Continuous PITR Archiving** | 3-Data + `spec.backup.archiveStore` | **0** (local WAL retained until archived) | **< 2 s** archiver election takeover | Primary write I/O remains **0 %** impacted (`standbyOnly: true`); surviving Standby discovers latest archived LSN from object store and continues seamlessly. | `GET /archive` on surviving Standby switches `archiving_here: true`; `terzo_ha_archived_lsn` continues advancing. | Automated; `discover_recoverable_window` confirms `has_contiguous_wal: true`, `gaps: []`. |
+| **9. Accidental Destructive SQL/DDL or Total Cluster / PVC Loss** | Any instance with `spec.backup.archiveStore` | Bounded by `archiveIntervalMs` (default 5 s) | Base snapshot download + WAL replay | Operator suspends target (`spec.suspended: true`) and creates `TerzoRestore` with `spec.pointInTime` (`targetTime`, `targetLsn`, or `targetLatest`). Unsuspended targets are rejected before touching data. | Unsuspended target surfaces `Reason=InstanceNotSuspended`; out-of-window / WAL-gap / SHA-256 errors fail fast in staging without touching PVC; success surfaces `status.recoveryPoint`, `status.targetDatabase`, `status.restoredFrom`. | Unsuspend instance (`spec.suspended: false`) after PITR Job succeeds; recovered database passes `redb` integrity verification and serves queries at the exact pre-incident LSN/timestamp. |
+| **10. Elastic Compute Worker Crash Mid-Query (`darray`)** | Any instance with `spec.workers.replicas >= 2` | **N/A** (stateless compute) | **< 1 s** (in-flight slot re-queued) | Generalized LPT + affinity work-stealing re-assigns failed worker slots onto surviving healthy workers (`dmap`, `dmap2`, `partition`, `collectB`, `areduce`); headless DNS (`PublishNotReadyAddresses: false`) drops unready worker within 15 s TTL. | `Terzo.status.readyWorkers` drops transiently until Deployment replaces the Pod. | Automatic Deployment self-healing + Rendezvous (HRW) hashing limits slot movement to `~1/N`. |
+
+---
+
+## 3. Failure-Domain Distribution Posture (`CHA-12`)
+
+* **Production Clusters (Multi-Node / Multi-AZ):** `TerzoReconciler` enforces member separation across failure domains via PodAntiAffinity on `app.kubernetes.io/instance=<name>` + `database.terzo.io/component=data` (`spec.highAvailability.antiAffinity`):
+  * `soft` (default): `preferredDuringSchedulingIgnoredDuringExecution` across `topology.kubernetes.io/zone` (weight 100) and `kubernetes.io/hostname` (weight 80) so clusters spread across zones/nodes whenever available without stalling single-node dev clusters.
+  * `hard`: `requiredDuringSchedulingIgnoredDuringExecution` across `kubernetes.io/hostname` (strict per-node separation; refuses to co-locate two Data Pods on the same host).
+  * `PodDisruptionBudget`: automatically created with `minAvailable: 2` (3-Data) or `minAvailable: 1` (2-Data + 1-Witness) to protect Raft quorum during voluntary node drains.
+* **Honest Constrained-Infrastructure Disclosure (Single-Node Kind / Dev Labs):** On a single-node Kind cluster (`make test-e2e-ha`), all 3 Data Pods and any Witness Pod are co-located on one Kind node under `antiAffinity: soft` (or `none`). A single-node Kind test validates **Pod-level crash failover, Raft consensus, mTLS replication, Switchover upgrades, and PITR recovery**, and **explicitly does NOT prove node-loss or availability-zone-loss fault tolerance**. Multi-node / multi-AZ fault-domain survival requires a multi-node cluster (`T2` venue) with `antiAffinity: hard`.
+
+---
+
+## 4. Architecture Trade-Offs vs. Single-Instance + Auto-Healing
+
+| Dimension | Single-Instance (`highAvailability: nil`) | Shared-Nothing Raft HA (`highAvailability.enabled: true`) |
+|---|---|---|
+| **Storage Footprint** | 1× PVC | 3× PVC (3-Data) or 2× PVC + 1 GiB Witness PVC (2+1) |
+| **Write Latency** | Local `redb` `fsync` (~0.3–1 ms) | +1–3 ms network RTT + standby WAL `fsync` (`sync`, `flush`, `groupCommitMs: 5`) |
+| **Failover RTO / RPO** | Pod restart + PVC reattach (30–90 s, RPO=0 if PVC survives; full loss if node disk dies) | **< 3 s** Raft election / ~7–15 s K8s Service convergence, **RPO = 0** even on total node/disk loss |
+| **Read Scaling** | Single Pod (or legacy Object-Store stateless replicas) | Horizontal MVCC local-NVMe reads across Standbys (`<name>-ro`) with stateless `tzt1.` tokens & `x-terzo-min-lsn` RYOW |
+| **Operational Complexity** | Minimal | Requires odd voter count (3 Data or 2 Data + 1 Witness), inter-Pod mTLS cert lifecycle, and `OnDelete` switchover upgrades |
+
+---
+
+## 5. Known Issues & Residual Unmitigated Failure Modes (`CHA-11`)
+
+The following boundaries are explicitly documented and unmitigated in the current release:
+
+1. **In-Place PITR on Multi-Pod HA Clusters:** `TerzoRestore.spec.pointInTime` currently restores the recovered database onto `data-<instance>-0` while `spec.suspended: true`. After restoring a 3-Pod HA cluster via in-place PITR, stale PVCs on peer ordinals (`data-<instance>-1`, `data-<instance>-2`) should be wiped (or the PITR restored into a fresh side-by-side `Terzo` instance) so peers bootstrap cleanly via `StreamBaseSnapshot` from the recovered epoch rather than carrying pre-incident `.raft/` logs.
+2. **Single-Primary Write Throughput Ceiling:** All writes serialize through one Raft-elected Data Primary (`groupCommitMs: 5` coalescing). Horizontal write sharding ("1 Shard = 1 Raft Replica-Set") is deferred to optional Phase 8.
+3. **No Continuous Multi-Zone `T2` Soak / Jepsen Active-Mode Runs Yet:** Deterministic fault injection currently runs at `T0` local (Rust `PartitionFilter` + Kind `make test-e2e-ha`). Active-mode Jepsen linearizability verification and 24-hour multi-AZ `T2` soak tests with Toxiproxy latency/jitter injection remain deferred until `T2` CI infrastructure is re-enabled.
+4. **External Certificate Issuance:** Inter-Pod HA mTLS (`spec.highAvailability.tlsSecretName`) and client Flight SQL TLS (`spec.tlsSecretName`) rely on externally provisioned Secrets (e.g. cert-manager); `terzo-operator` rotates workloads automatically on Secret changes (`database.terzo.io/secret-hash`) but does not act as a CA.
+5. **Clock Skew Sensitivity for `--target-time` PITR:** `--target-time` compares against the Primary's commit `timestamp_ms` recorded in each `WalEntry`. Severe NTP clock jumps backwards on the Primary can make timestamp ordering non-monotonic; operators requiring mathematically strict cutoffs should inspect `terzo pitr-window` and recover by exact `--target-lsn`.
+
+---
+
+## 6. Recorded Local Verification Evidence (`T0` Venue)
+
+* **Engine-Level Fault Injection (`terzo`):**
+  * `cargo test -p terzo-ha --test ha_chaos` (6/6 PASS × 3 consecutive runs, 0 flakes): Primary-kill failover **< 3 s** (`RPO = 0`), `PartitionFilter` fencing (`0` split-brain rows), `POST /switchover` (`RPO = 0`), `2 Data + 1 Witness` `BestEffort` degrade/rejoin, `Async` divergence automatic `Rewind` + `BaseSnapshot`, full mTLS.
+  * `cargo test -p terzo-ha --test phase7_5_pitr` (2/2 PASS): Standby-only DR archiving (`0` Primary uploads), total 3-PVC wipe + 4D Parquet PITR (`--target-time` & `--target-lsn`), Standby archiver crash failover (`0` LSN gaps).
+  * `cargo test -p terzo-flight --test phase7_4_scaling` (3/3 PASS): 3-Node HA cross-pod stateless tokens/tickets/RYOW (~1,542 QPS parallel NVMe reads), TLS worker Parallel `DoGet`, mid-query worker-kill failover.
+* **Cluster-Level Kind E2E (`terzo-operator`, `make test-e2e-ha` — 3/3 PASS in 287.87 s on disposable Kind `v1.33.1`, cleanly deleted on exit):**
+  * **3-Pod Full-mTLS HA + 2 Elastic Workers + Standby S3 Archiving Bootstrap:** `~9.6 s` to `Ready` (`3/3` Data Pods, `2/2` Worker Pods, `epoch = 1`, `status.archive.enabled = true`, `terzo_ha_archive_base_backups_total == 0 && terzo_ha_archive_wal_chunks_total == 0` verified live on Primary `GET /metrics`).
+  * **Stateless Cross-Pod Arrow Flight SQL over TLS + RYOW:** `tzt1.` Bearer token issued by Primary (`svc/ha-e2e`), accepted statelessly without re-handshake on Standby (`svc/ha-e2e-ro`) with signed `TZTK1:` ticket and `x-terzo-min-lsn` RYOW (`Tracks count == 50`).
+  * **Fault Class 1 (Hard Primary Pod Kill, `syncMode=sync`, `RPO=0`):** `29.853 s` end-to-end RTO (`ha-e2e-0` → `ha-e2e-1`, `epoch = 2`, `HAPrimaryElected` event, full `3/3 Ready` convergence, `FailoverMarker == 777` verified via Flight SQL).
+  * **Fault Class 2 (Zero-Downtime `OnDelete` Switchover Rolling Upgrade across all 3 Pods):** `1m52.142s` (`epoch = 3`, `HARollingUpgrade` + `HASwitchover` events, `RPO = 0`).
+  * **Continuous Background Flight SQL Reader Workload (across Primary-Kill + Switchover Upgrade):** `448` successful Arrow Flight SQL TLS reads (`Tracks count == 50`), `0` corrupted responses.
+  * **Live S3 Point-in-Time Recovery (`UC-PITR`, `terzo restore-pitr --target-time`):** `InstanceNotSuspended` guard rejected non-suspended target (`Phase=Failed`, `Reason=InstanceNotSuspended`), followed by `34.226 s` live S3 PITR Job recovery after `spec.suspended=true`; unsuspended recovered instance verified via Flight SQL TLS (`Tracks == 50`, `GoodSentinel == 2026`, `100 %` recovery after destructive `delete`).
+  * **Fault Class 3 (`2 Data + 1 Witness`, `BestEffort` Hard Primary Kill):** `28.669 s` end-to-end RTO to surviving Data Pod (`Witness` never promoted).

@@ -8,23 +8,27 @@ the human entry point.
 `make test` regenerates CRDs and deep-copy code, runs formatting and `go vet`,
 starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
 `make test-unit` runs the fast `fake.Client` unit suite
-(`TestControllerUnitSuite` in `internal/controller/controller_unit_test.go`)
+(`TestControllerUnitSuite` across `controller_unit_test.go`, `ha_unit_test.go`,
+`pitr_unit_test.go`, and `studio_unit_test.go`)
 with `-race` and coverage profiling without requiring `envtest` `etcd` port
 binding. Controller tests (`make test-unit` and `make test-controller`) verify
-the exact StatefulSet, Service, and restricted `batch/v1` Job shape across
-`Terzo`, `TerzoBackup`, and `TerzoRestore`, Secret and backup preconditions,
-Secret and Restore watch mapping (`requestsForSecret`, `requestsForRestore`),
-automatic Pod template metadata-only SHA-256 hash updates on Secret rotation
-(`database.terzo.io/secret-hash` over `Name`, `UID`, and `ResourceVersion`
-without hashing `Secret` data bytes), Stop/Start instance suspension and
-resumption (`UC-SSI`, `spec.suspended`), Delete Backup with active-restore
-dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and archive cleanup
-Job (`terzobackup-cleanup-<name>`), cache-safe revision-aware in-place upgrade
-and rollback readiness (`Containers[0].Image == desiredImage` and
-`currentRevision == updateRevision`) with `status.effectiveImage` preserved
-while `Progressing`, PVC `RetentionPolicy` (`Retain` default and `Delete`
-override), restricted container posture, condition semantics, and lifecycle
-transitions.
+the exact StatefulSet, Deployment, PDB, Service, and restricted `batch/v1` Job
+shape across `Terzo`, `TerzoBackup`, and `TerzoRestore`, Secret and backup
+preconditions, Secret and Restore watch mapping (`requestsForSecret`,
+`requestsForRestore`), automatic Pod template metadata-only SHA-256 hash updates
+on Secret rotation (`database.terzo.io/secret-hash` over `Name`, `UID`, and
+`ResourceVersion` without hashing `Secret` data bytes), Stop/Start instance
+suspension and resumption (`UC-SSI`, `spec.suspended`), Delete Backup with
+active-restore dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and
+archive cleanup Job (`terzobackup-cleanup-<name>`), shared-nothing 3-Pod &
+2-Data+1-Witness HA lifecycle, role-label syncing, and zero-downtime Switchover
+rolling upgrades (`UC-CHA`), elastic `darray` compute workers (`spec.workers`),
+Terzo Studio lifecycle, off-cluster DR backup (`TerzoBackup.spec.objectStore`)
+and Point-in-Time Recovery (`UC-PITR`, `TerzoRestore.spec.pointInTime`,
+`Reason=InstanceNotSuspended` safety guard, CRD CEL immutability), cache-safe
+revision-aware in-place upgrade and rollback readiness, PVC `RetentionPolicy`
+(`Retain` default and `Delete` override), restricted container posture,
+condition semantics, and lifecycle transitions.
 
 `make test-race` runs the non-E2E suite with the Go race detector enabled.
 `make check-coverage` unconditionally runs `make test-unit` and verifies that
@@ -80,18 +84,43 @@ exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kubectl apply --dry-run=client` when a cluster is reachable. An unrun security
 tool is not a passed gate.
 
-## Cluster tests
+## Cluster & Fault-Injection Tests (L4 / L5)
 
 `make test-e2e` creates a disposable Kind cluster, builds and loads the current
 controller image and Terzo operand images (`ghcr.io/fischerjulian/terzo:latest`
 and `ghcr.io/fischerjulian/terzo:upgrade-e2e`), installs the primary kustomize
-path, checks manager and blocked-prerequisite behavior, provisions a `Terzo`
-instance to `Available=True`, executes a real Terzo query to establish semantic
-readiness, archives the instance to a backup PVC via `TerzoBackup`, restores it
-via `TerzoRestore`, re-verifies the restored database with a Terzo query, and
-exercises stateful in-place upgrade (`latest -> upgrade-e2e`) and rollback
-(`upgrade-e2e -> latest`) while verifying that `e2edb` data is preserved across
-both transitions (`upgrade-smoke` and `rollback-smoke`).
+path, checks manager and blocked-prerequisite behavior, provisions a single-node
+`Terzo` instance to `Available=True`, executes a real Terzo query to establish
+semantic readiness, archives the instance to a backup PVC via `TerzoBackup`,
+restores it via `TerzoRestore`, re-verifies the restored database with a Terzo
+query, and exercises stateful in-place upgrade (`latest -> upgrade-e2e`) and
+rollback (`upgrade-e2e -> latest`) while verifying that `e2edb` data is
+preserved across both transitions (`upgrade-smoke` and `rollback-smoke`).
+
+`make test-e2e-ha` runs the dedicated HA, workload-driven Arrow Flight SQL,
+fault-injection, and live S3 PITR cluster suite (`test/e2e/ha_pitr_e2e_test.go`,
+`CHA-10` / `UC-CHA` / `UC-PITR`) on a disposable Kind cluster against a hermetic
+in-cluster S3 endpoint:
+- 3-Pod full-mTLS Raft HA cluster with elastic `darray` workers (`spec.workers`)
+  and continuous Standby-side DR WAL archiving (`spec.backup.archiveStore`) with
+  zero Primary archive I/O,
+- Continuous real Arrow Flight SQL data-plane client (`test/e2e/flight_client.go`,
+  TLS + Argon2id + stateless `tzt1.` bearer tokens + signed `TZTK1:` cross-pod
+  read tickets + `x-terzo-min-lsn` RYOW) exercising `<name>` and `<name>-ro`
+  Services across hard Primary Pod-kill failover (`RPO = 0`) and zero-downtime
+  `OnDelete` Switchover rolling upgrade,
+- `2 Data + 1 Witness` (`BestEffort`) Standby loss proving Visibility-under-Fault
+  (`status.syncDegraded == true` while degraded, returning to `false` on rejoin),
+- Live destructive drop + `TerzoRestore.spec.pointInTime` (`InstanceNotSuspended`
+  safety rejection followed by suspended S3 PITR recovery and post-recovery
+  Flight SQL verification).
+
+Observed per-fault-class RPO/RTO guarantees, failure-domain disclosures
+(including single-node Kind co-location per `CHA-12`), and known issues are
+documented in [`docs/ha-contract.md`](ha-contract.md) (`CHA-11`). Companion
+engine-level Rust fault-injection suites (`ha_chaos`, `phase7_5_pitr`,
+`ha_flight`, `phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked
+in `.datasmith/test-manifest.yaml`.
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
 requires `TERZO_IMAGE` to exercise workload provisioning and execute a real

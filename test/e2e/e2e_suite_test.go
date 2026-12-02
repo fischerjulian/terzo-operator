@@ -18,6 +18,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"testing"
 
@@ -29,9 +30,16 @@ import (
 
 const (
 	projectImage        = "terzo-operator:e2e"
-	operandImage        = "ghcr.io/fischerjulian/terzo:latest"
+	defaultOperandImage = "ghcr.io/fischerjulian/terzo:latest"
 	operandUpgradeImage = "ghcr.io/fischerjulian/terzo:upgrade-e2e"
 )
+
+var operandImage = func() string {
+	if img := os.Getenv("TERZO_IMAGE"); img != "" {
+		return img
+	}
+	return defaultOperandImage
+}()
 
 func TestE2E(t *testing.T) {
 	RegisterFailHandler(Fail)

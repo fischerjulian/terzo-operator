@@ -76,6 +76,8 @@ gate_interface:
       entry_point: make test-e2e
     - gate_id: service-round-trip
       entry_point: make test-lifecycle
+    - gate_id: fault-injection-ha-pitr
+      entry_point: make test-e2e-ha
     - gate_id: delivery-manifest-consistency
       entry_point: make verify-release TAG=v0.7.0-rc.1
   claimed_gate_workflows: []
@@ -84,9 +86,9 @@ suites:
     title: Fast fake-client controller unit suite
     type: unit
     layer: L1_unit
-    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI, spec.suspended, WhenScaled=Retain, Suspending/Suspended conditions, transition-only InstanceSuspended/Ready events), TerzoBackup create and Delete Backup with active-restore dependency guard under both Retain and Delete policies (UC-DBK, BackupInUseByRestore condition/event, non-blocking terminal/other-backup restores, cleanup-Job PVC isolation without data-<instanceName>-0, failed cleanup Job requeue + Retain recovery), and TerzoRestore lifecycle (in-flight restore convergence when source backup begins terminating, terminating-backup rejection, transition-only RestoreSucceeded/RestoreFailed events) using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
-    proves: All three reconcilers create the declared Kubernetes resources, enforce prerequisite, terminating-backup, and active-restore guards, manage backup cleanup finalizers and PVC-isolated cleanup Jobs, and emit transition-only events and truthful conditions in unit tests under race detection.
-    does_not_prove: Real kube-apiserver/etcd admission and server-side apply semantics (covered by controller-envtest via make test-controller and make test-race) or real Terzo binary execution.
+    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI), HA 3-Pod/Witness lifecycle, failover, switchover rolling upgrades (UC-CHA), elastic darray workers (spec.workers), Terzo Studio lifecycle, off-cluster DR backup & Point-in-Time Recovery (UC-PITR, spec.backup.archiveStore, status.archive, TerzoBackup.spec.objectStore, TerzoRestore.spec.pointInTime with InstanceNotSuspended safety guard), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
+    proves: All three reconcilers create the declared Kubernetes resources (HA StatefulSets/Witness/PDB/Services, elastic worker Deployments, Studio, DR/PITR Jobs), enforce prerequisite, suspension, terminating-backup, and active-restore guards, manage backup cleanup finalizers and PVC-isolated cleanup Jobs, and emit transition-only events and truthful conditions in unit tests under race detection.
+    does_not_prove: Real kube-apiserver/etcd admission, CEL XValidation, and server-side apply semantics (covered by controller-envtest via make test-controller and make test-race) or real Terzo binary execution.
     command: make test-unit
     cadence: local
     required_for_claims:
@@ -102,11 +104,14 @@ suites:
       - terzo.backup
       - terzo.delete-backup
       - terzo.restore
+      - terzo.pitr
     included_in_primary_command: true
     evidence_output: cover.out and Go test -v -race output
     paths:
       - internal/controller/controller_unit_test.go
       - internal/controller/ha_unit_test.go
+      - internal/controller/pitr_unit_test.go
+      - internal/controller/studio_unit_test.go
     use_case_tree_node_refs:
       - terzo.create.prerequisites
       - terzo.create.runtime
@@ -120,6 +125,7 @@ suites:
       - terzo.backup
       - terzo.delete-backup
       - terzo.restore
+      - terzo.pitr
     quality_gate_refs:
       - touched-package-functional-tests
       - reconcile-safety
@@ -128,8 +134,8 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash (database.terzo.io/secret-hash over secret.Name, secret.UID, and secret.ResourceVersion after validating non-empty required keys users.txt, tls.crt, and tls.key without hashing secret.Data bytes), cache-safe revision-aware in-place upgrade and rollback readiness (Containers[0].Image == desiredImage and currentRevision == updateRevision) with preserved status.effectiveImage during Progressing, ObservedGeneration-aware Stop/Start instance suspension and resumption (UC-SSI), Delete Backup with active-restore dependency guard and PVC-isolated archive cleanup Job (UC-DBK), backup/restore Job reconciliation, and generated artifacts against a real API server.
-    proves: The controller creates the declared Kubernetes shape and publishes truthful conditions for tested paths against envtest kube-apiserver.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash, cache-safe revision-aware in-place upgrade and rollback readiness, ObservedGeneration-aware Stop/Start (UC-SSI), Delete Backup guard (UC-DBK), 3-Pod/Witness HA + PDB + role-labeled Services + elastic workers (UC-CHA), Terzo Studio, and off-cluster DR backup & Point-in-Time Recovery CEL immutability + Job lifecycle (UC-PITR) against a real Kubernetes 1.37 envtest API server.
+    proves: The controller creates the declared Kubernetes shape, enforces CRD CEL XValidation rules, and publishes truthful conditions for tested paths against envtest kube-apiserver.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
     cadence: local
@@ -146,6 +152,7 @@ suites:
       - terzo.backup
       - terzo.delete-backup
       - terzo.restore
+      - terzo.pitr
     included_in_primary_command: true
     evidence_output: cover.out and Go test output
     paths:
@@ -163,6 +170,7 @@ suites:
       - terzo.backup
       - terzo.delete-backup
       - terzo.restore
+      - terzo.pitr
     quality_gate_refs:
       - envtest-controller-behavior
       - condition-status-truthfulness
@@ -351,4 +359,56 @@ suites:
       - Verified release assets directory containing release-manifest.yaml, install.yaml, image-pin.terzo-operator.txt, and lifecycle.sh
       - Published or loaded Terzo operand image
       - "Host tool: openssl 1.1+ (ephemeral self-signed TLS Secret for SRT Flight SQL listener)"
+    venue: hosted
+  - id: ha-pitr-chaos-e2e
+    title: Kind HA, Workload-Driven Flight SQL, Chaos Fault-Injection & Live S3 PITR E2E (UC-CHA / UC-PITR)
+    type: fault_injection
+    layer: L5_resilience
+    purpose: Exercise a live 3-Pod mTLS Raft HA cluster with elastic darray workers and a hermetic in-cluster S3 archive endpoint under a continuous real Arrow Flight SQL client workload (TLS + Argon2id + stateless tzt1. bearer tokens + cross-pod TZTK1: tickets + x-terzo-min-lsn RYOW), injecting hard Primary Pod kill, zero-downtime OnDelete Switchover rolling upgrade, 2-Data + 1-Witness BestEffort Standby loss with live status.syncDegraded visibility-under-fault, and destructive table drop followed by TerzoRestore.spec.pointInTime recovery (enforcing InstanceNotSuspended before recovering pre-incident data).
+    proves: Real Kubernetes HA failover (RPO=0), dynamic role-labeled Service routing (<name> and <name>-ro), zero-downtime Switchover rolling upgrades, Visibility-under-Fault (HAPrimaryElected, HASwitchover, status.syncDegraded, Prometheus /metrics), Standby-only DR archiving (zero Primary uploads), and live S3-backed Point-in-Time Recovery (UC-PITR) work end-to-end against real Terzo binaries in Kind. Feeds docs/ha-contract.md (CHA-11).
+    does_not_prove: Multi-node or multi-AZ physical failure-domain survival (single-node Kind co-locates pods; see docs/ha-contract.md CHA-12 disclosure), 24-hour soak stability, or active-mode Jepsen linearizability.
+    command: make test-e2e-ha
+    cadence: pre_merge
+    required_for_claims:
+      - terzo.ha
+      - terzo.pitr
+      - terzo.health
+    use_case_tree_node_refs:
+      - terzo.ha
+      - terzo.pitr
+      - terzo.health
+    quality_gate_refs:
+      - fault-injection-ha-pitr
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo HA/Chaos/PITR E2E output plus measured RPO/RTO timings recorded in docs/ha-contract.md
+    paths:
+      - test/e2e/ha_pitr_e2e_test.go
+      - test/e2e/flight_client.go
+      - test/e2e/s3_fixture.go
+      - docs/ha-contract.md
+    prerequisites:
+      - Local Terzo image built from Plan 0004 Phases 7.1-7.5 (ghcr.io/fischerjulian/terzo:latest)
+      - Docker
+      - Kind
+    venue: hosted
+  - id: engine-ha-pitr-chaos
+    title: Companion Terzo Rust Engine HA, Partition Fencing, Scaling & PITR Chaos Suites (CHA-10)
+    type: fault_injection
+    layer: L3_engine_aware
+    purpose: Run deterministic multi-node Rust engine fault-injection suites in ../terzo covering 3-node Raft sync + 4D Parquet streaming + Primary kill (< 3 s, RPO=0), deterministic PartitionFilter split-brain fencing + heal, zero-downtime Switchover, 2-Data + 1-Witness BestEffort degrade/rejoin, async divergence automatic Rewind + BaseSnapshot, inter-node mTLS, stateless Flight SQL RYOW + TLS Parallel DoGet + mid-query worker-kill failover, Standby-only DR archiving + total 3-PVC wipe PITR, Standby archiver crash failover, and compiled terzo CLI PITR subcommands.
+    proves: Deterministic engine-level Raft consensus, epoch fencing (0 split-brain), WAL CRC32C/SHA-256 integrity, 4D Parquet streaming/dedup, and PITR stop-point accuracy under repeatable lab fault injection (CHA-10).
+    does_not_prove: Kubernetes controller reconciliation, CRD CEL admission, or Pod/Service lifecycle behavior (covered by controller-envtest and ha-pitr-chaos-e2e).
+    command: cd ../terzo && cargo test -p terzo-ha --test ha_chaos --test phase7_5_pitr && cargo test -p terzo-flight --test ha_flight --test phase7_4_scaling && cargo test -p terzo-cli --test pitr_cli
+    cadence: local
+    required_for_claims:
+      - terzo.ha
+      - terzo.pitr
+    use_case_tree_node_refs:
+      - terzo.ha
+      - terzo.pitr
+    included_in_primary_command: false
+    evidence_output: Cargo test output across ha_chaos (6/6), phase7_5_pitr (2/2), ha_flight (1/1), phase7_4_scaling (3/3), and pitr_cli (1/1)
+    prerequisites:
+      - Companion ../terzo workspace and Rust toolchain
     venue: hosted

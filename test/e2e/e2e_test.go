@@ -36,7 +36,11 @@ import (
 	"github.com/fischerjulian/terzo-operator/test/utils"
 )
 
-const namespace = "terzo-operator-system"
+const (
+	namespace          = "terzo-operator-system"
+	kubectlLogsVerb    = "logs"
+	pemTypeCertificate = "CERTIFICATE"
+)
 
 var _ = Describe("Primary kustomize install", Ordered, func() {
 	var controllerPodName string
@@ -56,9 +60,9 @@ var _ = Describe("Primary kustomize install", Ordered, func() {
 			return
 		}
 		for _, args := range [][]string{
-			{"get", "pods", "-A", "-o", "wide"},
-			{"get", "events", "-A", "--sort-by=.lastTimestamp"},
-			{"logs", "-n", namespace, "deployment/terzo-operator-controller-manager"},
+			{kubectlGetVerb, "pods", "-A", "-o", "wide"},
+			{kubectlGetVerb, "events", "-A", "--sort-by=.lastTimestamp"},
+			{kubectlLogsVerb, "-n", namespace, "deployment/terzo-operator-controller-manager"},
 		} {
 			output, _ := utils.Run(exec.Command("kubectl", args...))
 			_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %v:\n%s\n", args, output)
@@ -336,7 +340,7 @@ func writeSelfSignedTLSMaterial(dir string) (string, string) {
 	Expect(err).NotTo(HaveOccurred())
 
 	certPath := filepath.Join(dir, "tls.crt")
-	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: derBytes})
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: pemTypeCertificate, Bytes: derBytes})
 	Expect(os.WriteFile(certPath, certPEM, 0o600)).To(Succeed())
 
 	keyBytes, err := x509.MarshalECPrivateKey(privateKey)

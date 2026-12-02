@@ -316,8 +316,10 @@ use_cases:
       - internal/controller/terzobackup_controller.go
       - internal/controller/terzorestore_controller.go
     evidence_refs:
-      - internal/controller/ha_unit_test.go
+      - internal/controller/pitr_unit_test.go
       - internal/controller/terzo_controller_test.go
+      - test/e2e/ha_pitr_e2e_test.go
+      - docs/ha-contract.md
   - id: terzo.disaster-recovery
     canon_ref:
       code: UC-DR
@@ -393,9 +395,12 @@ use_cases:
       - internal/controller/ha_reconcile.go
       - internal/controller/terzo_controller.go
       - config/samples/database_v1alpha1_terzo_ha.yaml
+      - docs/ha-contract.md
     evidence_refs:
       - internal/controller/ha_unit_test.go
       - internal/controller/terzo_controller_test.go
+      - test/e2e/ha_pitr_e2e_test.go
+      - docs/ha-contract.md
   - id: terzo.health
     canon_ref:
       code: UC-HOB

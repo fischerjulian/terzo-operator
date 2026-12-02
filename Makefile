@@ -144,7 +144,7 @@ check-coverage: ## Verify controller statement coverage does not regress below .
 	awk -v actual="$$actual" -v baseline="$$baseline" -v tolerance="$$tolerance" 'BEGIN { if ((actual + 0) + (tolerance + 0) < (baseline + 0)) { printf "coverage regression: %s%% + %s%% < %s%%\n", actual, tolerance, baseline; exit 1 } }'
 
 .PHONY: test-all
-test-all: test test-e2e ## Run default and disposable-cluster suites.
+test-all: test test-e2e test-e2e-ha ## Run default and disposable-cluster suites (single-node + HA/Chaos/PITR).
 
 # The e2e setup assumes Kind is installed and builds and loads the manager image locally.
 KIND_CLUSTER ?= terzo-operator-test-e2e
@@ -165,9 +165,14 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 	esac
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
+test-e2e: setup-test-e2e manifests generate fmt vet ## Run the single-node lifecycle e2e tests in a disposable Kind cluster.
 	@set -e; trap '$(MAKE) cleanup-test-e2e' EXIT; \
-	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -ginkgo.v
+	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -ginkgo.v -ginkgo.focus="Primary kustomize install"
+
+.PHONY: test-e2e-ha
+test-e2e-ha: setup-test-e2e manifests generate fmt vet ## Run the HA, workload-driven Flight SQL, fault-injection & live S3 PITR e2e suite (UC-CHA/UC-PITR) in a disposable Kind cluster.
+	@set -e; trap '$(MAKE) cleanup-test-e2e' EXIT; \
+	KIND_CLUSTER=$(KIND_CLUSTER) go test ./test/e2e/ -v -timeout 20m -ginkgo.v -ginkgo.focus="HA, Fault-Injection & PITR"
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests

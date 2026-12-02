@@ -1,7 +1,7 @@
 # Terzo High Availability & PITR Behavior Contract (`CHA-11` / `CHA-12`)
 
 * **Applies to:** `terzo-operator` (`v0.7.x+`) managing `terzo` (`Plan 0004`, Phases 7.1–7.6)
-* **DataSmithOS Canon:** `v0.122.0` (`UC-CHA` `CHA-1`–`CHA-12`, `UC-PITR` `PITR-1`–`PITR-9`, `chaos-testing-patterns.md`)
+* **DataSmithOS Canon:** `v0.123.0` (`UC-CHA` `CHA-1`–`CHA-12`, `UC-PITR` `PITR-1`–`PITR-9`, `chaos-testing-patterns.md`)
 * **Architecture Baseline:** Shared-Nothing PVC-based Raft Control Plane (`openraft`) + gRPC mTLS Streaming WAL Data Plane (`Terzo-WAL`) — **zero Object Store in the live HA read/write path** (`HA-D1`). Object Store (`s3://`, `gs://`, `az://`, MinIO) is used strictly for Standby-side off-cluster DR base backups & continuous PITR WAL archiving.
 
 ---

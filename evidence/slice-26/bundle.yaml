@@ -1,0 +1,235 @@
+summary: >
+  Completed Slice 26 (Shared-Nothing Raft HA [UC-CHA], Elastic darray Workers,
+  Terzo Studio, Standby-Side Off-Cluster DR & Point-in-Time Recovery [UC-PITR],
+  4-Node Multi-AZ Kind Chaos E2E, Portable Go verify-release & DataSmithOS
+  v0.123.0 Pin Adoption):
+  (1) delivered and verified Shared-Nothing Raft HA (3-Data & 2-Data + 1-Witness
+  with hard PodAntiAffinity on both Data and Witness StatefulSets, PDBs, dynamic
+  role-labeled <name>/<name>-ro Services, and zero-downtime OnDelete Switchover
+  rolling upgrades), elastic darray workers (spec.workers), optional Terzo
+  Studio (spec.studio), and Standby-only off-cluster DR archiving & PITR
+  (spec.backup.archiveStore, status.archive, TerzoBackup.spec.objectStore,
+  TerzoRestore.spec.pointInTime with InstanceNotSuspended guard);
+  (2) wrote docs/ha-contract.md (CHA-11/CHA-12) and built the permanent 4-node
+  Multi-AZ Kind HA/Chaos/PITR E2E suite (make test-e2e-ha, 3/3 PASS in 407.43s)
+  plus verified single-node regression (make test-e2e, 3/3 PASS in 167.58s)
+  against freshly built Plan 0004 Phase 7.5 Terzo images;
+  (3) adopted DataSmithOS v0.123.0 (c8790f4725b6b70a0102614071b304eb070f3d4b)
+  across .datasmithos and all nine active PIN_SURFACES with DS-33..DS-38
+  canon-delta dispositions;
+  (4) completed .datasmith/test-manifest.yaml with all 27 required catalog
+  gate_id slugs (adding buildability, update-delta-correctness,
+  cluster-lifecycle-behavior, cluster-state-assertions, and
+  restart-recovery-behavior), removed inaccurate venue: hosted tags while CI
+  workflows remain disabled, and removed the dangling canon_update workflow
+  pointer from .datasmith/repo-layout.yaml and .datasmith/layout.yaml; and
+  (5) replaced host PyYAML in make verify-release with the portable Go verifier
+  hack/verify-release/main.go supporting schema v2 and v3 (DS-33).
+changed_artifacts:
+  - .datasmithos
+  - AGENTS.md
+  - README.md
+  - Makefile
+  - go.mod
+  - hack/verify-release/main.go
+  - internal/controller/ha_reconcile.go
+  - internal/controller/ha_unit_test.go
+  - internal/controller/pitr_reconcile.go
+  - internal/controller/pitr_unit_test.go
+  - internal/controller/studio_reconcile.go
+  - internal/controller/studio_unit_test.go
+  - internal/controller/workers_reconcile.go
+  - docs/ha-contract.md
+  - docs/testing.md
+  - docs/decision-log.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .agentsmith/plan.md
+  - test/e2e/kind-ha-multinode.yaml
+  - test/e2e/chaos_helpers.go
+  - test/e2e/flight_client.go
+  - test/e2e/ha_pitr_e2e_test.go
+  - test/e2e/s3_fixture.go
+  - test/e2e/s3server/main.go
+  - handoffs/slice-26__po-to-devctl.yaml
+  - evidence/slice-26/bundle.yaml
+verification_result: >
+  PASS across all local static, security, vulnerability, unit, coverage,
+  envtest-race, lifecycle, generated-artifact, build, portable release-manifest
+  verifier, single-node Kind E2E (3/3 PASS in 167.58s), and 4-node Multi-AZ
+  Kind HA/Chaos/PITR E2E (3/3 PASS in 407.43s) gates:
+  make verify-pin-integrity passed across all 9 active PIN_SURFACES at
+  DataSmithOS v0.123.0; fmt-check, vet, golangci-lint (0 issues), gosec (0
+  issues), govulncheck (0 vulnerabilities), test-lifecycle (7 DS-31/DS-32 verbs
+  + 6 negative probes), check-coverage (91.6% vs 75.0% baseline),
+  test-controller and test-race (91.7% envtest), verify-generated, and build
+  all passed; SKIP_KUSTOMIZE_PARITY=1 KUBECONFIG=/dev/null make verify-release
+  TAG=v0.7.0-rc.1 passed via Go hack/verify-release without PyYAML; and live
+  4-node Multi-AZ Kind make test-e2e-ha passed all 3 specs with CHA-12 3-zone
+  hard anti-affinity spread (ha-e2e and wit-e2e), 5.654s iptables partition
+  failover with live fenced write rejection, 5.976s worker-node power-off
+  failover + 17.467s recovery, 532/532 continuous Flight SQL TLS reads (0
+  corrupted), 33.28s live S3 PITR recovery, and 28.864s 2+1 Witness failover.
+verification_command: >-
+  make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
+  check-coverage test-controller test-race verify-generated build &&
+  SKIP_KUSTOMIZE_PARITY=1 KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1
+  && DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-ha
+limitations_or_blockers:
+  - "GitHub Actions workflows remain removed on main (local-only execution until CI is re-enabled), so ci-liveness, M8, M9 remain unknown and canon-update-signal fails until scheduled CI returns."
+  - "Published release artifacts dist/install.yaml and release-manifest.yaml remain pinned to v0.7.0-rc.1 (schema v2) until the next release (v0.7.0 / v0.8.0-rc.1) is cut and adopts DS-33..DS-38 schema v3."
+  - "4-node Kind exercises distinct worker nodes, zones, network namespaces, and node-local PVCs, but shares one host VM kernel (physical multi-AZ power-domain survival, WAN latency/jitter injection, and 24-hour soak remain T2 venue scope)."
+  - "Registration in private anynines/a8s-ds-bundle registry.yaml and canon docs/consumers.json update remain pending."
+lane: local
+source_ref: slice-26
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-26__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: parsed successfully with all 22 standard DataSmithOS v0.123.0 use-case codes reviewed on 2026-12-03 (15 in-scope: 14 usable, 1 partial)
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-security
+  - lifecycle-contract
+  - install-smoke
+  - upgrade-smoke
+  - rollback-smoke
+  - ha-pitr-chaos-e2e
+  - engine-ha-pitr-chaos
+adversarial_probes:
+  - family: network-partition-fencing
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-ha (Fault Class 2: iptables DROP on worker3)"
+    observed: "Isolated ex-Primary ha-e2e-1 reported role=fenced and rejected direct Flight SQL TLS write SplitBrainPhantom with fenced:; surviving zones elected ha-e2e-0 at epoch 3 in 5.654s and committed PartitionMarker=999; cluster healed to 3/3 Ready."
+    result: pass
+  - family: worker-node-power-loss
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-ha (Fault Class 3: docker stop/start worker)"
+    observed: "Hard worker power-off triggered failover ha-e2e-0 -> ha-e2e-1 at epoch 4 and live Flight SQL commit NodeLossMarker=1337 in 5.976s while worker was powered off; docker start recovered node and replicated NodeLossMarker=1337 in 17.467s."
+    result: pass
+  - family: pitr-safety-guard
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-ha (Spec 2: TerzoRestore.spec.pointInTime on running target)"
+    observed: "Controller rejected in-place PITR on non-suspended pitr-rec with Phase=Failed and Reason=InstanceNotSuspended; after spec.suspended=true, live S3 PITR restored dropped Tracks (50) and GoodSentinel (2026) in 33.28s."
+    result: pass
+  - family: witness-degradation-and-spread
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-ha (Spec 3: 2-Data + 1-Witness across 3 zones)"
+    observed: "wit-e2e-0, wit-e2e-1, and wit-e2e-witness-0 placed on 3 distinct worker nodes and 3 zones; isolating Standby zone flipped Terzo.status.syncDegraded=true under live write DegradedWrite=42; healing returned to sync; Primary kill failed over in 28.864s without promoting Witness."
+    result: pass
+  - family: release-manifest-drift-detection
+    command: "KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1 (full kustomize parity vs SKIP_KUSTOMIZE_PARITY=1)"
+    observed: "Portable Go hack/verify-release validated v0.7.0-rc.1 schema-v2 manifest and exact SHA-256 digests without PyYAML; full kustomize parity honestly flagged CRD drift between config/crd/bases/ and v0.7.0-rc.1 dist/install.yaml as expected."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "local: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "local: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "local: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "local: make security (gosec 0 issues)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "local: make vulncheck (0 vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "local: make test-unit (91.6%)"
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+    evidence_ref: "local: make test (91.7%)"
+  - gate_id: coverage-non-regression
+    verdict: PASS
+    evidence_ref: "local: make check-coverage (91.6% >= 75.0%)"
+  - gate_id: module-integrity
+    verdict: PASS
+    evidence_ref: "local: make verify-pin-integrity (9/9 at v0.123.0)"
+  - gate_id: buildability
+    verdict: PASS
+    evidence_ref: "local: make build"
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+    evidence_ref: "local: make verify-generated"
+  - gate_id: reconcile-safety
+    verdict: PASS
+    evidence_ref: "local: make test-unit"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: update-delta-correctness
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "local: make test-race (91.7%)"
+  - gate_id: cluster-lifecycle-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-ha (4-node Multi-AZ Kind, 3/3 PASS in 407.43s)"
+  - gate_id: cluster-state-assertions
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-ha (4-node Multi-AZ Kind, 532/532 Flight SQL TLS reads)"
+  - gate_id: install-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e (3/3 PASS in 167.58s)"
+  - gate_id: upgrade-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e + make test-e2e-ha Switchover upgrade (1m45.924s)"
+  - gate_id: restart-recovery-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-ha (Pod kill + Worker power-off + S3 PITR)"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e + make test-e2e-ha (6/6 specs PASS)"
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+    evidence_ref: "local: make lint"
+  - gate_id: service-round-trip
+    verdict: PASS
+    evidence_ref: "local: make test-lifecycle (7 DS-31/DS-32 verbs + 6 negative probes)"
+  - gate_id: delivery-manifest-consistency
+    verdict: PARTIAL
+    evidence_ref: "local: SKIP_KUSTOMIZE_PARITY=1 KUBECONFIG=/dev/null make verify-release TAG=v0.7.0-rc.1 passed via Go hack/verify-release; dist/install.yaml intentionally remains on published v0.7.0-rc.1 until next release cut"
+code_analysis_findings:
+  - location: internal/controller/ha_reconcile.go:565
+    category: bug
+    description: "desiredWitnessStatefulSet omitted Affinity: haAffinityFor(instance), allowing a Witness Pod to co-locate on a Data Pod's node/zone under antiAffinity: hard and risking quorum loss on single-node failure (CHA-12)."
+    disposition: fixed
+  - location: Makefile:345
+    category: weakness
+    description: "make verify-release invoked host python3 with third-party pyyaml (ModuleNotFoundError when absent on macOS/minimal Linux); replaced with zero-extra-dep Go verifier hack/verify-release/main.go supporting schema v2 and v3."
+    disposition: fixed
+  - location: .datasmith/test-manifest.yaml:36
+    category: convention
+    description: "Five required operator-sdk-go-v1 catalog gate_ids were missing from gate_entry_points and eight suites still declared venue: hosted while GitHub Actions workflows are removed."
+    disposition: fixed

@@ -280,5 +280,17 @@ slices:
   tag: v0.7.0-rc.1
   completed_at: '2026-12-02T00:30:00Z'
   barrier_reason: null
+- id: slice-26
+  title: Shared-Nothing Raft HA (UC-CHA), Elastic Workers, Terzo Studio, Standby
+    Off-Cluster DR & PITR (UC-PITR), 4-Node Multi-AZ Chaos E2E, Portable Go
+    verify-release & DataSmithOS v0.123.0 Pin Adoption (DS-33..DS-38)
+  status: done
+  handoff_id: slice-26__po-to-devctl
+  depends_on: slice-25
+  workspace_id: local-slice-26
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-03T06:35:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

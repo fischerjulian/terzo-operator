@@ -2,7 +2,7 @@
 
 This document records durable product-owner (`po`) and maintainer design-gate
 decisions and approved `v1alpha1` canon deviations for `terzo-operator` under
-DataSmithOS `v0.122.0` (`.datasmithos/reference-model/lifecycle-policy-defaults.md`
+DataSmithOS `v0.123.0` (`.datasmithos/reference-model/lifecycle-policy-defaults.md`
 `DS-24` and `.datasmithos/product-teams/product-team-uno/roles/devctl/DESIGN_RULES.md`).
 
 Each approved waiver is ratified on `main` by the Repository Maintainer and Product

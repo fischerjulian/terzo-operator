@@ -4,7 +4,7 @@
 [Terzo](https://github.com/fischerjulian/terzo) spatio-temporal database server
 per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
-follows the DataSmithOS operator stack pinned at `v0.122.0`.
+follows the DataSmithOS operator stack pinned at `v0.123.0`.
 
 The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 
@@ -35,10 +35,15 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-This release candidate (`v0.7.0-rc.1`) does **not** claim primary-failover HA, generated
-credentials, or automatic external certificate issuance. Semantic database
-readiness, backup/restore recovery, and stateful upgrade/rollback are verified
-by executing real Terzo queries in `test/e2e` and `tryout`. See
+The published release candidate (`v0.7.0-rc.1`) covers single-instance lifecycle,
+stateless read replicas, and PVC backup/restore; current `main` additionally
+implements Shared-Nothing Raft HA (`UC-CHA`, 3-Data & 2-Data + 1-Witness with
+hard Multi-AZ anti-affinity and zero-downtime Switchover rolling upgrades),
+elastic `darray` workers (`spec.workers`), optional Terzo Studio (`spec.studio`),
+and Standby-only off-cluster DR archiving & Point-in-Time Recovery (`UC-PITR`),
+verified on a 4-node Multi-AZ Kind cluster (`make test-e2e-ha`). Generated
+credentials and external CA certificate issuance remain out of scope. See
+[the HA contract](docs/ha-contract.md) and
 [the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
 DataSmithOS capability boundary.
 
@@ -46,7 +51,7 @@ DataSmithOS capability boundary.
 
 The primary release format is the plain Kubernetes manifest rendered from
 `config/default` (`dist/install.yaml`) paired with the executable DataSmithOS
-`v0.122.0` (`DS-31`/`DS-32`) `kind: lifecycle` entry point (`dist/lifecycle.sh`)
+`v0.123.0` (`DS-31`/`DS-32`) `kind: lifecycle` entry point (`dist/lifecycle.sh`)
 and image pin (`dist/image-pin.terzo-operator.txt`):
 
 ```sh
@@ -290,7 +295,7 @@ until CI is re-enabled.
 
 ## DataSmithOS
 
-The canon is a git submodule at `.datasmithos`, pinned to release `v0.122.0`.
+The canon is a git submodule at `.datasmithos`, pinned to release `v0.123.0`.
 Repository operating rules are in [AGENTS.md](AGENTS.md), and the project-local
 capability and test inventories are under `.datasmith/`.
 

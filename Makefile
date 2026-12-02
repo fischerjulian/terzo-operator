@@ -269,9 +269,9 @@ build-installer: manifests generate kustomize ## Generate consolidated dist/inst
 	esac
 
 PIN_REF_OVERRIDE ?=
-PIN_COMMIT_EXPECTED ?= 8dabbe6ccffcaaed720695ee52bf4ec2b5d730b8
+PIN_COMMIT_EXPECTED ?= c8790f4725b6b70a0102614071b304eb070f3d4b
 GITMODULES_FILE ?= .gitmodules
-PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-25__po-to-devctl.yaml
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-26__po-to-devctl.yaml
 
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
@@ -330,7 +330,7 @@ EVIDENCE_BUNDLE ?= evidence/slice-25/bundle.yaml
 RELEASE_MANIFEST ?= release-manifest.yaml
 
 .PHONY: verify-release
-verify-release: kustomize ## Verify rendered DataSmithOS v0.122.0 schema-v2 release artifacts; requires TAG=vX.Y.Z[-rc.N].
+verify-release: kustomize ## Verify rendered DataSmithOS v0.123.0 release artifacts without PyYAML; requires TAG=vX.Y.Z[-rc.N].
 	@case "$(TAG)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "TAG must look like vX.Y.Z or vX.Y.Z-rc.N"; exit 1 ;; esac
 	@test -s "$(INSTALL_YAML)"
 	@test -s "$(LIFECYCLE_ASSET)"
@@ -342,15 +342,24 @@ verify-release: kustomize ## Verify rendered DataSmithOS v0.122.0 schema-v2 rele
 	@head -n 1 "$(LIFECYCLE_ASSET)" | grep -Eq '^#!/' || { echo "$(LIFECYCLE_ASSET) missing shebang line (DS-32)"; exit 1; }
 	@set -e; \
 	pinned_img="$$(awk '/image: .+@sha256:[a-f0-9]{64}/ {print $$2; exit}' "$(INSTALL_YAML)")"; \
-	python3 -c 'import hashlib, pathlib, sys, yaml; rm = yaml.safe_load(pathlib.Path(sys.argv[1]).read_text()); tag, install_yaml, lc_asset, pin_asset, ev_asset, pinned_img = sys.argv[2:8]; assert rm.get("kind") == "data_service_release_manifest", rm.get("kind"); assert rm.get("version") == 2, ("expected schema version 2", rm.get("version")); rel = rm["release"]; assert rel["tag"] == tag, (rel["tag"], tag); assert rel["version"] == tag.lstrip("v"), (rel["version"], tag.lstrip("v")); assert rm["verify_command"] == f"make verify-release TAG={tag}", rm["verify_command"]; arts = rm["artifacts"]; by_kind = {a["kind"]: a for a in arts}; [sys.exit(f"missing signature fields: {a}") for a in arts if not (isinstance(a.get("signature"), dict) and all(a["signature"].get(k) for k in ("identity", "issuer", "bundle_ref")))]; img = by_kind["image"]; assert img["ref"] + "@" + img["digest"] == pinned_img, (img, pinned_img); pin = by_kind["image-pin"]; assert img["signature"]["bundle_ref"] == pin["ref"], (img["signature"], pin["ref"]); pin_lines = [ln.strip() for ln in pathlib.Path(pin_asset).read_text().splitlines() if ln.strip()]; assert pin_lines and pin_lines[0] == pinned_img, (pin_lines, pinned_img); pdigs = img.get("platform_digests") or {}; [sys.exit(f"missing platform_digest line in image-pin: {k} {v}") for k, v in pdigs.items() if f"{k} {v}" not in pin_lines[1:]]; sha = lambda p: "sha256:" + hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest(); assert pin["digest"] == sha(pin_asset), (pin["digest"], sha(pin_asset)); assert by_kind["install-manifest"]["digest"] == sha(install_yaml), (by_kind["install-manifest"]["digest"], sha(install_yaml)); assert by_kind["lifecycle"]["digest"] == sha(lc_asset), (by_kind["lifecycle"]["digest"], sha(lc_asset)); ev = by_kind["evidence"]; assert rm["evidence_ref"] == ev["ref"], (rm["evidence_ref"], ev["ref"]); assert ev["digest"] == sha(ev_asset), (ev["digest"], sha(ev_asset)); lc = rm["lifecycle"]; req_verbs = ["install", "upgrade", "rollback", "uninstall", "health", "diagnostics", "service-round-trip"]; assert sorted(lc.keys()) == sorted(req_verbs), (sorted(lc.keys()), sorted(req_verbs)); lc_ref = by_kind["lifecycle"]["ref"]; [sys.exit(f"bad lifecycle entrypoint for {v}: {lc[v]}") for v in req_verbs if lc[v].get("entrypoint") != f"{lc_ref} {v}"]; assert lc["install"]["tested_by"] == "install-smoke"; assert lc["service-round-trip"]["tested_by"] == "service-round-trip"; ev_doc = yaml.safe_load(pathlib.Path(ev_asset).read_text()); assert ev_doc.get("artifact_identity") == pinned_img, (ev_doc.get("artifact_identity"), pinned_img)' "$(RELEASE_MANIFEST)" "$(TAG)" "$(INSTALL_YAML)" "$(LIFECYCLE_ASSET)" "$(IMAGE_PIN_ASSET)" "$(EVIDENCE_BUNDLE)" "$$pinned_img"; \
-	tmp_dir="$$(mktemp -d)"; \
-	trap 'rm -rf "$$tmp_dir"' EXIT; \
-	cp -R config "$$tmp_dir/config"; \
-	cd "$$tmp_dir/config/manager"; \
-	$(KUSTOMIZE) edit set image controller="$$pinned_img"; \
-	cd - >/dev/null; \
-	$(KUSTOMIZE) build "$$tmp_dir/config/default" > "$$tmp_dir/install.yaml"; \
-	diff -u "$$tmp_dir/install.yaml" "$(INSTALL_YAML)"; \
+	go run ./hack/verify-release \
+		-manifest "$(RELEASE_MANIFEST)" \
+		-tag "$(TAG)" \
+		-install "$(INSTALL_YAML)" \
+		-lifecycle "$(LIFECYCLE_ASSET)" \
+		-image-pin "$(IMAGE_PIN_ASSET)" \
+		-evidence "$(EVIDENCE_BUNDLE)" \
+		-pinned-image "$$pinned_img"; \
+	if [ -z "$(SKIP_KUSTOMIZE_PARITY)" ]; then \
+		tmp_dir="$$(mktemp -d)"; \
+		trap 'rm -rf "$$tmp_dir"' EXIT; \
+		cp -R config "$$tmp_dir/config"; \
+		cd "$$tmp_dir/config/manager"; \
+		$(KUSTOMIZE) edit set image controller="$$pinned_img"; \
+		cd - >/dev/null; \
+		$(KUSTOMIZE) build "$$tmp_dir/config/default" > "$$tmp_dir/install.yaml"; \
+		diff -u "$$tmp_dir/install.yaml" "$(INSTALL_YAML)"; \
+	fi; \
 	if $(KUBECTL) version --request-timeout=2s >/dev/null 2>&1; then \
 		$(KUBECTL) apply --dry-run=client -f "$(INSTALL_YAML)" >/dev/null; \
 	fi

@@ -1,7 +1,7 @@
 kind: data_service_test_manifest
 version: 1
 datasmithos:
-  release_ref: v0.122.0
+  release_ref: v0.123.0
   test_standard_ref: reference-model/data-service-test-standard.md
   schema_ref: schemas/canon/data-service-test-manifest.yaml
 service:
@@ -26,9 +26,9 @@ test_interface:
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-12-02"
+  last_reviewed_at: "2026-12-03"
   last_reviewed_by: devctl
-  review_reason: release-v0.7.0-rc.1
+  review_reason: slice-26-v0.123.0-conformance
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.7.0-rc.1
@@ -40,14 +40,24 @@ gate_interface:
       entry_point: make vet
     - gate_id: baseline-lint-quality
       entry_point: make lint
+    - gate_id: source-level-security-scan
+      entry_point: make security
+    - gate_id: dependency-vulnerability-scan
+      entry_point: make vulncheck
     - gate_id: touched-package-functional-tests
       entry_point: make test-unit
     - gate_id: broader-package-non-regression
       entry_point: make test
+    - gate_id: coverage-non-regression
+      entry_point: make check-coverage
     - gate_id: module-integrity
       entry_point: make verify-pin-integrity
+    - gate_id: buildability
+      entry_point: make build
     - gate_id: generated-artifact-consistency
       entry_point: make verify-generated
+    - gate_id: reconcile-safety
+      entry_point: make test-unit
     - gate_id: envtest-controller-behavior
       entry_point: make test-controller
     - gate_id: condition-status-truthfulness
@@ -56,28 +66,26 @@ gate_interface:
       entry_point: make test-controller
     - gate_id: finalizer-and-delete-safety
       entry_point: make test-controller
-    - gate_id: reconcile-safety
-      entry_point: make test-unit
-    - gate_id: engineering-discipline-posture
-      entry_point: make lint
-    - gate_id: source-level-security-scan
-      entry_point: make security
-    - gate_id: dependency-vulnerability-scan
-      entry_point: make vulncheck
-    - gate_id: coverage-non-regression
-      entry_point: make check-coverage
+    - gate_id: update-delta-correctness
+      entry_point: make test-controller
     - gate_id: race-safety
       entry_point: make test-race
+    - gate_id: cluster-lifecycle-behavior
+      entry_point: make test-e2e-ha
+    - gate_id: cluster-state-assertions
+      entry_point: make test-e2e-ha
     - gate_id: install-smoke
       entry_point: make test-e2e
     - gate_id: upgrade-smoke
       entry_point: make test-e2e
+    - gate_id: restart-recovery-behavior
+      entry_point: make test-e2e-ha
     - gate_id: end-to-end-behavior
       entry_point: make test-e2e
+    - gate_id: engineering-discipline-posture
+      entry_point: make lint
     - gate_id: service-round-trip
       entry_point: make test-lifecycle
-    - gate_id: fault-injection-ha-pitr
-      entry_point: make test-e2e-ha
     - gate_id: delivery-manifest-consistency
       entry_point: make verify-release TAG=v0.7.0-rc.1
   claimed_gate_workflows: []
@@ -207,7 +215,6 @@ suites:
     prerequisites:
       - Docker
       - Kind
-    venue: hosted
   - id: tryout-provisioning
     title: Terzo provisioning and semantic query smoke
     type: smoke
@@ -226,7 +233,6 @@ suites:
       - A local or published Terzo image (ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12)
       - Docker
       - Kind
-    venue: hosted
   - id: semantic-terzo-e2e
     title: Real Terzo client lifecycle
     type: lifecycle_e2e
@@ -254,7 +260,6 @@ suites:
       - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
-    venue: hosted
   - id: upgrade-smoke
     title: Stateful Terzo upgrade smoke
     type: upgrade_migration
@@ -278,7 +283,6 @@ suites:
       - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
-    venue: hosted
   - id: rollback-smoke
     title: Stateful Terzo rollback smoke
     type: upgrade_migration
@@ -302,14 +306,13 @@ suites:
       - Local Terzo image ghcr.io/fischerjulian/terzo:latest@sha256:3c198ac36e8837aa1622abe734d1a66b1dfc94eb43f1b5c5599804c70b1d1f12
       - Docker
       - Kind
-    venue: hosted
   - id: lifecycle-contract
     title: DS-31/DS-32 lifecycle entry-point contract and negative-path probes
     type: unit
     layer: L1_unit
     purpose: Verify scripts/lifecycle.sh and staged dist/lifecycle.sh shebang, POSIX sh syntax, all seven DS-31 lifecycle verbs (install, upgrade, rollback, uninstall, health, diagnostics, service-round-trip), schema-v4 service-round-trip.json output, offline cosign verify-blob --offline=true invocation, and six negative-path rejections (bad verb, forbidden --previous-dir flag, missing flag, invalid infrastructure file, uninstall with live instances, tampered install.yaml digest).
-    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.122.0 five-input invocation contract and offline digest/signature verification rules without extra host tools."
-    does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by the hosted service-round-trip suite).
+    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.123.0 five-input invocation contract and offline digest/signature verification rules without extra host tools."
+    does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by the service-round-trip suite).
     command: make test-lifecycle
     cadence: local
     required_for_claims:
@@ -359,7 +362,6 @@ suites:
       - Verified release assets directory containing release-manifest.yaml, install.yaml, image-pin.terzo-operator.txt, and lifecycle.sh
       - Published or loaded Terzo operand image
       - "Host tool: openssl 1.1+ (ephemeral self-signed TLS Secret for SRT Flight SQL listener)"
-    venue: hosted
   - id: ha-pitr-chaos-e2e
     title: 4-Node Multi-AZ Kind HA, Flight SQL, Network-Partition, Node-Loss & Live S3 PITR E2E (UC-CHA / UC-PITR)
     type: fault_injection
@@ -378,7 +380,9 @@ suites:
       - terzo.pitr
       - terzo.health
     quality_gate_refs:
-      - fault-injection-ha-pitr
+      - cluster-lifecycle-behavior
+      - cluster-state-assertions
+      - restart-recovery-behavior
       - end-to-end-behavior
     included_in_primary_command: false
     evidence_output: Ginkgo 4-node Multi-AZ HA/Chaos/PITR E2E output plus measured RPO/RTO timings recorded in docs/ha-contract.md
@@ -393,7 +397,6 @@ suites:
       - Local Terzo image built from Plan 0004 Phases 7.1-7.5 (ghcr.io/fischerjulian/terzo:latest)
       - Docker (with fs.inotify.max_user_instances >= 512 for 4-node Kind)
       - Kind
-    venue: hosted
   - id: engine-ha-pitr-chaos
     title: Companion Terzo Rust Engine HA, Partition Fencing, Scaling & PITR Chaos Suites (CHA-10)
     type: fault_injection
@@ -413,4 +416,3 @@ suites:
     evidence_output: Cargo test output across ha_chaos (6/6), phase7_5_pitr (2/2), ha_flight (1/1), phase7_4_scaling (3/3), and pitr_cli (1/1)
     prerequisites:
       - Companion ../terzo workspace and Rust toolchain
-    venue: hosted

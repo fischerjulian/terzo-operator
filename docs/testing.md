@@ -57,14 +57,14 @@ make verify-release TAG=v0.7.0-rc.1
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
-pinned `v0.122.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
+pinned `v0.123.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
 exists, explicitly declares `submodule..datasmithos.path = .datasmithos` and a
 non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
 `.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-25__po-to-devctl.yaml`) are non-empty and agree on the exact
-token `v0.122.0` with zero stale, unprefixed, pre-release/build-metadata
+`handoffs/slice-26__po-to-devctl.yaml`) are non-empty and agree on the exact
+token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
 `#!/bin/sh` shebang and syntax of `scripts/lifecycle.sh`, exact staged parity
@@ -75,10 +75,12 @@ and six negative-path rejections.
 or manifests, and then invokes `make test-lifecycle` and `make verify-pin-integrity`.
 `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` validates
-the DataSmithOS `v0.122.0` schema-v2 `release-manifest.yaml` (`RELEASE_MANIFEST`)
-against `dist/install.yaml`, `dist/lifecycle.sh`, `dist/image-pin.terzo-operator.txt`,
-and `evidence/slice-25/bundle.yaml`, enforces all seven `DS-31` lifecycle verbs
-and `platform_digests` parity in `dist/image-pin.terzo-operator.txt`, checks
+the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
+version 2 for historical tags and schema version 3 with `DS-33` `recovery:` for
+new releases) via the portable Go verifier `hack/verify-release` (no PyYAML
+dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
+`dist/image-pin.terzo-operator.txt`, and `evidence/slice-25/bundle.yaml`,
+enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
 `kubectl apply --dry-run=client` when a cluster is reachable. An unrun security

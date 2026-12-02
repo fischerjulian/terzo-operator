@@ -1,0 +1,75 @@
+problem_statement: >
+  Following slice-25, six feature and test commits landed Shared-Nothing Raft HA
+  (UC-CHA), elastic darray compute workers (spec.workers), optional Terzo Studio
+  (spec.studio), Standby-only off-cluster DR archiving and Point-in-Time
+  Recovery (UC-PITR), the CHA-11/CHA-12 HA behavior contract (docs/ha-contract.md),
+  and a live 4-node Multi-AZ Kind fault-injection E2E suite (make test-e2e-ha)
+  outside a tracked slice. Additionally, the conformance re-check surfaced
+  upstream DataSmithOS v0.123.0 (DS-33 to DS-38), five missing catalog gate_id
+  entries and inaccurate venue: hosted tags in .datasmith/test-manifest.yaml, a
+  stale canon_update workflow pointer in .datasmith/repo-layout.yaml, and a
+  host PyYAML dependency in make verify-release.
+execution_goal: >
+  Advance the DataSmithOS canon pin to v0.123.0 across the .datasmithos gitlink
+  and all nine active PIN_SURFACES; record the DS-33..DS-38 canon-delta
+  dispositions; complete .datasmith/test-manifest.yaml with all required
+  operator-sdk-go-v1 catalog gate_id slugs (buildability, update-delta-correctness,
+  cluster-lifecycle-behavior, cluster-state-assertions, restart-recovery-behavior)
+  and remove inaccurate hosted venue tags while GitHub Actions remains disabled;
+  remove the dangling canon_update workflow reference from .datasmith/repo-layout.yaml
+  and .datasmith/layout.yaml; replace the PyYAML snippet in make verify-release
+  with a portable Go verifier (hack/verify-release) supporting schema v2 and v3;
+  close all post-slice-25 HA/Workers/Studio/PITR/Multi-AZ chaos work in
+  evidence/slice-26/bundle.yaml; and record a fresh committed-tree DataSmithOS
+  v0.123.0 conformance review under docs/compliance/records/.
+value_or_priority_signal: >
+  Restores canon currency (D6 = 1.00 at DataSmithOS v0.123.0), closes M3 catalog
+  completeness across all clustered and controller gate slugs, eliminates
+  host-specific PyYAML verifier breakage, preserves honest local-execution
+  disclosures, and captures full schema-v4 evidence for UC-CHA (CHA-1..12) and
+  UC-PITR (PITR-1..9).
+acceptance_intent: >
+  All nine active PIN_SURFACES agree on DataSmithOS v0.123.0 and pass make
+  verify-pin-integrity; go mod tidy, make fmt-check, vet, lint, security,
+  vulncheck, test-lifecycle, check-coverage, test-controller, test-race,
+  verify-generated, and build pass with zero findings; hack/verify-release
+  validates release-manifest.yaml and dist/ digests without PyYAML;
+  .agentsmith/plan.md and evidence/slice-26/bundle.yaml close slice-26 with
+  verdict: PASS; and docs/compliance/records/2026-12-03-<short-commit>.yaml
+  measures strictly the committed slice-26 tree.
+scope_boundaries:
+  - Do not push git commits, push container images, create tags, publish GitHub Releases, or re-enable GitHub Actions workflows without explicit user approval.
+  - Do not mutate existing release artifacts (dist/*, release-manifest.yaml) for published tag v0.7.0-rc.1; DS-33..DS-38 schema-v3 release-manifest updates apply to the next release cut.
+  - Measure the conformance record strictly against the committed slice-26 tree after committing slice-26.
+sequencing_constraints:
+  - Commit slice-26 (including .datasmithos gitlink at v0.123.0, updated governance surfaces, hack/verify-release, and evidence/slice-26/bundle.yaml) before computing and committing docs/compliance/records/2026-12-03-<short-commit>.yaml.
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - docs/ha-contract.md
+  - docs/testing.md
+  - docs/decision-log.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - Makefile
+escalation_triggers:
+  - Ask the user before cutting a new release tag, updating dist/ for v0.8.0-rc.1, pushing to GitHub, or re-enabling GitHub Actions workflows.
+autonomy_mode: assisted
+engagement_mode: brownfield

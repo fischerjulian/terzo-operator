@@ -1,7 +1,7 @@
 kind: data_service_use_case_tree
 version: 1
 datasmithos:
-  release_ref: v0.122.0
+  release_ref: v0.123.0
   standard_use_case_catalog: use-cases/standard/
   schema_ref: schemas/canon/data-service-use-case-tree.yaml
 service:
@@ -11,9 +11,9 @@ service:
   owning_team: product-team-uno
   service_class: development
 review_state:
-  last_reviewed_at: "2026-12-02"
+  last_reviewed_at: "2026-12-03"
   last_reviewed_by: po
-  review_reason: release-v0.7.0-rc.1
+  review_reason: slice-26-v0.123.0-conformance
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.7.0-rc.1

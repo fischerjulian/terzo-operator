@@ -3,9 +3,9 @@ audience: agent
 type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
-applies_to_version: v0.7.0-rc.1
-applies_to_canon_version: v0.122.0
-last_reviewed: "2026-12-02"
+applies_to_version: v0.8.0-dev
+applies_to_canon_version: v0.123.0
+last_reviewed: "2026-12-03"
 engagement_mode: brownfield
 autonomy_mode: assisted
 size_budget_bytes: 32768
@@ -15,7 +15,7 @@ size_budget_bytes: 32768
 
 ## Operating canon
 
-This repository is operated under DataSmithOS v0.122.0. Engagement mode is
+This repository is operated under DataSmithOS v0.123.0. Engagement mode is
 `brownfield`; autonomy mode is `assisted`. Read every file listed below before
 the first task step. This is the neutral instruction core for every runtime.
 
@@ -49,17 +49,17 @@ tag creation, and release publication require human approval per action.
 - `cmd/`: controller-manager entry point.
 - `config/`: kustomize install source. `config/crd/bases/` and
   `config/rbac/role.yaml` are generated; never hand-edit them.
-- `test/e2e/`: isolated Kind install smoke tests.
+- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`) and 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`).
 - `tryout/`: disposable local sandbox, not a supported production environment.
 - `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
   (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
   (`.datasmith/repo-layout.yaml` and `.datasmith/layout.yaml`).
-- `docs/`: architecture, API, test guidance, and compliance records
+- `docs/`: architecture, HA behavior contract (`docs/ha-contract.md`), API, test guidance, and compliance records
   (`docs/compliance/records/`).
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
 - `handoffs/`: schema-conformant `po`/`devctl` role handoffs.
 - `scripts/`: source `kind: lifecycle` entry point (`scripts/lifecycle.sh`, staged to `dist/lifecycle.sh`) and contract tests (`scripts/test-lifecycle.sh`).
-- `.datasmithos/`: read-only DataSmithOS v0.122.0 git submodule.
+- `.datasmithos/`: read-only DataSmithOS v0.123.0 git submodule.
 - `dist/`: generated release artifacts; do not hand-edit.
 
 Planning intent authority is `.datasmith/use-case-tree.yaml` (and
@@ -112,6 +112,7 @@ Run the cheapest relevant checks first:
 | Controller envtest | `make test-controller` |
 | Static checks | `make vet lint` |
 | Generated drift and pin integrity | `make verify-generated` / `make verify-pin-integrity` |
+| Multi-AZ HA, Chaos & S3 PITR E2E | `make test-e2e-ha` |
 | Disposable cluster smoke | `make tryout-up && make tryout-test` |
 | Teardown | `make tryout-down` |
 
@@ -156,8 +157,9 @@ be digest-pinned in the rendered install artifact.
 - Writing `.status` without `retry.RetryOnConflict`.
 - Returning success while an internal timer is the only future wake-up source.
 - Reading or logging Secret values beyond the prerequisite key check.
-- Claiming HA, backup, restore, authentication generation, or a published Terzo
-  image when the use-case tree says the capability is deferred or partial.
+- Claiming any capability (`UC-CSB`, `UC-SBK`, `UC-DR`, `UC-FCM`, `UC-MWM`,
+  generated credentials, external CA issuance, or a published image) when the
+  use-case tree says the capability is deferred or partial.
 
 ## 8. Try-it sandbox pointer
 

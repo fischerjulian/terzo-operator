@@ -394,6 +394,157 @@ spec:
                 - message: storage is immutable in v1alpha1; create a new Terzo instance
                     to change it
                   rule: self == oldSelf
+              studio:
+                description: |-
+                  Studio configures an optional standalone Terzo Studio browser workbench
+                  Deployment and Service connecting over Arrow Flight SQL.
+                properties:
+                  enabled:
+                    default: false
+                    description: |-
+                      Enabled deploys the Terzo Studio Deployment and Service when true, or
+                      cleanly removes owned Studio resources when false.
+                    type: boolean
+                  image:
+                    description: |-
+                      Image is a Terzo Studio container image built from Dockerfile.studio.
+                      Required when enabled is true. Pin a digest for production.
+                    type: string
+                  llm:
+                    description: LLM configures optional server-side AI query assistance.
+                    properties:
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing provider API key env vars
+                          (e.g. TERZO_LLM_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY)
+                          injected server-side via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the LLM API base URL (e.g.
+                          an in-cluster Ollama or vLLM Service).
+                        type: string
+                      model:
+                        description: Model overrides the default model identifier
+                          for the chosen provider.
+                        type: string
+                      provider:
+                        default: offline
+                        description: |-
+                          Provider selects the AI backend: offline (default deterministic mode),
+                          gemini, openai, anthropic, ollama, or openai-compatible.
+                        enum:
+                        - offline
+                        - gemini
+                        - openai
+                        - anthropic
+                        - ollama
+                        - openai-compatible
+                        type: string
+                    type: object
+                  maxRows:
+                    description: MaxRows configures the browser row-cap guardrail
+                      per query (0 = unlimited).
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  port:
+                    default: 8080
+                    description: Port is the HTTP port served by terzo-studio.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                  readOnly:
+                    description: 'ReadOnly enforces the BFF read-only mutation gate
+                      when true (default: true).'
+                    type: boolean
+                  resources:
+                    description: Resources declares optional CPU and memory requests/limits
+                      for Studio Pods.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                  service:
+                    description: Service configures the Studio Kubernetes Service
+                      (ClusterIP default).
+                    properties:
+                      type:
+                        default: ClusterIP
+                        description: Type controls how clients reach the instance.
+                        enum:
+                        - ClusterIP
+                        - NodePort
+                        - LoadBalancer
+                        type: string
+                    type: object
+                  targetEndpoint:
+                    default: auto
+                    description: |-
+                      TargetEndpoint selects which Arrow Flight SQL endpoint Studio connects to:
+                      auto (default: <name>-ro read endpoint when readReplicas > 0 or HA enabled,
+                      else primary <name>), primary, or replica.
+                    enum:
+                    - auto
+                    - primary
+                    - replica
+                    type: string
+                required:
+                - enabled
+                type: object
               suspended:
                 default: false
                 description: |-
@@ -610,6 +761,14 @@ spec:
                 items:
                   type: string
                 type: array
+              studioEndpoint:
+                description: StudioEndpoint is the in-cluster HTTP URL of Terzo Studio
+                  when spec.studio.enabled is true.
+                type: string
+              studioReady:
+                description: StudioReady reports true when the owned Terzo Studio
+                  Deployment has at least one ready Pod.
+                type: boolean
               syncDegraded:
                 description: SyncDegraded reports true when best-effort sync policy
                   is temporarily degraded to async.

@@ -183,7 +183,7 @@ func (r *TerzoReconciler) desiredWorkersDeployment(instance *databasev1alpha1.Te
 	}
 
 	return &appsv1.Deployment{
-		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: "Deployment"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: kindDeployment},
 		ObjectMeta: metav1.ObjectMeta{Name: workersDeploymentName(instance), Namespace: instance.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,

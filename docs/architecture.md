@@ -64,13 +64,25 @@ removed (`T-0003`). When `spec.objectStore` is configured, the primary passes
 `--role primary --object-store <url> --cache-dir /tmp/terzo-cache`, and when
 `spec.readReplicas > 0`, the controller reconciles a stateless read-replica
 `Deployment` (`<name>-ro`, `--role replica`) and read-only `Service` (`<name>-ro`).
-When `usersSecretName`, `tlsSecretName`, or `objectStore.credentialsSecretName`
-is set, after validating non-empty required keys (`users.txt`, `tls.crt`,
-`tls.key`), `TerzoReconciler` computes a deterministic metadata-only SHA-256 hex
-digest over the referenced `Secret` metadata (`Name`, `UID`, `ResourceVersion`)
-without hashing `Secret` data bytes and writes it to the Pod template annotation
-`database.terzo.io/secret-hash` so in-place Secret rotations trigger an
-automatic rollout.
+When `usersSecretName`, `tlsSecretName`, `objectStore.credentialsSecretName`,
+or `studio.llm.credentialsSecretName` is set, after validating non-empty
+required keys (`users.txt`, `tls.crt`, `tls.key`, and at least one non-empty
+LLM credential key), `TerzoReconciler` computes a deterministic metadata-only
+SHA-256 hex digest over the referenced `Secret` metadata (`Name`, `UID`,
+`ResourceVersion`) without hashing `Secret` data bytes and writes it to the Pod
+template annotation `database.terzo.io/secret-hash` so in-place Secret
+rotations trigger an automatic rollout.
+
+When `spec.studio.enabled` is true, `TerzoReconciler` reconciles an owned
+restricted non-root `Deployment` (`<name>-studio`) and `Service`
+(`<name>-studio`) running the standalone `terzo-studio` browser workbench and
+AI BFF against the cluster's Arrow Flight SQL endpoint (`<name>-ro` by default
+when read replicas or HA are enabled, otherwise primary `<name>`). When
+`spec.tlsSecretName` is set, only the public `tls.crt` key is projected into
+`<name>-studio` for `--tls-ca` verification; neither `tls.key` nor `users.txt`
+is ever mounted into Studio Pods. Suspending the `Terzo` CR scales
+`<name>-studio` to `0`, and disabling `spec.studio` cleanly deletes the owned
+Studio Deployment and Service.
 
 The readiness chain is:
 

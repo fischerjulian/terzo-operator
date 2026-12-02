@@ -231,6 +231,11 @@ default, or `Delete` when explicitly configured).
   operator reconciles a stateless read-replica `Deployment` and `<name>-ro`
   `Service` serving read-only Arrow Flight SQL from shared `object_store`
   snapshots and a local NVMe cache.
+- When `spec.studio.enabled` is true, the operator reconciles an optional
+  standalone `terzo-studio` browser UI and AI BFF `Deployment` and `Service`
+  (`<name>-studio`, read-only by default, restricted PSS non-root, mounting only
+  `tls.crt` when Flight TLS is enabled and never mounting `tls.key` or
+  `users.txt`) and reports `status.studioEndpoint` and `status.studioReady`.
 - Default resource requests are `100m` CPU and `256Mi` memory; limits are `1`
   CPU and `1Gi` memory. Values supplied in the CR override these defaults.
 - The Terzo workload and backup/restore Job containers run as UID/GID `65532`,

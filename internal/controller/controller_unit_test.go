@@ -122,6 +122,7 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoHA3PodLifecycleFailoverAndUpgrade_UC_CHA", testUnitHA3PodLifecycleFailoverAndUpgrade)
 	t.Run("TerzoHA2DataPlusWitnessSuspendAndValidation_UC_CHA", testUnitHA2DataPlusWitnessSuspendAndValidation)
 	t.Run("TerzoElasticWorkersPool", testUnitTerzoElasticWorkers)
+	t.Run("TerzoStudioLifecycleAndSecurity", testUnitTerzoStudioLifecycleAndSecurity)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)

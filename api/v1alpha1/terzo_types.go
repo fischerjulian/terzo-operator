@@ -199,6 +199,82 @@ type TerzoWorkersSpec struct {
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
+// TerzoStudioLLMSpec configures the optional server-side AI query builder and
+// plan analyzer inside Terzo Studio. Provider API keys live strictly in the
+// referenced Secret and are never exposed to browser clients.
+type TerzoStudioLLMSpec struct {
+	// Provider selects the AI backend: offline (default deterministic mode),
+	// gemini, openai, anthropic, ollama, or openai-compatible.
+	// +kubebuilder:validation:Enum=offline;gemini;openai;anthropic;ollama;openai-compatible
+	// +kubebuilder:default:=offline
+	// +optional
+	Provider string `json:"provider,omitempty"`
+
+	// Model overrides the default model identifier for the chosen provider.
+	// +optional
+	Model string `json:"model,omitempty"`
+
+	// Endpoint overrides the LLM API base URL (e.g. an in-cluster Ollama or vLLM Service).
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// CredentialsSecretName references a Secret containing provider API key env vars
+	// (e.g. TERZO_LLM_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY)
+	// injected server-side via envFrom.
+	// +optional
+	CredentialsSecretName string `json:"credentialsSecretName,omitempty"`
+}
+
+// TerzoStudioSpec configures the optional standalone Terzo Studio browser UI
+// Deployment (<name>-studio) and Service (<name>-studio) speaking Arrow Flight SQL.
+type TerzoStudioSpec struct {
+	// Enabled deploys the Terzo Studio Deployment and Service when true, or
+	// cleanly removes owned Studio resources when false.
+	// +kubebuilder:default:=false
+	Enabled bool `json:"enabled"`
+
+	// Image is a Terzo Studio container image built from Dockerfile.studio.
+	// Required when enabled is true. Pin a digest for production.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// Port is the HTTP port served by terzo-studio.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +kubebuilder:default:=8080
+	// +optional
+	Port int32 `json:"port,omitempty"`
+
+	// Service configures the Studio Kubernetes Service (ClusterIP default).
+	// +optional
+	Service TerzoServiceSpec `json:"service,omitempty"`
+
+	// TargetEndpoint selects which Arrow Flight SQL endpoint Studio connects to:
+	// auto (default: <name>-ro read endpoint when readReplicas > 0 or HA enabled,
+	// else primary <name>), primary, or replica.
+	// +kubebuilder:validation:Enum=auto;primary;replica
+	// +kubebuilder:default:=auto
+	// +optional
+	TargetEndpoint string `json:"targetEndpoint,omitempty"`
+
+	// ReadOnly enforces the BFF read-only mutation gate when true (default: true).
+	// +optional
+	ReadOnly *bool `json:"readOnly,omitempty"`
+
+	// MaxRows configures the browser row-cap guardrail per query (0 = unlimited).
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MaxRows *int32 `json:"maxRows,omitempty"`
+
+	// LLM configures optional server-side AI query assistance.
+	// +optional
+	LLM *TerzoStudioLLMSpec `json:"llm,omitempty"`
+
+	// Resources declares optional CPU and memory requests/limits for Studio Pods.
+	// +optional
+	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -266,6 +342,11 @@ type TerzoSpec struct {
 	// worker Pods discovered automatically via headless DNS (`--workers-dns`).
 	// +optional
 	Workers *TerzoWorkersSpec `json:"workers,omitempty"`
+
+	// Studio configures an optional standalone Terzo Studio browser workbench
+	// Deployment and Service connecting over Arrow Flight SQL.
+	// +optional
+	Studio *TerzoStudioSpec `json:"studio,omitempty"`
 }
 
 // TerzoStatus defines the observed state of Terzo.
@@ -316,6 +397,12 @@ type TerzoStatus struct {
 
 	// ReadyWorkers is the number of ready stateless distributed worker Pods.
 	ReadyWorkers int32 `json:"readyWorkers,omitempty"`
+
+	// StudioEndpoint is the in-cluster HTTP URL of Terzo Studio when spec.studio.enabled is true.
+	StudioEndpoint string `json:"studioEndpoint,omitempty"`
+
+	// StudioReady reports true when the owned Terzo Studio Deployment has at least one ready Pod.
+	StudioReady bool `json:"studioReady,omitempty"`
 }
 
 // +kubebuilder:object:root=true

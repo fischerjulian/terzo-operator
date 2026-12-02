@@ -64,6 +64,7 @@ const (
 	tlsMountPath                   = "/etc/terzo/tls"
 	appsV1APIVersion               = "apps/v1"
 	kindService                    = "Service"
+	kindDeployment                 = "Deployment"
 	flagDBDir                      = "--db-dir"
 	flagFlight                     = "--flight"
 	flightPortName                 = "flight"
@@ -136,6 +137,10 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	studioReady, err := r.observeStudioReady(ctx, instance)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 
 	statefulSet := &appsv1.StatefulSet{}
 	if err := r.Get(ctx, req.NamespacedName, statefulSet); err != nil {
@@ -162,7 +167,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 
 	ready := r.isWorkloadReady(instance, statefulSet, witnessReady, obs)
 	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == instance.Spec.Image
-	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, ready, obs); err != nil {
+	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, studioReady, ready, obs); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -188,6 +193,10 @@ func (r *TerzoReconciler) checkPrerequisites(ctx context.Context, key types.Name
 	}
 	if haErr := validateHASpec(instance); haErr != "" {
 		res, err := r.blockPrerequisite(ctx, key, instance, haErr)
+		return "", res, err
+	}
+	if studioErr := validateStudioSpec(instance); studioErr != "" {
+		res, err := r.blockPrerequisite(ctx, key, instance, studioErr)
 		return "", res, err
 	}
 	secretHash, err := r.validateReferencedSecrets(ctx, instance)
@@ -224,6 +233,12 @@ func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *d
 			r.desiredWorkersDeployment(instance, secretHash),
 		)
 	}
+	if isStudioEnabled(instance) {
+		resources = append(resources,
+			r.desiredStudioService(instance),
+			r.desiredStudioDeployment(instance, secretHash),
+		)
+	}
 	for _, object := range resources {
 		if err := controllerutil.SetControllerReference(instance, object, r.Scheme); err != nil {
 			return fmt.Errorf("set owner reference on %T: %w", object, err)
@@ -235,6 +250,11 @@ func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *d
 		if err := r.Apply(ctx, applyConfiguration, client.ForceOwnership, client.FieldOwner(fieldOwner)); err != nil {
 			r.event(instance, corev1.EventTypeWarning, "ApplyFailed", err.Error())
 			return fmt.Errorf("apply %T %s/%s: %w", object, object.GetNamespace(), object.GetName(), err)
+		}
+	}
+	if !isStudioEnabled(instance) {
+		if err := r.cleanupDisabledStudio(ctx, instance); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -380,24 +400,26 @@ func isStatefulSetSuspended(statefulSet *appsv1.StatefulSet) bool {
 }
 
 func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instance *databasev1alpha1.Terzo) (string, error) {
-	checks := []struct {
-		name string
-		keys []string
-	}{
+	type secretCheck struct {
+		name              string
+		keys              []string
+		requireAnyNonZero bool
+	}
+	checks := []secretCheck{
 		{name: instance.Spec.UsersSecretName, keys: []string{usersSecretKey}},
 		{name: instance.Spec.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey}},
 	}
 	if instance.Spec.ObjectStore != nil && instance.Spec.ObjectStore.CredentialsSecretName != "" {
-		checks = append(checks, struct {
-			name string
-			keys []string
-		}{name: instance.Spec.ObjectStore.CredentialsSecretName})
+		checks = append(checks, secretCheck{name: instance.Spec.ObjectStore.CredentialsSecretName})
 	}
 	if isHAEnabled(instance) && instance.Spec.HighAvailability.TLSSecretName != "" {
-		checks = append(checks, struct {
-			name string
-			keys []string
-		}{name: instance.Spec.HighAvailability.TLSSecretName, keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey, haCACertKey}})
+		checks = append(checks, secretCheck{
+			name: instance.Spec.HighAvailability.TLSSecretName,
+			keys: []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey, haCACertKey},
+		})
+	}
+	if studioSecret := studioLLMCredentialsSecretName(instance); studioSecret != "" {
+		checks = append(checks, secretCheck{name: studioSecret, requireAnyNonZero: true})
 	}
 
 	hasher := sha256.New()
@@ -418,6 +440,18 @@ func (r *TerzoReconciler) validateReferencedSecrets(ctx context.Context, instanc
 		for _, requiredKey := range check.keys {
 			if len(secret.Data[requiredKey]) == 0 {
 				return "", fmt.Errorf("secret %s must contain non-empty key %s", check.name, requiredKey)
+			}
+		}
+		if check.requireAnyNonZero {
+			hasValue := false
+			for _, val := range secret.Data {
+				if len(val) > 0 {
+					hasValue = true
+					break
+				}
+			}
+			if !hasValue {
+				return "", fmt.Errorf("secret %s must contain at least one non-empty credential key", check.name)
 			}
 		}
 		for _, part := range []string{secret.Name, string(secret.UID), secret.ResourceVersion} {
@@ -728,7 +762,7 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 	}
 
 	return &appsv1.Deployment{
-		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: "Deployment"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: appsV1APIVersion, Kind: kindDeployment},
 		ObjectMeta: metav1.ObjectMeta{Name: readReplicaName(instance), Namespace: instance.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
@@ -782,6 +816,8 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 		status.ReadyReadReplicas = readyReadReplicas
 		status.ReadyWorkers = readyWorkers
 		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
+		status.StudioEndpoint = studioEndpoint(instance)
+		status.StudioReady = false
 		if status.EffectiveImage == "" {
 			status.EffectiveImage = instance.Spec.Image
 		}
@@ -801,7 +837,7 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 	})
 }
 
-func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, ready bool, obs haObservedState) error {
+func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, studioReady, ready bool, obs haObservedState) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
@@ -811,6 +847,8 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 		status.ServiceName = instance.Name
 		status.FlightEndpoint = fmt.Sprintf("%s://%s.%s.svc:%d", flightScheme(instance), instance.Name, instance.Namespace, flightPort)
 		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
+		status.StudioEndpoint = studioEndpoint(instance)
+		status.StudioReady = studioReady
 		if isHAEnabled(instance) {
 			status.PrimaryPod = obs.primaryPod
 			status.Epoch = obs.epoch
@@ -917,7 +955,8 @@ func (r *TerzoReconciler) requestsForSecret(ctx context.Context, object client.O
 		if instance.Spec.HighAvailability != nil {
 			haTLSSecret = instance.Spec.HighAvailability.TLSSecretName
 		}
-		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name || haTLSSecret == secret.Name {
+		studioSecret := studioLLMCredentialsSecretName(instance)
+		if instance.Spec.UsersSecretName == secret.Name || instance.Spec.TLSSecretName == secret.Name || objSecret == secret.Name || haTLSSecret == secret.Name || studioSecret == secret.Name {
 			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(instance)})
 		}
 	}

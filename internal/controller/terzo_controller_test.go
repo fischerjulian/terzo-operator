@@ -990,6 +990,115 @@ var _ = Describe("Terzo Controller", func() {
 		Expect(k8sClient.Delete(ctx, pod1)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
 	})
+
+	It("reconciles optional Terzo Studio Deployment and Service with TLS CA-only mount, suspend, and clean disablement", func() {
+		key := types.NamespacedName{Name: "envtest-studio", Namespace: testNamespace}
+		tlsSecret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-studio-tls", Namespace: testNamespace},
+			Data: map[string][]byte{
+				corev1.TLSCertKey:       []byte("-----BEGIN CERTIFICATE-----\nCERT\n-----END CERTIFICATE-----\n"),
+				corev1.TLSPrivateKeyKey: []byte("-----BEGIN PRIVATE KEY-----\nKEY\n-----END PRIVATE KEY-----\n"),
+			},
+		}
+		usersSecret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-studio-users", Namespace: testNamespace},
+			Data:       map[string][]byte{usersSecretKey: []byte("admin:hash")},
+		}
+		llmSecret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "envtest-studio-llm", Namespace: testNamespace},
+			Data:       map[string][]byte{"TERZO_LLM_API_KEY": []byte("test-key-v1")},
+		}
+		Expect(k8sClient.Create(ctx, tlsSecret)).To(Succeed())
+		Expect(k8sClient.Create(ctx, usersSecret)).To(Succeed())
+		Expect(k8sClient.Create(ctx, llmSecret)).To(Succeed())
+
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image:           testTerzoImage,
+				UsersSecretName: usersSecret.Name,
+				TLSSecretName:   tlsSecret.Name,
+				Studio: &databasev1alpha1.TerzoStudioSpec{
+					Enabled: true,
+					Image:   "ghcr.io/fischerjulian/terzo-studio:v1",
+					LLM: &databasev1alpha1.TerzoStudioLLMSpec{
+						Provider:              "gemini",
+						CredentialsSecretName: llmSecret.Name,
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		reconciler := &TerzoReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		studioSvc := &corev1.Service{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: studioServiceName(instance), Namespace: testNamespace}, studioSvc)).To(Succeed())
+		Expect(studioSvc.Spec.Ports).To(HaveLen(1))
+		Expect(studioSvc.Spec.Ports[0].Port).To(Equal(int32(8080)))
+
+		studioDep := &appsv1.Deployment{}
+		studioDepKey := types.NamespacedName{Name: studioDeploymentName(instance), Namespace: testNamespace}
+		Expect(k8sClient.Get(ctx, studioDepKey, studioDep)).To(Succeed())
+		Expect(*studioDep.Spec.Replicas).To(Equal(int32(1)))
+		Expect(studioDep.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+			"--flight", "grpc+tls://envtest-studio.default.svc:50051",
+			"--read-only",
+			"--tls-ca", "/etc/terzo/tls/tls.crt",
+			"--llm-provider", "gemini",
+		))
+		// Verify ONLY tls.crt is projected and users.txt is never mounted.
+		for _, v := range studioDep.Spec.Template.Spec.Volumes {
+			if v.Secret != nil {
+				Expect(v.Secret.SecretName).NotTo(Equal(usersSecret.Name))
+				if v.Secret.SecretName == tlsSecret.Name {
+					Expect(v.Secret.Items).To(ConsistOf(corev1.KeyToPath{Key: corev1.TLSCertKey, Path: corev1.TLSCertKey}))
+				}
+			}
+		}
+
+		// Mark StatefulSet and Studio Deployment ready and check status.
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		sts.Status.ObservedGeneration = sts.Generation
+		sts.Status.Replicas = 1
+		sts.Status.ReadyReplicas = 1
+		sts.Status.CurrentReplicas = 1
+		Expect(k8sClient.Status().Update(ctx, sts)).To(Succeed())
+
+		studioDep.Status.ObservedGeneration = studioDep.Generation
+		studioDep.Status.Replicas = 1
+		studioDep.Status.ReadyReplicas = 1
+		Expect(k8sClient.Status().Update(ctx, studioDep)).To(Succeed())
+
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		current := &databasev1alpha1.Terzo{}
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.StudioReady).To(BeTrue())
+		Expect(current.Status.StudioEndpoint).To(Equal("http://envtest-studio-studio.default.svc:8080"))
+
+		// Disable spec.studio -> owned Deployment and Service are deleted cleanly.
+		current.Spec.Studio.Enabled = false
+		Expect(k8sClient.Update(ctx, current)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, studioDepKey, &appsv1.Deployment{}))).To(BeTrue())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: studioServiceName(instance), Namespace: testNamespace}, &corev1.Service{}))).To(BeTrue())
+
+		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
+		Expect(current.Status.StudioReady).To(BeFalse())
+		Expect(current.Status.StudioEndpoint).To(BeEmpty())
+
+		Expect(k8sClient.Delete(ctx, current)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, tlsSecret)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, usersSecret)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, llmSecret)).To(Succeed())
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {

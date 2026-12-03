@@ -523,19 +523,46 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-29/bundle.yaml
+      - evidence/slice-30/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
       path: use-cases/standard/maintenance-window-management.md
     title: Defer disruptive Terzo operations to declared maintenance windows
-    applicability: deferred
-    realization_status: absent
-    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.8.0-rc.1.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Disruptive instance changes wait for declared IANA-timezone maintenance windows unless explicitly or automatically overridden with a durable audit trail, while coordinating with scheduled backups.
     service_design: >
-      Spec updates (such as image changes or spec.suspended toggles) reconcile
-      immediately upon CR update; declarative maintenance-window scheduling and
-      deferral are deferred.
+      Terzo.spec.maintenanceWindow declares an opt-in recurring 5-field POSIX
+      cron schedule, explicit IANA timezone (validated against embedded
+      time/tzdata with DST-safe window calculation; MWM-1/MWM-2/MWM-10),
+      durationMinutes, optional blockScheduledBackups (default true; MWM-7), and
+      optional audited override (security-override or emergency-override;
+      MWM-4/MWM-5). When unset or disabled, status.maintenanceWindow discloses
+      effectiveSchedule="unrestricted (development default)" and windowOpen=true
+      (MWM-8). When enabled and closed, TerzoReconciler gates disruptive
+      StatefulSet mutations (image-upgrade, resource-change, secret-rotation,
+      configuration-change) while preserving Available=True and EffectiveImage
+      on the running image, publishing MaintenanceWindowOpen=False,
+      MaintenanceDeferred=True, pendingOperations with waitingSince, and
+      transition-only MaintenanceOperationDeferred Events (MWM-3/MWM-6). Initial
+      instance creation and spec.suspended toggles always bypass; one-shot
+      generation-scoped or secretHash-pinned operator overrides and automatic
+      security-overrides for TLS certificates expiring within 7 days dispatch
+      immediately and record deduplicated entries in overrideAuditTrail
+      (MWM-4/MWM-5). Window edits re-evaluate pending work non-disruptively
+      (MWM-9), and TerzoBackupScheduleReconciler defers due runs with
+      Reason=MaintenanceWindowActive while an open window blocks backups
+      (MWM-7).
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/maintenance_window.go
+      - internal/controller/terzo_controller.go
+      - internal/controller/terzobackupschedule_controller.go
+    evidence_refs:
+      - internal/controller/maintenance_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/maintenance_e2e_test.go
   - id: terzo.product-documentation
     canon_ref:
       code: UC-PD
@@ -559,7 +586,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-29/bundle.yaml
+      - evidence/slice-30/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -567,7 +594,7 @@ use_cases:
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
     realization_status: usable
-    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding & scheduled-backup E2E, and portable Go verify-release."
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding, scheduled-backup & maintenance-window E2E, and portable Go verify-release."
     service_design: >
       Delivered under the operator-sdk-go-v1 stack triplet with schema-v3
       release-manifest.yaml (DS-29..DS-35, DS-37, DS-38), dist/install.yaml,
@@ -587,7 +614,7 @@ use_cases:
       - dist/image-pin.terzo-operator.txt
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-29/bundle.yaml
+      - evidence/slice-30/bundle.yaml
 notes:
-  - External CA certificate issuance, multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), and maintenance windows (UC-MWM) remain deferred in v0.8.0-rc.1.
-  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).
+  - External CA certificate issuance, multi-site DR orchestration (UC-DR), and fork/clone/migration (UC-FCM) remain deferred in v0.8.0-rc.1.
+  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Maintenance Window E2E (make test-e2e-maintenance), live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).

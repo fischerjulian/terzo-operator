@@ -328,5 +328,17 @@ slices:
   tag: null
   completed_at: '2026-12-03T13:20:00Z'
   barrier_reason: null
+- id: slice-30
+  title: Declarative Maintenance Window Management (Terzo.spec.maintenanceWindow for
+    UC-MWM MWM-1..MWM-10), DST-Safe Deferral & Audited Security/Emergency Overrides,
+    TerzoBackupSchedule Multi-Source Coordination & Live Kind Maintenance E2E
+  status: done
+  handoff_id: slice-30__po-to-devctl
+  depends_on: slice-29
+  workspace_id: local-slice-30
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-03T14:40:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

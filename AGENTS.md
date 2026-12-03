@@ -49,7 +49,7 @@ tag creation, and release publication require human approval per action.
 - `cmd/`: controller-manager entry point.
 - `config/`: kustomize install source. `config/crd/bases/` and
   `config/rbac/role.yaml` are generated; never hand-edit them.
-- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`), live `UC-CSB`/`UC-DSB` Service Binding E2E (`make test-e2e-binding`), live `UC-SBK` Scheduled Backup E2E (`make test-e2e-scheduled-backup`), 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`), and two-cluster `DS-33` cluster-loss recovery drill (`make test-e2e-cluster-loss`).
+- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`), live `UC-CSB`/`UC-DSB` Service Binding E2E (`make test-e2e-binding`), live `UC-SBK` Scheduled Backup E2E (`make test-e2e-scheduled-backup`), live `UC-MWM` Maintenance Window E2E (`make test-e2e-maintenance`), 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`), and two-cluster `DS-33` cluster-loss recovery drill (`make test-e2e-cluster-loss`).
 - `tryout/`: disposable local sandbox, not a supported production environment.
 - `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
   (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
@@ -116,6 +116,7 @@ Run the cheapest relevant checks first:
 | Generated drift and pin integrity | `make verify-generated` / `make verify-pin-integrity` |
 | Live Service Binding E2E (`UC-CSB`/`UC-DSB`) | `make test-e2e-binding` |
 | Live Scheduled Backup E2E (`UC-SBK`) | `make test-e2e-scheduled-backup` |
+| Live Maintenance Window E2E (`UC-MWM`) | `make test-e2e-maintenance` |
 | Multi-AZ HA, Chaos & S3 PITR E2E | `make test-e2e-ha` |
 | Two-Cluster DS-33 Recovery Drill | `make test-e2e-cluster-loss` |
 | Disposable cluster smoke | `make tryout-up && make tryout-test` |
@@ -162,7 +163,7 @@ be digest-pinned in the rendered install artifact.
 - Writing `.status` without `retry.RetryOnConflict`.
 - Returning success while an internal timer is the only future wake-up source.
 - Reading or logging Secret values beyond the prerequisite key check and `TerzoBinding` managed-users composition (never log passwords, hashes, or connection strings).
-- Claiming any capability (`UC-DR`, `UC-FCM`, `UC-MWM`,
+- Claiming any capability (`UC-DR`, `UC-FCM`,
   external CA issuance, or a published image) when the
   use-case tree says the capability is deferred or partial.
 

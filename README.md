@@ -251,6 +251,37 @@ conditions `ScheduleActive`, `Fresh` (`NoSuccessfulBackupYet` / `BackupFresh` /
 deletes excess `TerzoBackup` CRs cleanly through `TerzoBackupReconciler`'s
 `DBK-2` active-restore guard so active restores are never disrupted.
 
+### Maintenance windows (`Terzo.spec.maintenanceWindow`, `UC-MWM`)
+
+Set `spec.maintenanceWindow` on a `Terzo` instance to defer disruptive rolling
+updates (`image-upgrade`, `resource-change`, `secret-rotation`,
+`configuration-change`) until a declared IANA-timezone window opens while
+keeping initial provisioning and `spec.suspended` toggles immediate:
+
+```yaml
+spec:
+  maintenanceWindow:
+    enabled: true
+    schedule: "0 2 * * 0" # Sundays 02:00 Europe/Berlin (DST-safe)
+    timeZone: "Europe/Berlin"
+    durationMinutes: 120
+    blockScheduledBackups: true # default: defer TerzoBackupSchedule while open
+```
+
+When `spec.maintenanceWindow` is unset or `enabled: false`,
+`status.maintenanceWindow` explicitly reports
+`effectiveSchedule: "unrestricted (development default)"` and
+`windowOpen: true`. While a window is closed and changes are deferred, the live
+StatefulSet stays untouched (`Available=True`, `EffectiveImage` preserved on
+the running image), `MaintenanceDeferred=True`, and
+`status.maintenanceWindow.pendingOperations` lists every deferred operation
+with its `waitingSince` timestamp. Urgent changes can bypass a closed window
+via an audited `spec.maintenanceWindow.override` (`security-override` or
+`emergency-override`, scoped one-shot by `generation` or `secretHash`) or
+automatic `security-override` when a rotated TLS certificate expires within 7
+days; every bypass is recorded in `status.maintenanceWindow.overrideAuditTrail`.
+See [config/samples/database_v1alpha1_terzo_maintenance.yaml](config/samples/database_v1alpha1_terzo_maintenance.yaml).
+
 ## Authentication and TLS
 
 The operator consumes existing Secrets and never copies secret values into the
@@ -372,7 +403,7 @@ make verify-release TAG=v0.8.0-rc.1
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
 and `dist/image-pin.terzo-operator.txt` alongside schema-v3
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-29/bundle.yaml](evidence/slice-29/bundle.yaml) (`make verify-release`
+[evidence/slice-30/bundle.yaml](evidence/slice-30/bundle.yaml) (`make verify-release`
 verifies schema version 3 via portable Go `hack/verify-release`, including
 `DS-33` `recovery.cluster_loss`, `DS-34` `beyond_data`/`consumer_changes` parity,
 all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline

@@ -1,0 +1,18 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: Terzo
+metadata:
+  labels:
+    app.kubernetes.io/name: terzo
+    app.kubernetes.io/managed-by: kustomize
+  name: terzo-maintenance-sample
+spec:
+  image: ghcr.io/fischerjulian/terzo:latest
+  storage:
+    size: 10Gi
+    retentionPolicy: Retain
+  maintenanceWindow:
+    enabled: true
+    schedule: "0 3 * * 0"
+    durationMinutes: 60
+    timeZone: "Europe/Berlin"
+    blockScheduledBackups: true

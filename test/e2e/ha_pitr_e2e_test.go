@@ -919,6 +919,8 @@ func writeClusterMTLSBundle(dir string) (string, string, string, []byte) {
 			bindInstanceName + ".default.svc",
 			schedInstanceName,
 			schedInstanceName + ".default.svc",
+			mwmInstanceName,
+			mwmInstanceName + ".default.svc",
 		},
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}

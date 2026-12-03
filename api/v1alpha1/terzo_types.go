@@ -36,10 +36,165 @@ const (
 )
 
 const (
-	ConditionAvailable   = "Available"
-	ConditionProgressing = "Progressing"
-	ConditionDegraded    = "Degraded"
+	ConditionAvailable             = "Available"
+	ConditionProgressing           = "Progressing"
+	ConditionDegraded              = "Degraded"
+	ConditionMaintenanceWindowOpen = "MaintenanceWindowOpen"
+	ConditionMaintenanceDeferred   = "MaintenanceDeferred"
 )
+
+// TerzoMaintenanceOverrideClass classifies an explicit out-of-window override (MWM-4).
+// +kubebuilder:validation:Enum=security-override;emergency-override
+type TerzoMaintenanceOverrideClass string
+
+const (
+	TerzoMaintenanceOverrideSecurity  TerzoMaintenanceOverrideClass = "security-override"
+	TerzoMaintenanceOverrideEmergency TerzoMaintenanceOverrideClass = "emergency-override"
+)
+
+// TerzoMaintenanceOverrideSpec authorizes an audited out-of-window disruptive
+// rollout for a specific CR generation or Secret rotation (MWM-4 / MWM-5).
+type TerzoMaintenanceOverrideSpec struct {
+	// Class identifies the override category: security-override (e.g. KEV/CVE
+	// fast-track) or emergency-override (explicit operator incident decision).
+	// +kubebuilder:validation:Enum=security-override;emergency-override
+	Class TerzoMaintenanceOverrideClass `json:"class"`
+
+	// Reason records the CVE reference, KEV listing, or operator rationale.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Reason string `json:"reason"`
+
+	// Actor identifies the human or automation authorizing the override.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	Actor string `json:"actor"`
+
+	// Generation authorizes bypassing a closed maintenance window for CR specs
+	// up to and including this metadata.generation value.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	Generation int64 `json:"generation,omitempty"`
+
+	// SecretHash optionally authorizes bypassing a closed maintenance window for
+	// a specific metadata-only Secret rotation hash.
+	// +optional
+	SecretHash string `json:"secretHash,omitempty"`
+}
+
+// TerzoMaintenanceWindowSpec declares when disruptive operations (image
+// upgrades, resource/config changes, routine Secret rotations) are permitted
+// on this Terzo instance (UC-MWM / MWM-1..MWM-10).
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.schedule) && size(self.schedule) > 0)",message="maintenanceWindow.schedule is required when maintenanceWindow.enabled is true"
+// +kubebuilder:validation:XValidation:rule="!self.enabled || (has(self.timeZone) && size(self.timeZone) > 0)",message="maintenanceWindow.timeZone must be explicitly set when maintenanceWindow.enabled is true (MWM-10)"
+type TerzoMaintenanceWindowSpec struct {
+	// Enabled activates maintenance-window deferral for disruptive updates.
+	// When false or omitted on development-class instances, updates apply
+	// immediately (explicitly surfaced as the platform default per MWM-8).
+	// +kubebuilder:default:=false
+	Enabled bool `json:"enabled"`
+
+	// Schedule is a 5-field POSIX cron expression ("minute hour dom month dow")
+	// or preset (@hourly, @daily, @weekly, @monthly) defining when each
+	// maintenance window opens in spec.maintenanceWindow.timeZone.
+	// +optional
+	Schedule string `json:"schedule,omitempty"`
+
+	// DurationMinutes is the length of each maintenance window in minutes (default 60).
+	// +kubebuilder:validation:Minimum=5
+	// +kubebuilder:validation:Maximum=1440
+	// +kubebuilder:default:=60
+	// +optional
+	DurationMinutes int32 `json:"durationMinutes,omitempty"`
+
+	// TimeZone is an explicit IANA timezone name (e.g. "UTC", "Europe/Berlin")
+	// used to evaluate schedule boundaries including DST transitions (MWM-10).
+	// +optional
+	TimeZone string `json:"timeZone,omitempty"`
+
+	// BlockScheduledBackups coordinates with TerzoBackupSchedule (MWM-7): when
+	// true (default when enabled=true), scheduled backup triggers defer while
+	// this maintenance window is open to avoid colliding with rollouts.
+	// +optional
+	BlockScheduledBackups *bool `json:"blockScheduledBackups,omitempty"`
+
+	// Override authorizes an audited security-override or emergency-override
+	// rollout outside the declared maintenance window (MWM-4 / MWM-5).
+	// +optional
+	Override *TerzoMaintenanceOverrideSpec `json:"override,omitempty"`
+}
+
+// TerzoDeferredOperation describes one disruptive change waiting for the next
+// maintenance window (MWM-6).
+type TerzoDeferredOperation struct {
+	// Class names the disruptive operation class (image-upgrade, resource-change,
+	// secret-rotation, configuration-change).
+	Class string `json:"class"`
+
+	// Summary gives an operator-readable summary of the pending change.
+	Summary string `json:"summary"`
+
+	// Routing records the classification policy applied (window-respecting).
+	Routing string `json:"routing"`
+
+	// WaitingSince records when this deferred operation was first queued.
+	WaitingSince metav1.Time `json:"waitingSince"`
+}
+
+// TerzoMaintenanceOverrideRecord captures an audited out-of-window override (MWM-5).
+type TerzoMaintenanceOverrideRecord struct {
+	// AppliedAt records when the override took effect.
+	AppliedAt metav1.Time `json:"appliedAt"`
+
+	// Generation records the Terzo CR metadata.generation at override time.
+	Generation int64 `json:"generation"`
+
+	// Class records the override classification (security-override, emergency-override).
+	Class string `json:"class"`
+
+	// Reason records the CVE reference, expiry trigger, or operator decision.
+	Reason string `json:"reason"`
+
+	// Actor identifies who or what triggered the override.
+	Actor string `json:"actor"`
+
+	// Operations lists the disruptive operation classes dispatched by this override.
+	Operations []string `json:"operations,omitempty"`
+}
+
+// TerzoMaintenanceWindowStatus surfaces the live maintenance-window evaluation,
+// deferred operations, and override audit trail (MWM-5 / MWM-6 / MWM-8).
+type TerzoMaintenanceWindowStatus struct {
+	// Enabled is true when maintenance-window deferral is active on this instance.
+	Enabled bool `json:"enabled"`
+
+	// EffectiveSchedule reports the declared cron schedule or platform default posture.
+	EffectiveSchedule string `json:"effectiveSchedule,omitempty"`
+
+	// EffectiveTimeZone reports the evaluated IANA timezone.
+	EffectiveTimeZone string `json:"effectiveTimeZone,omitempty"`
+
+	// DurationMinutes reports the active window duration in minutes.
+	DurationMinutes int32 `json:"durationMinutes,omitempty"`
+
+	// WindowOpen is true when the current evaluation timestamp lies inside an open window.
+	WindowOpen bool `json:"windowOpen"`
+
+	// CurrentWindowEnd reports when the currently open window closes, if WindowOpen is true.
+	CurrentWindowEnd *metav1.Time `json:"currentWindowEnd,omitempty"`
+
+	// NextWindowStart reports when the next maintenance window opens.
+	NextWindowStart *metav1.Time `json:"nextWindowStart,omitempty"`
+
+	// NextWindowEnd reports when the next maintenance window closes.
+	NextWindowEnd *metav1.Time `json:"nextWindowEnd,omitempty"`
+
+	// PendingOperations lists all disruptive operations currently deferred for the next window.
+	PendingOperations []TerzoDeferredOperation `json:"pendingOperations,omitempty"`
+
+	// OverrideAuditTrail retains up to the 10 most recent out-of-window overrides (newest first).
+	OverrideAuditTrail []TerzoMaintenanceOverrideRecord `json:"overrideAuditTrail,omitempty"`
+}
 
 // TerzoStorageSpec configures the durable database volume.
 type TerzoStorageSpec struct {
@@ -398,6 +553,12 @@ type TerzoSpec struct {
 	// Deployment and Service connecting over Arrow Flight SQL.
 	// +optional
 	Studio *TerzoStudioSpec `json:"studio,omitempty"`
+
+	// MaintenanceWindow declares an optional time-zone-aware maintenance window
+	// deferring non-emergency disruptive rollouts and coordinating with scheduled
+	// backups (UC-MWM).
+	// +optional
+	MaintenanceWindow *TerzoMaintenanceWindowSpec `json:"maintenanceWindow,omitempty"`
 }
 
 // TerzoStatus defines the observed state of Terzo.
@@ -458,6 +619,11 @@ type TerzoStatus struct {
 
 	// StudioReady reports true when the owned Terzo Studio Deployment has at least one ready Pod.
 	StudioReady bool `json:"studioReady,omitempty"`
+
+	// MaintenanceWindow surfaces the live maintenance-window evaluation, deferred
+	// operations, and audited security/emergency overrides (UC-MWM).
+	// +optional
+	MaintenanceWindow *TerzoMaintenanceWindowStatus `json:"maintenanceWindow,omitempty"`
 }
 
 // +kubebuilder:object:root=true

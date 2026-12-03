@@ -76,7 +76,7 @@ non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
 `.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-29__po-to-devctl.yaml`) are non-empty and agree on the exact
+`handoffs/slice-30__po-to-devctl.yaml`) are non-empty and agree on the exact
 token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
@@ -93,7 +93,7 @@ the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
 version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
 parity) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
-`dist/image-pin.terzo-operator.txt`, and `evidence/slice-29/bundle.yaml`,
+`dist/image-pin.terzo-operator.txt`, and `evidence/slice-30/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
@@ -181,6 +181,28 @@ TLS-enabled `Terzo` instance and backup PVC, and exercises the live
 4. Deliberate deletion of `CronMarker3` followed by `TerzoRestore` strictly from
    Run #3 (`status.lastSuccessfulBackupName`), proving `CronMarker3 == 333` over
    live Arrow Flight SQL TLS.
+
+`make test-e2e-maintenance` creates a fresh disposable Kind cluster, installs
+the local `v0.8.0-rc.1` operator and `terzo:latest` / `terzo:upgrade-e2e`
+images, provisions a TLS-enabled `Terzo` instance with a closed maintenance
+window, and exercises the live `UC-MWM` (`MWM-1`..`MWM-10`) contract
+(`test/e2e/maintenance_e2e_test.go`):
+1. Patching `spec.image` while the window is closed defers the rollout
+   (`MaintenanceDeferred=True`, `Available=True`, `EffectiveImage` unchanged,
+   `pendingOperations[0].class=image-upgrade` with `waitingSince`), leaves the
+   live StatefulSet and Pod UID untouched, and preserves Arrow Flight SQL TLS
+   read continuity (`MwmSentinel == 101`);
+2. Patching an audited `spec.maintenanceWindow.override` (`security-override`,
+   actor `secops`) dispatches the rollout immediately while the window remains
+   closed, records `status.maintenanceWindow.overrideAuditTrail[0]`, replaces
+   the Pod, and preserves `MwmSentinel == 101`;
+3. Deferring a rollback while closed and then shifting `spec.maintenanceWindow`
+   to an active schedule (`MWM-9`) opens the window and dispatches the pending
+   rollback automatically without an override;
+4. Creating a `TerzoBackupSchedule` while the target `Terzo` maintenance window
+   is open with `blockScheduledBackups: true` (`MWM-7`) defers scheduled backup
+   launch with `Degraded(Reason=MaintenanceWindowActive)` and zero launched
+   `TerzoBackup` objects.
 
 `make test-e2e-cluster-loss` runs the self-managed **Two-Cluster Kind `DS-33`
 Cluster-Loss Recovery Drill** (`test/e2e/cluster_loss_drill_test.go`,

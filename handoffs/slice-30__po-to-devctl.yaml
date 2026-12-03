@@ -1,0 +1,89 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, Maintenance Window Management (UC-MWM:
+  MWM-1..MWM-10) was deferred, causing disruptive spec-driven changes (operand
+  image upgrades, compute resource changes, configuration changes, and routine
+  Secret rotations) to trigger immediate Pod restarts regardless of business
+  hours, without deferred-operation visibility, audited security/emergency
+  overrides, or coordination with recurring scheduled backups. Following
+  slice-29 (Scheduled Backups), UC-MWM is the next highest-priority operational
+  safety capability, executed strictly locally (T0 venue) per
+  docs/decision-log.md (DL-005).
+execution_goal: >
+  Extend Terzo.spec.maintenanceWindow and Terzo.status.maintenanceWindow in
+  api/v1alpha1/terzo_types.go with zero new CRDs, zero RBAC widening, and zero
+  new external Go dependencies; implement DST-safe IANA timezone window
+  evaluation reusing internal/controller/cron_schedule.go and embedded
+  time/tzdata (MWM-1/MWM-2/MWM-10) with honest unrestricted default disclosure
+  when unset (MWM-8); gate disruptive StatefulSet mutations
+  (image-upgrade, resource-change, secret-rotation, configuration-change) while
+  keeping initial instance creation and spec.suspended immediate (MWM-3/MWM-4);
+  publish MaintenanceWindowOpen and MaintenanceDeferred conditions,
+  pendingOperations with waitingSince, and transition-only deferral Events while
+  keeping Available=True and EffectiveImage on the running image (MWM-6);
+  support explicit audited security-override and emergency-override (one-shot
+  per generation or pinned by secretHash) plus automatic security-override for
+  TLS certificates expiring within 7 days without logging secret bytes
+  (MWM-4/MWM-5); re-evaluate pending work non-disruptively whenever the window
+  definition changes (MWM-9); coordinate TerzoBackupSchedule to defer recurring
+  backups while the target Terzo maintenance window is open (MWM-7); prove
+  closed-window deferral, audited security-override, non-disruptive window-open
+  dispatch, and TerzoBackupSchedule coordination live in Kind via
+  make test-e2e-maintenance; re-verify make test-e2e-cluster-loss against the
+  updated v0.8.0-rc.1 image; and close slice-30 with a fresh committed-tree
+  DataSmithOS v0.123.0 conformance record.
+value_or_priority_signal: >
+  Promotes UC-MWM from deferred/absent to in_scope/usable (19 in-scope top-level
+  use cases, 18 usable, D3 = 0.7895), protecting production workloads from
+  unplanned daytime restarts while preserving an audited security/emergency
+  bypass path and preventing scheduled-backup collisions during maintenance
+  windows.
+acceptance_intent: >
+  All nine active PIN_SURFACES agree on DataSmithOS v0.123.0 via
+  make verify-pin-integrity; make fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated build
+  pass with zero findings; live make test-e2e-maintenance passes proving
+  closed-window image-upgrade deferral with unchanged Pod UID and live Flight
+  SQL TLS continuity, immediate audited security-override rollout, non-disruptive
+  window-open automatic dispatch, and TerzoBackupSchedule MaintenanceWindowActive
+  coordination; live make test-e2e-cluster-loss passes all phases against the
+  updated v0.8.0-rc.1 image with zero leftover disposable clusters or containers;
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 passes with full
+  kustomize parity; evidence/slice-30/bundle.yaml closes slice-30 with
+  verdict: PASS; and docs/compliance/records/2026-12-03-<short-sha>.yaml
+  measures strictly the committed slice-30 tree.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create, re-enable, or propose .github/workflows/ GitHub Actions workflows before 2027.
+  - Do not run git push, create git tags, push container images, or publish GitHub Releases without explicit user approval.
+  - Never mutate or delete the existing a8s-dsb-local Kind cluster.
+  - Keep multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), and external CA issuance deferred.
+sequencing_constraints:
+  - Commit slice-30 (code, CRDs, dist/, release-manifest.yaml, docs, governance surfaces, and evidence/slice-30/bundle.yaml) before measuring and committing docs/compliance/records/2026-12-03-<short-sha>.yaml.
+use_case_tree_node_refs:
+  - terzo.maintenance-window
+  - terzo.update
+  - terzo.scheduled-backup
+  - terzo.health
+  - terzo.transport-security
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - api/v1alpha1/terzo_types.go
+  - config/samples/database_v1alpha1_terzo_maintenance.yaml
+  - internal/controller/maintenance_window.go
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzobackupschedule_controller.go
+  - internal/controller/maintenance_unit_test.go
+  - test/e2e/maintenance_e2e_test.go
+  - release-manifest.yaml
+  - docs/testing.md
+  - docs/decision-log.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - Makefile
+escalation_triggers:
+  - Ask the user before pushing commits or images, creating tag v0.8.0-rc.1, publishing a GitHub Release, or modifying anything outside local workspace and disposable Kind clusters.
+autonomy_mode: assisted
+engagement_mode: brownfield

@@ -206,6 +206,18 @@ func (r *TerzoBackupScheduleReconciler) Reconcile(ctx context.Context, req ctrl.
 				fmt.Sprintf("Skipped %d scheduled backup window(s) through %s because target Terzo %s is suspended",
 					dueCount, latestDue.Format(time.RFC3339), instance.Name))
 		}
+	} else if maintEnd, inMaint := instanceMaintenanceWindowOpen(instance, now); inMaint {
+		// MWM-7: coordinate scheduled backups with the target instance's active maintenance window.
+		if dueCount > 0 {
+			msg := fmt.Sprintf("target Terzo instance %s is inside an open maintenance window until %s",
+				instance.Name, formatNextWindowTime(maintEnd))
+			outcome.blockedReason = reasonMaintenanceWindowActive
+			outcome.blockedMessage = msg
+			outcome.maintenanceEnd = maintEnd
+			if !hasDegradedReasonAndMessage(sched.Status.Conditions, reasonMaintenanceWindowActive, msg) {
+				r.event(sched, corev1.EventTypeWarning, "ScheduledBackupDeferredByMaintenance", msg)
+			}
+		}
 	} else if dueCount > 0 {
 		if err := r.handleDueWindows(ctx, sched, summary, latestDue, dueCount, now, &outcome); err != nil {
 			return ctrl.Result{}, err
@@ -243,6 +255,7 @@ type scheduleOutcome struct {
 	activeFlag          bool
 	blockedReason       string
 	blockedMessage      string
+	maintenanceEnd      *metav1.Time
 	newLastScheduleTime *metav1.Time
 	createdBackup       *databasev1alpha1.TerzoBackup
 	createdNew          bool
@@ -707,6 +720,15 @@ func nextRequeueDelay(
 	if outcome.blockedReason == reasonConcurrencyBlocked && delay > requeueProgressDelay {
 		delay = requeueProgressDelay
 	}
+	if outcome.blockedReason == reasonMaintenanceWindowActive && outcome.maintenanceEnd != nil {
+		untilEnd := outcome.maintenanceEnd.Sub(now) + time.Second
+		if untilEnd < time.Second {
+			untilEnd = time.Second
+		}
+		if untilEnd < delay {
+			delay = untilEnd
+		}
+	}
 	// Also wake up promptly when backup freshness crosses the SLA boundary even if
 	// the next cron window is further out (SBK-7).
 	threshold := effectiveFreshnessThreshold(sched, parsed, now)
@@ -780,6 +802,17 @@ func scheduledBackupTime(b *databasev1alpha1.TerzoBackup) time.Time {
 		}
 	}
 	return b.CreationTimestamp.UTC()
+}
+
+func instanceMaintenanceWindowOpen(instance *databasev1alpha1.Terzo, now time.Time) (*metav1.Time, bool) {
+	if !blockScheduledBackupsDuringMaintenance(instance.Spec.MaintenanceWindow) {
+		return nil, false
+	}
+	eval, err := evaluateMaintenanceWindow(instance.Spec.MaintenanceWindow, now)
+	if err != nil || !eval.windowOpen {
+		return nil, false
+	}
+	return eval.currentWindowEnd, true
 }
 
 func baselineCursor(sched *databasev1alpha1.TerzoBackupSchedule, now time.Time) time.Time {

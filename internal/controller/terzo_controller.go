@@ -82,6 +82,8 @@ type TerzoReconciler struct {
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
 	HAProber HARoleProber
+	// Now returns the current wall-clock time; injectable for deterministic MWM tests.
+	Now func() time.Time
 }
 
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzoes,verbs=get;list;watch;create;update;patch;delete
@@ -129,8 +131,15 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 
-	if err := r.applyDesiredResources(ctx, instance, secretHash, useManagedUsers); err != nil {
+	now := r.currentTime().UTC()
+	maintDec, err := r.evaluateMaintenanceGate(ctx, instance, secretHash, useManagedUsers, now)
+	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if !maintDec.deferred {
+		if err := r.applyDesiredResources(ctx, instance, secretHash, useManagedUsers); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 
 	haMode := isHAEnabled(instance)
@@ -153,7 +162,7 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 
 	if instance.Spec.Suspended {
-		return r.reconcileSuspended(ctx, req.NamespacedName, instance, statefulSet, readyReadReplicas, readyWorkers)
+		return r.reconcileSuspended(ctx, req.NamespacedName, instance, statefulSet, readyReadReplicas, readyWorkers, maintDec)
 	}
 
 	var obs haObservedState
@@ -170,21 +179,96 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		}
 	}
 
-	ready := r.isWorkloadReady(instance, statefulSet, witnessReady, obs)
-	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == instance.Spec.Image
-	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, studioReady, ready, obs); err != nil {
+	targetImage := instance.Spec.Image
+	if maintDec.deferred && maintDec.runningImage != "" {
+		targetImage = maintDec.runningImage
+	}
+	ready := r.isWorkloadReadyForImage(instance, statefulSet, targetImage, witnessReady, obs)
+	wasReadyOnImage := instance.Status.Phase == databasev1alpha1.TerzoPhaseReady && instance.Status.EffectiveImage == targetImage
+	if err := r.setConvergedStatus(ctx, req.NamespacedName, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, studioReady, ready, obs, maintDec, targetImage); err != nil {
 		return ctrl.Result{}, err
 	}
 
-	return r.reconcileResult(instance, statefulSet, obs, haMode, ready, wasReadyOnImage), nil
+	return r.reconcileResult(instance, statefulSet, obs, haMode, ready, wasReadyOnImage, maintDec, now), nil
+}
+
+func (r *TerzoReconciler) currentTime() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *TerzoReconciler) evaluateMaintenanceGate(
+	ctx context.Context,
+	instance *databasev1alpha1.Terzo,
+	secretHash string,
+	useManagedUsers bool,
+	now time.Time,
+) (maintenanceDecision, error) {
+	eval, err := evaluateMaintenanceWindow(instance.Spec.MaintenanceWindow, now)
+	if err != nil {
+		return maintenanceDecision{}, err
+	}
+	dec := maintenanceDecision{eval: eval}
+	if !eval.enabled || eval.windowOpen || instance.Spec.Suspended {
+		return dec, nil
+	}
+
+	existingSts := &appsv1.StatefulSet{}
+	if err := r.Get(ctx, client.ObjectKeyFromObject(instance), existingSts); err != nil {
+		if apierrors.IsNotFound(err) {
+			// Initial instance creation is never deferred.
+			return dec, nil
+		}
+		return maintenanceDecision{}, fmt.Errorf("read existing StatefulSet for maintenance check: %w", err)
+	}
+
+	desiredSts := r.desiredStatefulSet(instance, secretHash, useManagedUsers)
+	pendingOps := detectDisruptiveOperations(existingSts, desiredSts, instance.Status.MaintenanceWindow, now)
+	if len(pendingOps) == 0 {
+		return dec, nil
+	}
+
+	if rec := evaluateMaintenanceOverride(ctx, r.Client, instance, secretHash, pendingOps, now); rec != nil {
+		dec.appliedRecord = rec
+		r.event(instance, corev1.EventTypeNormal, "MaintenanceWindowOverridden",
+			fmt.Sprintf("Bypassed closed maintenance window (%s by %s): %s [%s]",
+				rec.Class, rec.Actor, rec.Reason, formatDeferredSummary(pendingOps)))
+		return dec, nil
+	}
+
+	dec.deferred = true
+	dec.pendingOps = pendingOps
+	if len(existingSts.Spec.Template.Spec.Containers) > 0 {
+		dec.runningImage = existingSts.Spec.Template.Spec.Containers[0].Image
+	}
+	msg := fmt.Sprintf("Deferred disruptive operation(s) until maintenance window opens at %s: %s",
+		formatNextWindowTime(eval.nextWindowStart), formatDeferredSummary(pendingOps))
+	prevDeferred := apimeta.FindStatusCondition(instance.Status.Conditions, databasev1alpha1.ConditionMaintenanceDeferred)
+	if prevDeferred == nil || prevDeferred.Status != metav1.ConditionTrue || prevDeferred.Message != msg {
+		r.event(instance, corev1.EventTypeNormal, "MaintenanceOperationDeferred", msg)
+	}
+	return dec, nil
+}
+
+func formatNextWindowTime(t *metav1.Time) string {
+	if t == nil {
+		return "unknown"
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (r *TerzoReconciler) blockPrerequisite(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, msg string) (*ctrl.Result, error) {
-	logf.FromContext(ctx).WithValues("terzo", key).Info("reconciliation blocked by invalid prerequisite", "reason", msg)
-	if !hasDegradedReasonAndMessage(instance.Status.Conditions, reasonPrerequisiteMissing, msg) {
-		r.event(instance, corev1.EventTypeWarning, reasonPrerequisiteMissing, msg)
+	return r.blockPrerequisiteWithReason(ctx, key, instance, reasonPrerequisiteMissing, msg)
+}
+
+func (r *TerzoReconciler) blockPrerequisiteWithReason(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, reason, msg string) (*ctrl.Result, error) {
+	logf.FromContext(ctx).WithValues("terzo", key).Info("reconciliation blocked by invalid prerequisite", "reason", reason, "detail", msg)
+	if !hasDegradedReasonAndMessage(instance.Status.Conditions, reason, msg) {
+		r.event(instance, corev1.EventTypeWarning, reason, msg)
 	}
-	if err := r.setBlockedStatus(ctx, key, instance.Generation, msg); err != nil {
+	if err := r.setBlockedStatusWithReason(ctx, key, instance.Generation, reason, msg); err != nil {
 		return nil, err
 	}
 	res := ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}
@@ -202,6 +286,10 @@ func (r *TerzoReconciler) checkPrerequisites(ctx context.Context, key types.Name
 	}
 	if studioErr := validateStudioSpec(instance); studioErr != "" {
 		res, err := r.blockPrerequisite(ctx, key, instance, studioErr)
+		return "", res, err
+	}
+	if mwmErr := validateMaintenanceWindowSpec(instance.Spec.MaintenanceWindow); mwmErr != nil {
+		res, err := r.blockPrerequisiteWithReason(ctx, key, instance, reasonInvalidMaintenanceWindow, mwmErr.Error())
 		return "", res, err
 	}
 	secretHash, err := r.validateReferencedSecrets(ctx, instance)
@@ -326,6 +414,7 @@ func (r *TerzoReconciler) reconcileSuspended(
 	instance *databasev1alpha1.Terzo,
 	statefulSet *appsv1.StatefulSet,
 	readyReadReplicas, readyWorkers int32,
+	maintDec maintenanceDecision,
 ) (ctrl.Result, error) {
 	suspended := isStatefulSetSuspended(statefulSet)
 	if isWitnessEnabled(instance) {
@@ -336,7 +425,7 @@ func (r *TerzoReconciler) reconcileSuspended(
 		suspended = suspended && isStatefulSetSuspended(witnessSts)
 	}
 	wasSuspended := instance.Status.Phase == databasev1alpha1.TerzoPhaseSuspended
-	if err := r.setSuspendedStatus(ctx, key, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, suspended); err != nil {
+	if err := r.setSuspendedStatus(ctx, key, instance, statefulSet.Status.ReadyReplicas, readyReadReplicas, readyWorkers, suspended, maintDec); err != nil {
 		return ctrl.Result{}, err
 	}
 	if suspended {
@@ -359,19 +448,20 @@ func (r *TerzoReconciler) isWitnessReady(ctx context.Context, instance *database
 	return isStatefulSetReady(witnessSts, instance.Spec.Image), nil
 }
 
-func (r *TerzoReconciler) isWorkloadReady(
+func (r *TerzoReconciler) isWorkloadReadyForImage(
 	instance *databasev1alpha1.Terzo,
 	statefulSet *appsv1.StatefulSet,
+	targetImage string,
 	witnessReady bool,
 	obs haObservedState,
 ) bool {
 	if isHAEnabled(instance) {
-		return isHAStatefulSetReady(statefulSet, instance.Spec.Image, haDataReplicas(instance)) &&
+		return isHAStatefulSetReady(statefulSet, targetImage, haDataReplicas(instance)) &&
 			witnessReady &&
 			obs.primaryPod != "" &&
 			!obs.upgradeActive
 	}
-	return isStatefulSetReady(statefulSet, instance.Spec.Image)
+	return isStatefulSetReady(statefulSet, targetImage)
 }
 
 func (r *TerzoReconciler) reconcileResult(
@@ -379,9 +469,13 @@ func (r *TerzoReconciler) reconcileResult(
 	statefulSet *appsv1.StatefulSet,
 	obs haObservedState,
 	haMode, ready, wasReadyOnImage bool,
+	maintDec maintenanceDecision,
+	now time.Time,
 ) ctrl.Result {
-	if ready {
-		if !wasReadyOnImage {
+	var res ctrl.Result
+	switch {
+	case ready:
+		if !wasReadyOnImage && !maintDec.deferred {
 			msg := "Terzo workload reports one ready replica"
 			if haMode {
 				msg = fmt.Sprintf("Terzo HA cluster is ready with primary %s at epoch %d (%d/%d data pods ready)", obs.primaryPod, obs.epoch, statefulSet.Status.ReadyReplicas, haDataReplicas(instance))
@@ -389,17 +483,21 @@ func (r *TerzoReconciler) reconcileResult(
 			r.event(instance, corev1.EventTypeNormal, "Ready", msg)
 		}
 		if haMode {
-			return ctrl.Result{RequeueAfter: requeueHAPollDelay}
+			res = ctrl.Result{RequeueAfter: requeueHAPollDelay}
 		}
-		return ctrl.Result{}
+	case haMode && obs.upgradeActive:
+		res = ctrl.Result{RequeueAfter: requeueHAUpgradeDelay}
+	case haMode:
+		res = ctrl.Result{RequeueAfter: requeueHAPollDelay}
+	default:
+		res = ctrl.Result{RequeueAfter: requeueWorkloadDelay}
 	}
-	if haMode && obs.upgradeActive {
-		return ctrl.Result{RequeueAfter: requeueHAUpgradeDelay}
+	if wakeup := maintenanceWakeupDelay(maintDec, now); wakeup > 0 {
+		if res.RequeueAfter == 0 || wakeup < res.RequeueAfter {
+			res.RequeueAfter = wakeup
+		}
 	}
-	if haMode {
-		return ctrl.Result{RequeueAfter: requeueHAPollDelay}
-	}
-	return ctrl.Result{RequeueAfter: requeueWorkloadDelay}
+	return res
 }
 
 func isStatefulSetReady(statefulSet *appsv1.StatefulSet, desiredImage string) bool {
@@ -829,13 +927,13 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 	}
 }
 
-func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.NamespacedName, generation int64, message string) error {
+func (r *TerzoReconciler) setBlockedStatusWithReason(ctx context.Context, key types.NamespacedName, generation int64, reason, message string) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		status.ObservedGeneration = generation
 		status.Phase = databasev1alpha1.TerzoPhaseDegraded
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse,
-			Reason: reasonPrerequisiteMissing, Message: message, ObservedGeneration: generation,
+			Reason: reason, Message: message, ObservedGeneration: generation,
 		})
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse,
@@ -843,12 +941,12 @@ func (r *TerzoReconciler) setBlockedStatus(ctx context.Context, key types.Namesp
 		})
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionTrue,
-			Reason: reasonPrerequisiteMissing, Message: message, ObservedGeneration: generation,
+			Reason: reason, Message: message, ObservedGeneration: generation,
 		})
 	})
 }
 
-func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, suspended bool) error {
+func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, suspended bool, maintDec maintenanceDecision) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
@@ -859,6 +957,7 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 		status.ReadEndpoint = readReplicaEndpoint(instance, flightPort)
 		status.StudioEndpoint = studioEndpoint(instance)
 		status.StudioReady = false
+		status.MaintenanceWindow = buildMaintenanceWindowStatus(status.MaintenanceWindow, maintDec)
 		if status.EffectiveImage == "" {
 			status.EffectiveImage = instance.Spec.Image
 		}
@@ -875,10 +974,11 @@ func (r *TerzoReconciler) setSuspendedStatus(ctx context.Context, key types.Name
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: "Suspending", Message: "Scaling the StatefulSet down to zero replicas", ObservedGeneration: instance.Generation})
 		}
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: reasonAsExpected, Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
+		setMaintenanceConditions(&status.Conditions, maintDec, instance.Generation)
 	})
 }
 
-func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, studioReady, ready bool, obs haObservedState) error {
+func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.NamespacedName, instance *databasev1alpha1.Terzo, readyReplicas, readyReadReplicas, readyWorkers int32, studioReady, ready bool, obs haObservedState, maintDec maintenanceDecision, targetImage string) error {
 	return r.updateStatus(ctx, key, func(status *databasev1alpha1.TerzoStatus) {
 		flightPort := flightPortOf(instance)
 		status.ObservedGeneration = instance.Generation
@@ -891,6 +991,7 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 		status.StudioEndpoint = studioEndpoint(instance)
 		status.StudioReady = studioReady
 		status.Archive = effectiveArchiveStatus(instance, obs)
+		status.MaintenanceWindow = buildMaintenanceWindowStatus(status.MaintenanceWindow, maintDec)
 		if isHAEnabled(instance) {
 			status.PrimaryPod = obs.primaryPod
 			status.Epoch = obs.epoch
@@ -903,7 +1004,7 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 			status.SyncDegraded = false
 		}
 		if ready || status.EffectiveImage == "" {
-			status.EffectiveImage = instance.Spec.Image
+			status.EffectiveImage = targetImage
 		}
 
 		if ready {
@@ -913,7 +1014,12 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 				readyMsg = fmt.Sprintf("HA cluster ready: primary=%s epoch=%d standbys=%d", obs.primaryPod, obs.epoch, len(obs.standbyPods))
 			}
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionTrue, Reason: "WorkloadReady", Message: readyMsg, ObservedGeneration: instance.Generation})
-			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse, Reason: "Reconciled", Message: "The desired workload is reconciled", ObservedGeneration: instance.Generation})
+			if maintDec.deferred {
+				deferMsg := fmt.Sprintf("Deferred %s until maintenance window opens at %s", formatDeferredSummary(maintDec.pendingOps), formatNextWindowTime(maintDec.eval.nextWindowStart))
+				apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: reasonDeferredToMaintenanceWindow, Message: deferMsg, ObservedGeneration: instance.Generation})
+			} else {
+				apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse, Reason: "Reconciled", Message: "The desired workload is reconciled", ObservedGeneration: instance.Generation})
+			}
 		} else {
 			status.Phase = databasev1alpha1.TerzoPhaseProgressing
 			waitMsg := "Waiting for the StatefulSet replica to become ready"
@@ -928,7 +1034,55 @@ func (r *TerzoReconciler) setConvergedStatus(ctx context.Context, key types.Name
 			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionTrue, Reason: "Reconciling", Message: "The workload has been applied and is converging", ObservedGeneration: instance.Generation})
 		}
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionFalse, Reason: reasonAsExpected, Message: "No blocking prerequisite or apply failure is known", ObservedGeneration: instance.Generation})
+		setMaintenanceConditions(&status.Conditions, maintDec, instance.Generation)
 	})
+}
+
+func setMaintenanceConditions(conditions *[]metav1.Condition, dec maintenanceDecision, generation int64) {
+	switch {
+	case !dec.eval.enabled:
+		apimeta.SetStatusCondition(conditions, metav1.Condition{
+			Type:               databasev1alpha1.ConditionMaintenanceWindowOpen,
+			Status:             metav1.ConditionTrue,
+			Reason:             reasonMaintenanceWindowUnrestricted,
+			Message:            "No maintenance window restriction is enabled (development default)",
+			ObservedGeneration: generation,
+		})
+	case dec.eval.windowOpen:
+		apimeta.SetStatusCondition(conditions, metav1.Condition{
+			Type:               databasev1alpha1.ConditionMaintenanceWindowOpen,
+			Status:             metav1.ConditionTrue,
+			Reason:             reasonMaintenanceWindowOpen,
+			Message:            fmt.Sprintf("Maintenance window is open until %s (%s)", formatNextWindowTime(dec.eval.currentWindowEnd), dec.eval.effectiveTimeZone),
+			ObservedGeneration: generation,
+		})
+	default:
+		apimeta.SetStatusCondition(conditions, metav1.Condition{
+			Type:               databasev1alpha1.ConditionMaintenanceWindowOpen,
+			Status:             metav1.ConditionFalse,
+			Reason:             reasonMaintenanceWindowClosed,
+			Message:            fmt.Sprintf("Maintenance window is closed; next opens at %s (%s)", formatNextWindowTime(dec.eval.nextWindowStart), dec.eval.effectiveTimeZone),
+			ObservedGeneration: generation,
+		})
+	}
+
+	if dec.deferred {
+		apimeta.SetStatusCondition(conditions, metav1.Condition{
+			Type:               databasev1alpha1.ConditionMaintenanceDeferred,
+			Status:             metav1.ConditionTrue,
+			Reason:             reasonDeferredToMaintenanceWindow,
+			Message:            fmt.Sprintf("Deferred disruptive operation(s) until maintenance window opens at %s: %s", formatNextWindowTime(dec.eval.nextWindowStart), formatDeferredSummary(dec.pendingOps)),
+			ObservedGeneration: generation,
+		})
+	} else {
+		apimeta.SetStatusCondition(conditions, metav1.Condition{
+			Type:               databasev1alpha1.ConditionMaintenanceDeferred,
+			Status:             metav1.ConditionFalse,
+			Reason:             reasonNoDeferredOperations,
+			Message:            "No disruptive operations are currently deferred",
+			ObservedGeneration: generation,
+		})
+	}
 }
 
 func (r *TerzoReconciler) updateStatus(ctx context.Context, key types.NamespacedName, mutate func(*databasev1alpha1.TerzoStatus)) error {

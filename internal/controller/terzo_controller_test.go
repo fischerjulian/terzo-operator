@@ -1454,6 +1454,120 @@ var _ = Describe("Terzo Controller", func() {
 		_, _ = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run2Key})
 		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
 	})
+
+	It("enforces MaintenanceWindow CEL validation, rollout deferral, audited security-override, and window-open dispatch (UC-MWM)", func() {
+		// CEL rejects enabled=true without schedule or explicit timeZone (MWM-10).
+		badNoSched := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-mwm-nosched", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				MaintenanceWindow: &databasev1alpha1.TerzoMaintenanceWindowSpec{
+					Enabled:  true,
+					TimeZone: defaultTimeZone,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, badNoSched)).NotTo(Succeed())
+
+		badNoTZ := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-mwm-notz", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				MaintenanceWindow: &databasev1alpha1.TerzoMaintenanceWindowSpec{
+					Enabled:  true,
+					Schedule: testMaintScheduleSun3AM,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, badNoTZ)).NotTo(Succeed())
+
+		// Valid Terzo with closed maintenance window (Thursday 10:00 UTC, window Sunday 03:00 Europe/Berlin).
+		now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+		rec := &TerzoReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(30),
+			Now:      func() time.Time { return now },
+		}
+		key := types.NamespacedName{Name: "env-mwm-db", Namespace: testNamespace}
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				MaintenanceWindow: &databasev1alpha1.TerzoMaintenanceWindowSpec{
+					Enabled:         true,
+					Schedule:        testMaintScheduleSun3AM,
+					DurationMinutes: 60,
+					TimeZone:        testMaintBerlinTZ,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+		_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		sts.Status.ObservedGeneration = sts.Generation
+		sts.Status.Replicas = 1
+		sts.Status.ReadyReplicas = 1
+		sts.Status.CurrentReplicas = 1
+		Expect(k8sClient.Status().Update(ctx, sts)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		// Patch image while window is closed -> deferred cleanly.
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		inst.Spec.Image = "ghcr.io/example/terzo:v2"
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.Containers[0].Image).To(Equal(testTerzoImage))
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.Status.MaintenanceWindow).NotTo(BeNil())
+		Expect(inst.Status.MaintenanceWindow.WindowOpen).To(BeFalse())
+		Expect(inst.Status.MaintenanceWindow.PendingOperations).To(HaveLen(1))
+		Expect(inst.Status.MaintenanceWindow.PendingOperations[0].Class).To(Equal(opClassImageUpgrade))
+
+		// Explicit security-override dispatches immediately and persists audit trail in status.
+		inst.Spec.MaintenanceWindow.Override = &databasev1alpha1.TerzoMaintenanceOverrideSpec{
+			Class:      databasev1alpha1.TerzoMaintenanceOverrideSecurity,
+			Reason:     "CVE-2026-42424 KEV",
+			Actor:      "envtest-secops",
+			Generation: inst.Generation + 1,
+		}
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.Containers[0].Image).To(Equal("ghcr.io/example/terzo:v2"))
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.Status.MaintenanceWindow.PendingOperations).To(BeEmpty())
+		Expect(inst.Status.MaintenanceWindow.OverrideAuditTrail).To(HaveLen(1))
+		Expect(inst.Status.MaintenanceWindow.OverrideAuditTrail[0].Reason).To(Equal("CVE-2026-42424 KEV"))
+
+		// Defer another image update, then advance virtual clock into Sunday 02:15 UTC (03:15 Berlin) -> auto-dispatches!
+		inst.Spec.Image = "ghcr.io/example/terzo:v3"
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.Containers[0].Image).To(Equal("ghcr.io/example/terzo:v2"))
+
+		now = time.Date(2026, 12, 6, 2, 15, 0, 0, time.UTC)
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.Containers[0].Image).To(Equal("ghcr.io/example/terzo:v3"))
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.Status.MaintenanceWindow.WindowOpen).To(BeTrue())
+		Expect(inst.Status.MaintenanceWindow.PendingOperations).To(BeEmpty())
+
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {

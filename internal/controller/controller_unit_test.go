@@ -136,6 +136,8 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("CronScheduleParserAndTimezones_UC_SBK", testUnitCronScheduleParser)
 	t.Run("TerzoBackupScheduleLifecycle_UC_SBK", testUnitTerzoBackupScheduleLifecycle)
 	t.Run("TerzoBackupScheduleFreshnessAndPause_UC_SBK", testUnitTerzoBackupScheduleFreshnessAndPause)
+	t.Run("MaintenanceWindowEvalAndValidation_UC_MWM", testUnitMaintenanceWindowEvalAndValidation)
+	t.Run("MaintenanceWindowDeferralOverridesAndCoord_UC_MWM", testUnitMaintenanceWindowDeferralAndOverrides)
 }
 
 func testUnitTerzoCreateAndSecretRotation(t *testing.T) {

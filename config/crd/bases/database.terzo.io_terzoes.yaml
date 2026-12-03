@@ -313,6 +313,98 @@ spec:
                 - Never
                 - IfNotPresent
                 type: string
+              maintenanceWindow:
+                description: |-
+                  MaintenanceWindow declares an optional time-zone-aware maintenance window
+                  deferring non-emergency disruptive rollouts and coordinating with scheduled
+                  backups (UC-MWM).
+                properties:
+                  blockScheduledBackups:
+                    description: |-
+                      BlockScheduledBackups coordinates with TerzoBackupSchedule (MWM-7): when
+                      true (default when enabled=true), scheduled backup triggers defer while
+                      this maintenance window is open to avoid colliding with rollouts.
+                    type: boolean
+                  durationMinutes:
+                    default: 60
+                    description: DurationMinutes is the length of each maintenance
+                      window in minutes (default 60).
+                    format: int32
+                    maximum: 1440
+                    minimum: 5
+                    type: integer
+                  enabled:
+                    default: false
+                    description: |-
+                      Enabled activates maintenance-window deferral for disruptive updates.
+                      When false or omitted on development-class instances, updates apply
+                      immediately (explicitly surfaced as the platform default per MWM-8).
+                    type: boolean
+                  override:
+                    description: |-
+                      Override authorizes an audited security-override or emergency-override
+                      rollout outside the declared maintenance window (MWM-4 / MWM-5).
+                    properties:
+                      actor:
+                        description: Actor identifies the human or automation authorizing
+                          the override.
+                        maxLength: 128
+                        minLength: 1
+                        type: string
+                      class:
+                        description: |-
+                          Class identifies the override category: security-override (e.g. KEV/CVE
+                          fast-track) or emergency-override (explicit operator incident decision).
+                        enum:
+                        - security-override
+                        - emergency-override
+                        type: string
+                      generation:
+                        description: |-
+                          Generation authorizes bypassing a closed maintenance window for CR specs
+                          up to and including this metadata.generation value.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      reason:
+                        description: Reason records the CVE reference, KEV listing,
+                          or operator rationale.
+                        maxLength: 256
+                        minLength: 1
+                        type: string
+                      secretHash:
+                        description: |-
+                          SecretHash optionally authorizes bypassing a closed maintenance window for
+                          a specific metadata-only Secret rotation hash.
+                        type: string
+                    required:
+                    - actor
+                    - class
+                    - reason
+                    type: object
+                  schedule:
+                    description: |-
+                      Schedule is a 5-field POSIX cron expression ("minute hour dom month dow")
+                      or preset (@hourly, @daily, @weekly, @monthly) defining when each
+                      maintenance window opens in spec.maintenanceWindow.timeZone.
+                    type: string
+                  timeZone:
+                    description: |-
+                      TimeZone is an explicit IANA timezone name (e.g. "UTC", "Europe/Berlin")
+                      used to evaluate schedule boundaries including DST transitions (MWM-10).
+                    type: string
+                required:
+                - enabled
+                type: object
+                x-kubernetes-validations:
+                - message: maintenanceWindow.schedule is required when maintenanceWindow.enabled
+                    is true
+                  rule: '!self.enabled || (has(self.schedule) && size(self.schedule)
+                    > 0)'
+                - message: maintenanceWindow.timeZone must be explicitly set when
+                    maintenanceWindow.enabled is true (MWM-10)
+                  rule: '!self.enabled || (has(self.timeZone) && size(self.timeZone)
+                    > 0)'
               objectStore:
                 description: |-
                   ObjectStore configures shared Tier-2 Parquet storage and catalog snapshot
@@ -809,6 +901,125 @@ spec:
                 description: FlightEndpoint is the in-cluster Arrow Flight SQL primary
                   endpoint.
                 type: string
+              maintenanceWindow:
+                description: |-
+                  MaintenanceWindow surfaces the live maintenance-window evaluation, deferred
+                  operations, and audited security/emergency overrides (UC-MWM).
+                properties:
+                  currentWindowEnd:
+                    description: CurrentWindowEnd reports when the currently open
+                      window closes, if WindowOpen is true.
+                    format: date-time
+                    type: string
+                  durationMinutes:
+                    description: DurationMinutes reports the active window duration
+                      in minutes.
+                    format: int32
+                    type: integer
+                  effectiveSchedule:
+                    description: EffectiveSchedule reports the declared cron schedule
+                      or platform default posture.
+                    type: string
+                  effectiveTimeZone:
+                    description: EffectiveTimeZone reports the evaluated IANA timezone.
+                    type: string
+                  enabled:
+                    description: Enabled is true when maintenance-window deferral
+                      is active on this instance.
+                    type: boolean
+                  nextWindowEnd:
+                    description: NextWindowEnd reports when the next maintenance window
+                      closes.
+                    format: date-time
+                    type: string
+                  nextWindowStart:
+                    description: NextWindowStart reports when the next maintenance
+                      window opens.
+                    format: date-time
+                    type: string
+                  overrideAuditTrail:
+                    description: OverrideAuditTrail retains up to the 10 most recent
+                      out-of-window overrides (newest first).
+                    items:
+                      description: TerzoMaintenanceOverrideRecord captures an audited
+                        out-of-window override (MWM-5).
+                      properties:
+                        actor:
+                          description: Actor identifies who or what triggered the
+                            override.
+                          type: string
+                        appliedAt:
+                          description: AppliedAt records when the override took effect.
+                          format: date-time
+                          type: string
+                        class:
+                          description: Class records the override classification (security-override,
+                            emergency-override).
+                          type: string
+                        generation:
+                          description: Generation records the Terzo CR metadata.generation
+                            at override time.
+                          format: int64
+                          type: integer
+                        operations:
+                          description: Operations lists the disruptive operation classes
+                            dispatched by this override.
+                          items:
+                            type: string
+                          type: array
+                        reason:
+                          description: Reason records the CVE reference, expiry trigger,
+                            or operator decision.
+                          type: string
+                      required:
+                      - actor
+                      - appliedAt
+                      - class
+                      - generation
+                      - reason
+                      type: object
+                    type: array
+                  pendingOperations:
+                    description: PendingOperations lists all disruptive operations
+                      currently deferred for the next window.
+                    items:
+                      description: |-
+                        TerzoDeferredOperation describes one disruptive change waiting for the next
+                        maintenance window (MWM-6).
+                      properties:
+                        class:
+                          description: |-
+                            Class names the disruptive operation class (image-upgrade, resource-change,
+                            secret-rotation, configuration-change).
+                          type: string
+                        routing:
+                          description: Routing records the classification policy applied
+                            (window-respecting).
+                          type: string
+                        summary:
+                          description: Summary gives an operator-readable summary
+                            of the pending change.
+                          type: string
+                        waitingSince:
+                          description: WaitingSince records when this deferred operation
+                            was first queued.
+                          format: date-time
+                          type: string
+                      required:
+                      - class
+                      - routing
+                      - summary
+                      - waitingSince
+                      type: object
+                    type: array
+                  windowOpen:
+                    description: WindowOpen is true when the current evaluation timestamp
+                      lies inside an open window.
+                    type: boolean
+                required:
+                - enabled
+                - windowOpen
+                type: object
               observedGeneration:
                 description: ObservedGeneration is the latest generation reconciled
                   by the controller.

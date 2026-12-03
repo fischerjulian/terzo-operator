@@ -65,8 +65,10 @@ tag creation, and release publication require human approval per action.
 Planning intent authority is `.datasmith/use-case-tree.yaml` (and
 `.datasmith/roadmap.yaml` when present); delivery-flow state is tracked in
 `.agentsmith/plan.md` as declared in `.datasmith/repo-layout.yaml`. Flow state
-is not otherwise inferred from TODO comments. GitHub Actions workflows are
-currently removed (all tests and checks run locally until CI is re-enabled).
+is not otherwise inferred from TODO comments. Per `docs/decision-log.md`
+(`DL-005`), GitHub Actions workflows under `.github/workflows/` are intentionally
+absent and will not be reconsidered before 2027: run all tests and gates strictly
+locally (`T0` venue) and never create or re-enable GitHub Actions workflows.
 For group deployment (DS-25), this operator belongs to the target bundle
 `anynines/a8s-ds-bundle` under its bundle installation contract
 (`anynines/a8s-ds-bundle` `canon/BUNDLE_CONTRACT.md` and
@@ -78,7 +80,7 @@ registration until a confirmed registry commit is recorded.
 ## 2. Tool-permission contour
 
 Agent-editable paths are `api/`, `internal/`, `cmd/`, `scripts/`, `test/`, `tryout/`,
-`docs/`, `.datasmith/`, `.github/workflows/`, `release-manifest.yaml`,
+`docs/`, `.datasmith/`, `release-manifest.yaml`,
 `Dockerfile`, `Makefile`, `PROJECT`, and `README.md`.
 Generated/read-only paths are `config/crd/bases/`, `config/rbac/role.yaml`,
 `dist/`, `bundle/`, and `go.sum` except through their generators.

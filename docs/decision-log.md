@@ -22,6 +22,7 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
 | `DL-002` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 2 (Data on instance deletion) | Retain `Retain` as the safe default for `Terzo.spec.storage.retentionPolicy` and `TerzoBackup.spec.deletionPolicy` (with consumer-overridable `Delete` opt-in recorded on the CR spec) and preserve `Terzo.spec.storage` immutability (`// IRREVERSIBLE:` + CEL `XValidation`) in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
 | `DL-003` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 3 (Retained data and a new same-name instance) | Enforce active-restore dependency refusal on `TerzoBackup` (`DBK-2`, `Reason=BackupInUseByRestore`) and terminating-backup refusal on `TerzoRestore`; waive an explicit pre-existing PVC refusal check and `adoptExistingPVC` field when a new same-name `Terzo` instance re-binds retained `data-<name>-0` via StatefulSet `volumeClaimTemplates` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
 | `DL-004` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 8 (Stuck cleanup warning) | Emit immediate transition-only Warning events (`BackupInUseByRestore`, `BackupCleanupFailed`) and status conditions with bounded requeue (`requeuePrerequisiteDelay`) on `TerzoBackup` without ever dropping `database.terzo.io/backup-cleanup` early; waive an operator-overridable 10-minute stuck-cleanup timer recorded on `Terzo` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
+| `DL-005` | `2026-12-03` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `reference-model/data-service-test-standard.md` (Test venues `T0` local vs. `T1` hosted) | Execute all build, lint, security, unit, envtest, lifecycle, release-verification, Multi-AZ HA/Chaos/PITR (`make test-e2e-ha`), and Two-Cluster `DS-33` Recovery Drill (`make test-e2e-cluster-loss`) gates strictly locally (`T0` venue). Do not create, re-enable, or propose `.github/workflows/` GitHub Actions workflows before 2027. | Standing policy through at least `2026-12-31`; earliest reconsideration in `2027`. |
 
 ---
 
@@ -79,3 +80,16 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
 - **Decision:**
   - Approve immediate Warning event and condition surfacing with bounded requeue and non-destructive finalizer retention on `TerzoBackup` in `v1alpha1`, waiving an operator-overridable 10-minute stuck-cleanup threshold field recorded on the instance.
   - Defer an operator-overridable stuck-cleanup warning threshold recorded on instance spec/status to `v1beta1`.
+
+### `DL-005` — Local-Only Test & Gate Execution Posture (No GitHub Actions Before 2027)
+
+- **Date:** `2026-12-03`
+- **Status:** Active standing policy (ratified by Product Owner on `main`)
+- **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`)
+- **Canon Reference:** `.datasmithos/reference-model/data-service-test-standard.md` (*Test venues and attested local runs*)
+- **Context & Rationale:**
+  - All quality gates (static analysis, `gosec`, `govulncheck`, unit/coverage, `envtest` + `-race`, `make test-lifecycle`, portable Go `make verify-release`, single-node `make test-e2e`, 4-node Multi-AZ Kind `make test-e2e-ha`, and two-cluster `DS-33` `make test-e2e-cluster-loss`) run reproducibly and with zero cloud cost on the local `T0` developer workstation (Colima + Kind).
+  - Hosted GitHub Actions workflows under `.github/workflows/` were intentionally removed (`9bfb0e0`) and will not be re-introduced before 2027.
+- **Decision:**
+  - Keep `.github/workflows/` absent and run all tests and verification gates strictly locally (`T0` venue).
+  - Do not create, re-enable, or schedule GitHub Actions workflows before `2027`; report hosted-CI-dependent conformance predicates/metrics (`ci-liveness`, `canon-update-signal`, `M8`, `M9`) transparently as local-only omissions rather than fabricating hosted claims.

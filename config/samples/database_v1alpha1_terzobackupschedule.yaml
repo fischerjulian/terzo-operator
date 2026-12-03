@@ -1,0 +1,20 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBackupSchedule
+metadata:
+  labels:
+    app.kubernetes.io/name: terzo
+    app.kubernetes.io/managed-by: kustomize
+  name: terzobackupschedule-sample
+spec:
+  instanceName: terzo-sample
+  schedule: "0 2 * * *"
+  timeZone: "UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  backupTemplate:
+    storageClaimName: terzo-sample-backups
+    databaseName: appdb
+    deletionPolicy: Delete
+  retention:
+    successfulBackupsHistoryLimit: 7
+    failedBackupsHistoryLimit: 3

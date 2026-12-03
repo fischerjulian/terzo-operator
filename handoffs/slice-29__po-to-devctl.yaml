@@ -1,0 +1,83 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, recurring Scheduled Backups (UC-SBK: SBK-1..SBK-9)
+  were deferred, requiring manual TerzoBackup creation and leaving operators
+  without recurring backup freshness visibility, missed/skipped window honesty,
+  or automated bounded history pruning. Following slice-28 (Service Binding),
+  UC-SBK is the next highest-priority operational safety capability, executed
+  strictly locally (T0 venue) per docs/decision-log.md (DL-005).
+execution_goal: >
+  Introduce the namespaced TerzoBackupSchedule CRD (database.terzo.io/v1alpha1)
+  with zero new external Go dependencies and zero core Kubernetes RBAC widening;
+  implement a DST-safe 5-field POSIX cron and embedded IANA timezone engine;
+  implement TerzoBackupScheduleReconciler covering schedule validation (SBK-1),
+  next-run calculation (SBK-2), pause/resume without false missed-window inflation
+  (SBK-3), deterministic idempotent TerzoBackup instantiation for both PVC and
+  off-cluster S3 DR targets (SBK-4), Forbid/Skip concurrency, suspended-target
+  blocking, and startingDeadlineSeconds missed-window handling (SBK-5), bounded
+  retention pruning (successfulBackupsHistoryLimit >= 1, failedBackupsHistoryLimit,
+  maxAgeSeconds) composing cleanly with DBK-2 active-restore finalizers (SBK-6),
+  truthful Fresh/BackupStale freshness evaluation (SBK-7), consecutive-failure
+  degradation and recovery reset (SBK-8), and RecentRuns audit history (SBK-9);
+  fix live redb-flock online MVCC staging in TerzoBackupReconciler so live
+  scheduled and on-demand databaseName backups mount the data PVC strictly
+  read-only and verify non-empty snapshots; prove live recurring wall-clock
+  backups, pruning, pause, and Flight SQL TLS restore in Kind via
+  make test-e2e-scheduled-backup; re-verify make test-e2e-cluster-loss against
+  the updated v0.8.0-rc.1 image; and close slice-29 with a fresh committed-tree
+  DataSmithOS v0.123.0 conformance record.
+value_or_priority_signal: >
+  Promotes UC-SBK from deferred/absent to in_scope/usable (18 in-scope top-level
+  use cases, 17 usable, D3 = 0.7889), closes a real production redb-flock /
+  silent-empty-archive bug in TerzoBackupReconciler surfaced by live restore
+  proof, and gives operators automated, freshness-monitored, restore-verified
+  recurring backups.
+acceptance_intent: >
+  All nine active PIN_SURFACES agree on DataSmithOS v0.123.0 via
+  make verify-pin-integrity; make fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated build
+  pass with zero findings; live make test-e2e-scheduled-backup passes proving
+  3 consecutive wall-clock runs, live retention pruning with Delete cleanup Job,
+  pause, and live Flight SQL TLS restore of CronMarker3==333; live
+  make test-e2e-cluster-loss passes all phases against the updated v0.8.0-rc.1
+  image with zero leftover disposable clusters or containers;
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 passes with full
+  kustomize parity; evidence/slice-29/bundle.yaml closes slice-29 with
+  verdict: PASS; and docs/compliance/records/2026-12-03-<short-sha>.yaml
+  measures strictly the committed slice-29 tree.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create, re-enable, or propose .github/workflows/ GitHub Actions workflows before 2027.
+  - Do not run git push, create git tags, push container images, or publish GitHub Releases without explicit user approval.
+  - Never mutate or delete the existing a8s-dsb-local Kind cluster.
+  - Keep multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), maintenance windows (UC-MWM), and external CA issuance deferred.
+sequencing_constraints:
+  - Commit slice-29 (code, CRDs/RBAC, dist/, release-manifest.yaml, docs, governance surfaces, and evidence/slice-29/bundle.yaml) before measuring and committing docs/compliance/records/2026-12-03-<short-sha>.yaml.
+use_case_tree_node_refs:
+  - terzo.scheduled-backup
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.create-binding
+  - terzo.delete-binding
+  - terzo.health
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - api/v1alpha1/terzobackupschedule_types.go
+  - internal/controller/cron_schedule.go
+  - internal/controller/terzobackupschedule_controller.go
+  - internal/controller/terzobackup_controller.go
+  - test/e2e/scheduled_backup_e2e_test.go
+  - release-manifest.yaml
+  - docs/testing.md
+  - docs/decision-log.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - Makefile
+escalation_triggers:
+  - Ask the user before pushing commits or images, creating tag v0.8.0-rc.1, publishing a GitHub Release, or modifying anything outside local workspace and disposable Kind clusters.
+autonomy_mode: assisted
+engagement_mode: brownfield

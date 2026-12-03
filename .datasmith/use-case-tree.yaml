@@ -13,7 +13,7 @@ service:
 review_state:
   last_reviewed_at: "2026-12-03"
   last_reviewed_by: po
-  review_reason: slice-28-service-binding-uc-csb-uc-dsb
+  review_reason: slice-29-scheduled-backup-uc-sbk
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.8.0-rc.1
@@ -237,35 +237,60 @@ use_cases:
     realization_status: usable
     meaning: Persistent data needs a recoverable artifact before production use.
     service_design: >
-      A namespaced TerzoBackup CR (with immutable spec.instanceName and
-      spec.storageClaimName enforced via // IRREVERSIBLE: + CEL XValidation,
-      plus OpenAPI pattern ^[A-Za-z][A-Za-z0-9_]*$ on optional
+      A namespaced TerzoBackup CR (with immutable spec.instanceName,
+      spec.storageClaimName, and spec.objectStore enforced via // IRREVERSIBLE: +
+      CEL XValidation, plus OpenAPI pattern ^[A-Za-z][A-Za-z0-9_]*$ on optional
       spec.databaseName) reconciles an owned restricted batch/v1 Job that
-      mounts the backup PVC at /backup and the instance PVC
-      (data-<instanceName>-0) at /var/lib/terzo (read-only for filesystem
-      archives; writable for /var/lib/terzo/.locks when spec.databaseName is
-      set so `backup database to` exports a transactionally consistent online
-      redb MVCC snapshot packaged as <DATABASE>/data.redb inside
-      /backup/<backupName>.tar.gz for seamless TerzoRestore) and publishes
-      status phase, conditions, artifactPath, and completedAt.
+      mounts the instance data PVC (data-<instanceName>-0) strictly ReadOnly=true
+      at /var/lib/terzo and the backup PVC at /backup (or off-cluster S3 via
+      spec.objectStore). When spec.databaseName is set, the Job stages a
+      read-only copy into /tmp/src/<DB> to avoid live redb flock collisions,
+      exports a consistent MVCC snapshot (`backup database to
+      '/tmp/stage/<DB>/data.redb'`), verifies non-empty data.redb (`test -s`),
+      and packages <DB>/data.redb into /backup/<backupName>.tar.gz for seamless
+      TerzoRestore while publishing phase, conditions, artifactPath, and
+      completedAt.
     implementation_refs:
       - api/v1alpha1/terzobackup_types.go
       - internal/controller/terzobackup_controller.go
+      - internal/controller/pitr_reconcile.go
     evidence_refs:
       - internal/controller/controller_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+      - test/e2e/scheduled_backup_e2e_test.go
   - id: terzo.scheduled-backup
     canon_ref:
       code: UC-SBK
       path: use-cases/standard/scheduled-backup.md
     title: Schedule recurring Terzo backups
-    applicability: deferred
-    realization_status: absent
-    meaning: Automated CronJob-driven TerzoBackup scheduling and retention pruning are deferred beyond v0.6.6.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators declare recurring cron backup policies with IANA timezones, honest freshness and missed/skipped window visibility, pause/resume control, and restore-safe bounded history pruning.
     service_design: >
-      On-demand TerzoBackup CR creation is supported in v0.6.6; recurring
-      schedule definitions and automated retention pruning are deferred.
+      A namespaced TerzoBackupSchedule CR (database.terzo.io/v1alpha1) validates
+      5-field POSIX cron expressions and presets (@hourly, @daily, @weekly,
+      @monthly) in an embedded IANA timezone (SBK-1/SBK-2), supports pause and
+      resume via spec.suspended without inflating MissedCount for paused time
+      (SBK-3), instantiates deterministic idempotent owned TerzoBackup CRs for
+      either PVC or off-cluster S3 DR targets (SBK-4), handles colliding and
+      overdue runs via ConcurrencyPolicy (Forbid/Skip), suspended-instance
+      blocking, and startingDeadlineSeconds (SBK-5), enforces bounded retention
+      pruning (successfulBackupsHistoryLimit >= 1 so the newest Succeeded backup
+      is never auto-pruned, failedBackupsHistoryLimit, optional maxAgeSeconds)
+      composing cleanly with TerzoBackup's DBK-2 active-restore finalizer
+      (SBK-6), surfaces truthful Fresh/BackupStale freshness and
+      ConsecutiveFailures degradation with automatic recovery reset
+      (SBK-7/SBK-8), and records RecentRuns audit history and transition-only
+      Kubernetes Events (SBK-9).
+    implementation_refs:
+      - api/v1alpha1/terzobackupschedule_types.go
+      - internal/controller/cron_schedule.go
+      - internal/controller/terzobackupschedule_controller.go
+    evidence_refs:
+      - internal/controller/schedule_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/scheduled_backup_e2e_test.go
   - id: terzo.delete-backup
     canon_ref:
       code: UC-DBK
@@ -476,9 +501,10 @@ use_cases:
     realization_status: absent
     meaning: Terzo Operator reconciles cluster-local Kubernetes resources directly without bridging to an external cloud provider or OSBAPI/Klutch broker backend.
     service_design: >
-      All four controllers (Terzo, TerzoBinding, TerzoBackup, TerzoRestore)
-      reconcile native Kubernetes StatefulSets, Deployments, Services, PVCs,
-      Secrets, PDBs, and batch/v1 Jobs directly in-cluster.
+      All five controllers (Terzo, TerzoBinding, TerzoBackup,
+      TerzoBackupSchedule, TerzoRestore) reconcile native Kubernetes
+      StatefulSets, Deployments, Services, PVCs, Secrets, PDBs, and batch/v1
+      Jobs directly in-cluster.
   - id: terzo.upstream-release-response
     canon_ref:
       code: UC-URR
@@ -497,7 +523,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-28/bundle.yaml
+      - evidence/slice-29/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -533,7 +559,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-28/bundle.yaml
+      - evidence/slice-29/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -541,7 +567,7 @@ use_cases:
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
     realization_status: usable
-    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding E2E, and portable Go verify-release."
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding & scheduled-backup E2E, and portable Go verify-release."
     service_design: >
       Delivered under the operator-sdk-go-v1 stack triplet with schema-v3
       release-manifest.yaml (DS-29..DS-35, DS-37, DS-38), dist/install.yaml,
@@ -561,7 +587,7 @@ use_cases:
       - dist/image-pin.terzo-operator.txt
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-28/bundle.yaml
+      - evidence/slice-29/bundle.yaml
 notes:
-  - External CA certificate issuance, scheduled recurring backups (UC-SBK), multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), and maintenance windows (UC-MWM) remain deferred in v0.8.0-rc.1.
-  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).
+  - External CA certificate issuance, multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), and maintenance windows (UC-MWM) remain deferred in v0.8.0-rc.1.
+  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).

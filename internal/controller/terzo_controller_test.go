@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -1298,6 +1299,160 @@ var _ = Describe("Terzo Controller", func() {
 
 		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, tlsSec)).To(Succeed())
+	})
+
+	It("enforces TerzoBackupSchedule CEL validation, recurring instantiation, DBK-2 restore-safe pruning, and pause/resume (UC-SBK)", func() {
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-sched-db", Namespace: testNamespace},
+			Spec:       databasev1alpha1.TerzoSpec{Image: testTerzoImage},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+
+		// CEL rejects backupTemplate without storageClaimName or objectStore.
+		badTarget := &databasev1alpha1.TerzoBackupSchedule{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-sched-bad-target", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBackupScheduleSpec{
+				InstanceName: inst.Name,
+				Schedule:     testCronEvery5Min,
+			},
+		}
+		Expect(k8sClient.Create(ctx, badTarget)).NotTo(Succeed())
+
+		// CEL rejects objectStore backupTemplate without databaseName.
+		badDR := &databasev1alpha1.TerzoBackupSchedule{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-sched-bad-dr", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBackupScheduleSpec{
+				InstanceName: inst.Name,
+				Schedule:     testCronEvery5Min,
+				BackupTemplate: databasev1alpha1.TerzoBackupTemplateSpec{
+					ObjectStore: &databasev1alpha1.TerzoObjectStoreSpec{URL: "s3://terzo-dr/sched"},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, badDR)).NotTo(Succeed())
+
+		// Valid schedule passes admission, enforces instanceName immutability, creates recurring backups & respects DBK-2 on prune.
+		schedKey := types.NamespacedName{Name: "env-sched-valid", Namespace: testNamespace}
+		keepOne := int32(1)
+		freshSecs := int64(1800)
+		sched := &databasev1alpha1.TerzoBackupSchedule{
+			ObjectMeta: metav1.ObjectMeta{Name: schedKey.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBackupScheduleSpec{
+				InstanceName:              inst.Name,
+				Schedule:                  testCronEvery5Min,
+				TimeZone:                  defaultTimeZone,
+				FreshnessThresholdSeconds: &freshSecs,
+				BackupTemplate: databasev1alpha1.TerzoBackupTemplateSpec{
+					StorageClaimName: "env-sched-pvc",
+					DatabaseName:     "ENVSCHED",
+					DeletionPolicy:   databasev1alpha1.TerzoBackupDeletionPolicyRetain,
+				},
+				Retention: databasev1alpha1.TerzoBackupRetentionSpec{
+					SuccessfulBackupsHistoryLimit: &keepOne,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, sched)).To(Succeed())
+
+		mutated := sched.DeepCopy()
+		mutated.Spec.InstanceName = "other-db"
+		Expect(k8sClient.Update(ctx, mutated)).NotTo(Succeed())
+
+		// Use a deterministic clock anchored after the server-assigned CreationTimestamp.
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		base := sched.CreationTimestamp.Time.UTC().Truncate(time.Minute)
+		now := base.Add(6 * time.Minute)
+		schedRec := &TerzoBackupScheduleReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Recorder: events.NewFakeRecorder(20),
+			Now:      func() time.Time { return now },
+		}
+		bkpRec := &TerzoBackupReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+
+		_, err := schedRec.Reconcile(ctx, reconcile.Request{NamespacedName: schedKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		Expect(sched.Status.TotalScheduled).To(Equal(int64(1)))
+		run1Name := sched.Status.LastBackupName
+		Expect(run1Name).NotTo(BeEmpty())
+
+		// Reconcile run1 through TerzoBackupReconciler so it gets the backup-cleanup finalizer and succeeds.
+		run1Key := types.NamespacedName{Name: run1Name, Namespace: testNamespace}
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run1Key})
+		Expect(err).NotTo(HaveOccurred())
+		job1 := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(run1Name), Namespace: testNamespace}, job1)).To(Succeed())
+		job1.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, job1)).To(Succeed())
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run1Key})
+		Expect(err).NotTo(HaveOccurred())
+
+		// Create an active TerzoRestore referencing run1 (DBK-2 guard test during retention pruning!).
+		activeRst := &databasev1alpha1.TerzoRestore{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-sched-rst", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoRestoreSpec{
+				InstanceName: inst.Name,
+				BackupName:   run1Name,
+			},
+		}
+		Expect(k8sClient.Create(ctx, activeRst)).To(Succeed())
+
+		// Advance 5 minutes to trigger run2, mark run2 Succeeded, and reconcile schedule -> retention issues Delete on run1!
+		now = now.Add(5 * time.Minute)
+		_, err = schedRec.Reconcile(ctx, reconcile.Request{NamespacedName: schedKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		run2Name := sched.Status.LastBackupName
+		Expect(run2Name).NotTo(Equal(run1Name))
+
+		run2Key := types.NamespacedName{Name: run2Name, Namespace: testNamespace}
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run2Key})
+		Expect(err).NotTo(HaveOccurred())
+		job2 := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: backupJobName(run2Name), Namespace: testNamespace}, job2)).To(Succeed())
+		job2.Status.Succeeded = 1
+		Expect(k8sClient.Status().Update(ctx, job2)).To(Succeed())
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run2Key})
+		Expect(err).NotTo(HaveOccurred())
+
+		_, err = schedRec.Reconcile(ctx, reconcile.Request{NamespacedName: schedKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		Expect(sched.Status.PrunedCount).To(Equal(int64(1)))
+		Expect(sched.Status.LastPrunedBackup).To(Equal(run1Name))
+		Expect(sched.Status.LastSuccessfulBackupName).To(Equal(run2Name))
+		Expect(sched.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupSchedulePhaseActive))
+
+		// Because activeRst is non-terminal, TerzoBackupReconciler keeps run1 alive via DBK-2 finalizer!
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run1Key})
+		Expect(err).NotTo(HaveOccurred())
+		run1Obj := &databasev1alpha1.TerzoBackup{}
+		Expect(k8sClient.Get(ctx, run1Key, run1Obj)).To(Succeed())
+		Expect(run1Obj.DeletionTimestamp.IsZero()).To(BeFalse())
+		Expect(apimeta.FindStatusCondition(run1Obj.Status.Conditions, databasev1alpha1.ConditionDegraded).Reason).To(Equal(reasonBackupInUseByRestore))
+
+		// Finish activeRst -> run1 finalizer releases cleanly!
+		Expect(k8sClient.Delete(ctx, activeRst)).To(Succeed())
+		_, err = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run1Key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, run1Key, &databasev1alpha1.TerzoBackup{}))).To(BeTrue())
+
+		// Pause schedule -> Phase=Paused, NextScheduleTime=nil.
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		sched.Spec.Suspended = true
+		Expect(k8sClient.Update(ctx, sched)).To(Succeed())
+		_, err = schedRec.Reconcile(ctx, reconcile.Request{NamespacedName: schedKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, schedKey, sched)).To(Succeed())
+		Expect(sched.Status.Phase).To(Equal(databasev1alpha1.TerzoBackupSchedulePhasePaused))
+		Expect(sched.Status.NextScheduleTime).To(BeNil())
+
+		// Cleanup envtest objects.
+		Expect(k8sClient.Delete(ctx, sched)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, &databasev1alpha1.TerzoBackup{ObjectMeta: metav1.ObjectMeta{Name: run2Name, Namespace: testNamespace}})).To(Succeed())
+		_, _ = bkpRec.Reconcile(ctx, reconcile.Request{NamespacedName: run2Key})
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
 	})
 })
 

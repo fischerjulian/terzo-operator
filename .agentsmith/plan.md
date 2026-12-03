@@ -316,5 +316,17 @@ slices:
   tag: null
   completed_at: '2026-12-03T11:30:00Z'
   barrier_reason: null
+- id: slice-29
+  title: First-Class Scheduled Backups (TerzoBackupSchedule CRD for UC-SBK SBK-1..SBK-9),
+    Zero-Dependency Cron/IANA Engine, Freshness & DBK-2 Restore-Safe Retention Pruning,
+    Live Online MVCC Backup Staging Fix & Live Kind Scheduled Backup E2E
+  status: done
+  handoff_id: slice-29__po-to-devctl
+  depends_on: slice-28
+  workspace_id: local-slice-29
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-03T13:20:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

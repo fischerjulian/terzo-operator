@@ -201,6 +201,10 @@ test-e2e-cluster-loss: manifests generate fmt vet ## Run the DS-33 two-cluster K
 test-e2e-binding: manifests generate fmt vet ## Run the live UC-CSB / UC-DSB Service Binding E2E suite in a disposable Kind cluster.
 	TERZO_E2E_SELF_MANAGED_CLUSTERS=1 go test ./test/e2e/ -v -timeout 15m -ginkgo.v -ginkgo.focus="UC-CSB & UC-DSB Live Service Binding"
 
+.PHONY: test-e2e-scheduled-backup
+test-e2e-scheduled-backup: manifests generate fmt vet ## Run the live UC-SBK Scheduled Backup E2E suite in a disposable Kind cluster.
+	TERZO_E2E_SELF_MANAGED_CLUSTERS=1 go test ./test/e2e/ -v -timeout 15m -ginkgo.v -ginkgo.focus="UC-SBK Live Scheduled Backup"
+
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 	@$(KIND) delete cluster --name $(KIND_CLUSTER)
@@ -279,7 +283,7 @@ build-installer: manifests generate kustomize ## Generate consolidated dist/inst
 PIN_REF_OVERRIDE ?=
 PIN_COMMIT_EXPECTED ?= c8790f4725b6b70a0102614071b304eb070f3d4b
 GITMODULES_FILE ?= .gitmodules
-PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-28__po-to-devctl.yaml
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-29__po-to-devctl.yaml
 
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
@@ -334,7 +338,7 @@ release-candidate: ## Test and render dist/install.yaml using a digest-pinned IM
 INSTALL_YAML ?= dist/install.yaml
 LIFECYCLE_ASSET ?= dist/lifecycle.sh
 IMAGE_PIN_ASSET ?= dist/image-pin.terzo-operator.txt
-EVIDENCE_BUNDLE ?= evidence/slice-28/bundle.yaml
+EVIDENCE_BUNDLE ?= evidence/slice-29/bundle.yaml
 RELEASE_MANIFEST ?= release-manifest.yaml
 
 .PHONY: verify-release

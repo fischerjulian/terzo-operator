@@ -38,57 +38,67 @@ const (
 	bindDBName       = "BINDDB"
 )
 
+type singleNodeKindEnv struct {
+	tempDir   string
+	kubeCfg   string
+	caCertPEM []byte
+	certPath  string
+	keyPath   string
+	usersPath string
+	terzoRef  string
+}
+
+func bootstrapSingleNodeKindWithOperator(clusterName, kubeFile string) singleNodeKindEnv {
+	projectDir, err := utils.GetProjectDir()
+	Expect(err).NotTo(HaveOccurred())
+	tempDir := GinkgoT().TempDir()
+	kubeCfg := filepath.Join(tempDir, kubeFile)
+
+	pinRaw, err := os.ReadFile(filepath.Join(projectDir, "dist", "image-pin.terzo-operator.txt"))
+	Expect(err).NotTo(HaveOccurred())
+	pinLines := strings.Split(strings.TrimSpace(string(pinRaw)), "\n")
+	Expect(pinLines).NotTo(BeEmpty())
+	opRef := strings.TrimSpace(pinLines[0])
+	_, opDigest, _ := strings.Cut(opRef, "@")
+
+	terzoDigOut, err := utils.Run(exec.Command(
+		"docker", "image", "inspect", operandImage, "--format", "{{.Id}}",
+	))
+	Expect(err).NotTo(HaveOccurred())
+	terzoDig := strings.TrimSpace(terzoDigOut)
+	terzoRef := "ghcr.io/fischerjulian/terzo@" + terzoDig
+
+	_, certPath, keyPath, caCertPEM := writeClusterMTLSBundle(tempDir)
+	usersPath := generateUsersFileWithOperand(tempDir, operandImage, haFlightUser, haFlightPass)
+
+	createDrillCluster(clusterName, kubeCfg, opRef, opDigest, terzoRef, terzoDig)
+
+	_, err = utils.Run(exec.Command(
+		"kubectl", "--kubeconfig", kubeCfg, "apply", "-f", filepath.Join(projectDir, "dist", "install.yaml"),
+	))
+	Expect(err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command(
+		"kubectl", "--kubeconfig", kubeCfg, "-n", "terzo-operator-system",
+		"rollout", "status", "deployment/terzo-operator-controller-manager", "--timeout=180s",
+	))
+	Expect(err).NotTo(HaveOccurred())
+
+	return singleNodeKindEnv{
+		tempDir:   tempDir,
+		kubeCfg:   kubeCfg,
+		caCertPEM: caCertPEM,
+		certPath:  certPath,
+		keyPath:   keyPath,
+		usersPath: usersPath,
+		terzoRef:  terzoRef,
+	}
+}
+
 var _ = Describe("UC-CSB & UC-DSB Live Service Binding", Ordered, func() {
-	var (
-		tempDir    string
-		projectDir string
-		kubeCfg    string
-		caCertPEM  []byte
-		certPath   string
-		keyPath    string
-		usersPath  string
-		opRef      string
-		opDigest   string
-		terzoRef   string
-		terzoDig   string
-	)
+	var env singleNodeKindEnv
 
 	BeforeAll(func() {
-		var err error
-		projectDir, err = utils.GetProjectDir()
-		Expect(err).NotTo(HaveOccurred())
-		tempDir = GinkgoT().TempDir()
-		kubeCfg = filepath.Join(tempDir, "kube-bind.yaml")
-
-		pinRaw, err := os.ReadFile(filepath.Join(projectDir, "dist", "image-pin.terzo-operator.txt"))
-		Expect(err).NotTo(HaveOccurred())
-		pinLines := strings.Split(strings.TrimSpace(string(pinRaw)), "\n")
-		Expect(pinLines).NotTo(BeEmpty())
-		opRef = strings.TrimSpace(pinLines[0])
-		_, opDigest, _ = strings.Cut(opRef, "@")
-
-		terzoDigOut, err := utils.Run(exec.Command(
-			"docker", "image", "inspect", operandImage, "--format", "{{.Id}}",
-		))
-		Expect(err).NotTo(HaveOccurred())
-		terzoDig = strings.TrimSpace(terzoDigOut)
-		terzoRef = "ghcr.io/fischerjulian/terzo@" + terzoDig
-
-		_, certPath, keyPath, caCertPEM = writeClusterMTLSBundle(tempDir)
-		usersPath = generateUsersFileWithOperand(tempDir, operandImage, haFlightUser, haFlightPass)
-
-		createDrillCluster(bindClusterName, kubeCfg, opRef, opDigest, terzoRef, terzoDig)
-
-		// Install operator from rendered dist/install.yaml.
-		_, err = utils.Run(exec.Command(
-			"kubectl", "--kubeconfig", kubeCfg, "apply", "-f", filepath.Join(projectDir, "dist", "install.yaml"),
-		))
-		Expect(err).NotTo(HaveOccurred())
-		_, err = utils.Run(exec.Command(
-			"kubectl", "--kubeconfig", kubeCfg, "-n", "terzo-operator-system",
-			"rollout", "status", "deployment/terzo-operator-controller-manager", "--timeout=180s",
-		))
-		Expect(err).NotTo(HaveOccurred())
+		env = bootstrapSingleNodeKindWithOperator(bindClusterName, "kube-bind.yaml")
 	})
 
 	AfterAll(func() {
@@ -96,6 +106,14 @@ var _ = Describe("UC-CSB & UC-DSB Live Service Binding", Ordered, func() {
 	})
 
 	It("proves least-privilege, rotation, credential-reference, instant revocation & zero-restart isolation", func() {
+		kubeCfg := env.kubeCfg
+		tempDir := env.tempDir
+		caCertPEM := env.caCertPEM
+		certPath := env.certPath
+		keyPath := env.keyPath
+		usersPath := env.usersPath
+		terzoRef := env.terzoRef
+
 		By("provisioning TLS-secured Terzo instance bind-db and seeding BINDDB as admin")
 		_, err := utils.Run(exec.Command(
 			"kubectl", "--kubeconfig", kubeCfg, "create", "secret", "tls", "bind-tls",

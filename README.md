@@ -38,15 +38,17 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 The local `v0.8.0-rc.1` release candidate covers single-instance lifecycle,
 first-class Service Binding (`TerzoBinding`, `UC-CSB` & `UC-DSB`, with live
 `make test-e2e-binding` and 6/6 live `service-round-trip` including
-`binding-use`), stateless read replicas, PVC backup/restore, Shared-Nothing
-Raft HA (`UC-CHA`, 3-Data & 2-Data + 1-Witness with hard Multi-AZ anti-affinity
-and zero-downtime Switchover rolling upgrades), elastic `darray` workers
-(`spec.workers`), optional Terzo Studio (`spec.studio`), and Standby-only
-off-cluster DR archiving & Point-in-Time Recovery (`UC-PITR`, including `DS-33`
-cluster-loss recovery verified across two disposable Kind clusters via
-`make test-e2e-cluster-loss` and 4-node Multi-AZ chaos E2E via
-`make test-e2e-ha`). External CA certificate issuance and scheduled recurring
-backups (`UC-SBK`) remain out of scope. See
+`binding-use`), recurring Scheduled Backups (`TerzoBackupSchedule`, `UC-SBK`
+`SBK-1`..`SBK-9`, with live `make test-e2e-scheduled-backup`), stateless read
+replicas, PVC backup/restore, Shared-Nothing Raft HA (`UC-CHA`, 3-Data & 2-Data
++ 1-Witness with hard Multi-AZ anti-affinity and zero-downtime Switchover
+rolling upgrades), elastic `darray` workers (`spec.workers`), optional Terzo
+Studio (`spec.studio`), and Standby-only off-cluster DR archiving &
+Point-in-Time Recovery (`UC-PITR`, including `DS-33` cluster-loss recovery
+verified across two disposable Kind clusters via `make test-e2e-cluster-loss`
+and 4-node Multi-AZ chaos E2E via `make test-e2e-ha`). External CA certificate
+issuance, multi-site DR orchestration (`UC-DR`), fork/clone/migration
+(`UC-FCM`), and maintenance windows (`UC-MWM`) remain out of scope. See
 [the HA contract](docs/ha-contract.md) and
 [the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
 DataSmithOS capability boundary.
@@ -212,6 +214,43 @@ spec:
 When the restore Job completes, `TerzoRestore` reports `status.phase: Succeeded`,
 `status.restoredFrom`, and `status.completedAt`.
 
+### Scheduled backups (`TerzoBackupSchedule`, `UC-SBK`)
+
+`TerzoBackupSchedule` creates deterministic owned `TerzoBackup` CRs (for either
+a backup PVC or an off-cluster S3 DR `objectStore`) on a 5-field POSIX cron
+schedule or preset (`@hourly`, `@daily`, `@weekly`, `@monthly`) in an IANA
+timezone (`UTC` default), with honest freshness SLA monitoring, pause/resume,
+concurrency control, and restore-safe bounded history pruning:
+
+```yaml
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBackupSchedule
+metadata:
+  name: city-mobility-nightly
+  namespace: databases
+spec:
+  instanceName: city-mobility
+  schedule: "0 2 * * *"
+  timeZone: "Europe/Berlin"
+  concurrencyPolicy: Forbid # Forbid | Skip
+  startingDeadlineSeconds: 600
+  backupTemplate:
+    storageClaimName: city-mobility-backups
+    databaseName: appdb
+    deletionPolicy: Delete # Retain (default) | Delete
+  retention:
+    successfulBackupsHistoryLimit: 7 # minimum 1 (never auto-prunes sole newest good backup)
+    failedBackupsHistoryLimit: 3
+```
+
+`status` reports `phase` (`Active`, `Paused`, `Degraded`), `nextScheduleTime`,
+`lastSuccessfulTime`, `lastSuccessfulBackupName`, `consecutiveFailures`,
+`missedCount`, `skippedCount`, `prunedCount`, `recentRuns` (last 10 runs), and
+conditions `ScheduleActive`, `Fresh` (`NoSuccessfulBackupYet` / `BackupFresh` /
+`BackupStale` / `ConsecutiveFailures`), `Progressing`, and `Degraded`. Pruning
+deletes excess `TerzoBackup` CRs cleanly through `TerzoBackupReconciler`'s
+`DBK-2` active-restore guard so active restores are never disrupted.
+
 ## Authentication and TLS
 
 The operator consumes existing Secrets and never copies secret values into the
@@ -257,8 +296,8 @@ To upgrade or roll back the operator itself, run the target release's verified
 
 ## Uninstall
 
-Delete `TerzoBinding`, `Terzo`, `TerzoBackup`, and `TerzoRestore` instances
-before removing the operator installation:
+Delete `TerzoBinding`, `TerzoBackupSchedule`, `Terzo`, `TerzoBackup`, and
+`TerzoRestore` instances before removing the operator installation:
 
 ```sh
 kubectl delete -f dist/install.yaml
@@ -270,9 +309,9 @@ default, or `Delete` when explicitly configured).
 
 ## API behavior
 
-- `Terzo`, `TerzoBinding`, `TerzoBackup`, and `TerzoRestore` are namespaced and
-  own all generated Services, StatefulSets, managed/published Secrets, and
-  `batch/v1` Jobs.
+- `Terzo`, `TerzoBinding`, `TerzoBackup`, `TerzoBackupSchedule`, and
+  `TerzoRestore` are namespaced and own all generated Services, StatefulSets,
+  managed/published Secrets, scheduled `TerzoBackup`s, and `batch/v1` Jobs.
 - Storage settings are immutable in `v1alpha1`; create a new instance to change them.
 - `spec.storage.retentionPolicy` controls the StatefulSet
   `persistentVolumeClaimRetentionPolicy.whenDeleted` behavior (`Retain` by
@@ -333,7 +372,7 @@ make verify-release TAG=v0.8.0-rc.1
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
 and `dist/image-pin.terzo-operator.txt` alongside schema-v3
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-28/bundle.yaml](evidence/slice-28/bundle.yaml) (`make verify-release`
+[evidence/slice-29/bundle.yaml](evidence/slice-29/bundle.yaml) (`make verify-release`
 verifies schema version 3 via portable Go `hack/verify-release`, including
 `DS-33` `recovery.cluster_loss`, `DS-34` `beyond_data`/`consumer_changes` parity,
 all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline

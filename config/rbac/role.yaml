@@ -73,6 +73,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups
+  - terzobackupschedules
   - terzobindings
   - terzoes
   - terzorestores
@@ -88,6 +89,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/finalizers
+  - terzobackupschedules/finalizers
   - terzobindings/finalizers
   - terzoes/finalizers
   - terzorestores/finalizers
@@ -97,6 +99,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/status
+  - terzobackupschedules/status
   - terzobindings/status
   - terzoes/status
   - terzorestores/status

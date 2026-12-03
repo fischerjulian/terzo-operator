@@ -47,6 +47,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&TerzoRestoreList{},
 		&TerzoBinding{},
 		&TerzoBindingList{},
+		&TerzoBackupSchedule{},
+		&TerzoBackupScheduleList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

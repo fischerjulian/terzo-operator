@@ -1,0 +1,335 @@
+summary: >
+  Completed Slice 29 (First-Class Scheduled Backups — TerzoBackupSchedule CRD
+  for UC-SBK SBK-1..SBK-9 & Live Online MVCC Backup Staging Hardening):
+  (1) introduced the namespaced TerzoBackupSchedule CRD
+  (database.terzo.io/v1alpha1) with CEL XValidation, zero new external Go
+  dependencies, and zero core Kubernetes RBAC widening (only
+  database.terzo.io/terzobackupschedules + status/finalizers);
+  (2) implemented a DST-safe 5-field POSIX cron and embedded IANA timezone
+  engine (internal/controller/cron_schedule.go using standard time/tzdata)
+  supporting presets (@hourly/@daily/@weekly/@monthly), POSIX DOM|DOW rules,
+  impossible-calendar-date rejection, and O(1) long-outage due-window fallback;
+  (3) implemented TerzoBackupScheduleReconciler
+  (internal/controller/terzobackupschedule_controller.go) delivering deterministic
+  idempotent TerzoBackup instantiation for PVC and off-cluster S3 DR targets,
+  Forbid/Skip concurrency, suspended-target blocking, startingDeadlineSeconds
+  missed-window honesty, bounded retention pruning
+  (successfulBackupsHistoryLimit >= 1 so the newest Succeeded backup is never
+  auto-pruned, failedBackupsHistoryLimit, maxAgeSeconds) composing cleanly with
+  DBK-2 active-restore finalizers, truthful Fresh/BackupStale SLA signaling,
+  ConsecutiveFailures degradation and automatic recovery reset, pause/resume
+  without inflating MissedCount, and RecentRuns audit history;
+  (4) caught and fixed a real production online MVCC backup bug in
+  TerzoBackupReconciler.desiredBackupJob (internal/controller/terzobackup_controller.go:333):
+  mounting data-<instance>-0 strictly ReadOnly=true, staging /var/lib/terzo/<DB>
+  into /tmp/src/<DB> to avoid live redb flock collisions, and asserting
+  `test -s /tmp/stage/<DB>/data.redb` before archiving so CLI errors can never
+  silently exit 0 with an empty archive;
+  (5) rebuilt local linux/arm64 ghcr.io/fischerjulian/terzo-operator:v0.8.0-rc.1
+  (sha256:9de4649ba62fbd90442b60463e086cb8371fc5499d367e74646654076577f5b7) and
+  regenerated dist/ assets;
+  (6) proved UC-SBK live in Kind via make test-e2e-scheduled-backup (1/1 PASS
+  in 286.97 s: 3 consecutive wall-clock */1 * * * * backups across distinct
+  mutations, live retention pruning of Run #1 with Delete cleanup Job, pause,
+  and live TerzoRestore verifying CronMarker3==333 over Flight SQL TLS) and
+  re-verified make test-e2e-cluster-loss (1/1 PASS in 297.93 s: 6/6 live SRT
+  PASS, DS-38 idempotency, DS-33 two-cluster recovery in 1m41.666s with
+  sentinel=424242, tracks=75, consumer_changes=0, and live v0.7.0-rc.1 <->
+  v0.8.0-rc.1 upgrade/rollback); and
+  (7) promoted UC-SBK to in_scope/usable in .datasmith/use-case-tree.yaml and
+  refreshed release-manifest.yaml (Schema v3, v0.8.0-rc.1) passing full
+  kustomize-parity KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1.
+changed_artifacts:
+  - Makefile
+  - AGENTS.md
+  - README.md
+  - cmd/main.go
+  - api/v1alpha1/groupversion_info.go
+  - api/v1alpha1/terzobackupschedule_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/kustomization.yaml
+  - config/crd/bases/database.terzo.io_terzobackupschedules.yaml
+  - config/rbac/role.yaml
+  - config/samples/database_v1alpha1_terzobackupschedule.yaml
+  - config/samples/kustomization.yaml
+  - internal/controller/cron_schedule.go
+  - internal/controller/terzobackupschedule_controller.go
+  - internal/controller/terzobackup_controller.go
+  - internal/controller/controller_unit_test.go
+  - internal/controller/schedule_unit_test.go
+  - internal/controller/terzo_controller_test.go
+  - dist/install.yaml
+  - dist/lifecycle.sh
+  - dist/image-pin.terzo-operator.txt
+  - test/e2e/binding_e2e_test.go
+  - test/e2e/ha_pitr_e2e_test.go
+  - test/e2e/scheduled_backup_e2e_test.go
+  - release-manifest.yaml
+  - docs/testing.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/test-manifest.yaml
+  - .datasmith/use-case-tree.yaml
+  - .agentsmith/plan.md
+  - handoffs/slice-29__po-to-devctl.yaml
+  - evidence/slice-29/bundle.yaml
+verification_result: >
+  PASS across all local static, security (gosec 0 issues across 24 files),
+  vulnerability (govulncheck 0 vulnerabilities), unit & coverage
+  (make check-coverage 88.0% >= 75.0%, 17/17 unit suites PASS), envtest + race
+  (make test-controller & make test-race 88.1%, 14/14 envtest specs PASS),
+  lifecycle-contract (make test-lifecycle: 6/6 SRT steps PASS + 7 verbs + 13
+  negative probes), generated-artifact, build, full kustomize-parity Schema-v3
+  verify-release (TAG=v0.8.0-rc.1), live Kind Scheduled Backup E2E
+  (make test-e2e-scheduled-backup 1/1 PASS in 286.97 s: 3 real wall-clock runs
+  0310/0311/0312, live retention pruning of 0310 + Delete cleanup Job, Paused
+  state, and live TerzoRestore verifying CronMarker3==333 over Flight SQL TLS),
+  and live Two-Cluster Kind DS-33 Cluster-Loss Recovery Drill + 6/6 SRT + DS-38
+  idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade & DS-32 rollback
+  (make test-e2e-cluster-loss 1/1 PASS in 297.93 s: Cluster A destroyed in
+  837 ms, Cluster B recovered in 1m41.666s with ClusterLossSentinel=424242,
+  Tracks=75, consumer_changes=0; zero leftover disposable clusters/containers).
+verification_command: >-
+  make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
+  check-coverage test-controller test-race verify-generated build &&
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 &&
+  DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-scheduled-backup &&
+  DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss
+limitations_or_blockers:
+  - "Strictly local unsealed release candidate (v0.8.0-rc.1): no git push, git tag, container image push, or GitHub Release executed; multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOM, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
+  - "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ are intentionally absent until at least 2027 (local-only T0 execution), so ci-liveness, canon-update-signal, M8, and M9 remain local-only omissions."
+  - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update remain pending."
+lane: local
+source_ref: slice-29
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:9de4649ba62fbd90442b60463e086cb8371fc5499d367e74646654076577f5b7
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-29__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.create-binding
+  - terzo.delete-binding
+  - terzo.backup
+  - terzo.scheduled-backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: "parsed successfully with all 22 standard DataSmithOS v0.123.0 use-case codes reviewed on 2026-12-03 (18 in-scope: 17 usable including UC-SBK, UC-CSB, UC-DSB, DS-33 cluster-loss restore, HA & PITR; 1 partial)"
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - lifecycle-contract
+  - install-smoke
+  - upgrade-smoke
+  - rollback-smoke
+  - service-round-trip
+  - service-binding-e2e
+  - scheduled-backup-e2e
+  - ha-pitr-chaos-e2e
+  - cluster-loss-drill
+installation:
+  baseline:
+    clean: true
+    evidence_ref: "local:make-test-e2e-cluster-loss:fresh-kind-v1.33.1(terzo-drill-a,terzo-drill-b)"
+  infrastructure:
+    - "object-store: s3-object-store (secret://default/drill-s3-creds)"
+  dependencies:
+    - name: terzo-operator
+      depends_on: []
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:9de4649ba62fbd90442b60463e086cb8371fc5499d367e74646654076577f5b7
+      digest: sha256:9de4649ba62fbd90442b60463e086cb8371fc5499d367e74646654076577f5b7
+      install_step: "dist/lifecycle.sh install -> kubectl apply -f dist/install.yaml + rollout status + pod digest verify"
+      readiness_ref: "local:make-test-e2e-cluster-loss:pod_uid=e7676f97-0714-40b7-96a5-8afaa281ad20"
+    - name: terzo
+      depends_on:
+        - terzo-operator
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      install_step: "Terzo CR managed by terzo-operator (dist/lifecycle.sh service-round-trip, sched-db & drill-db)"
+      readiness_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-scheduled-backup:Available=True+FlightSQL-TLS"
+  execution_ref: "local:make-test-e2e-cluster-loss:dist/lifecycle.sh-install+idempotency+srt(297.93s)"
+  srt:
+    suite_id: service-round-trip
+    command: "lifecycle.sh service-round-trip --kubeconfig <kubeconfig> --context kind-terzo-drill-a --assets <assets> --out <out> --infrastructure <infra>"
+    evidence_ref: "urn:sha256:3b55c5323ad2969691e4343bf23358ec4b73b3fd2996f39194c763c89c61b0e7:service-round-trip.json"
+    steps:
+      - step: instance-ready
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#instance-ready"
+      - step: binding-use
+        capability_ref: terzo.create-binding
+        result: PASS
+        evidence_ref: "service-round-trip.log#binding-use"
+      - step: data-read-write
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#data-read-write"
+      - step: backup
+        capability_ref: terzo.backup
+        result: PASS
+        evidence_ref: "service-round-trip.log#backup"
+      - step: restore
+        capability_ref: terzo.restore
+        result: PASS
+        evidence_ref: "service-round-trip.log#restore"
+      - step: cleanup
+        capability_ref: terzo.delete
+        result: PASS
+        evidence_ref: "service-round-trip.log#cleanup"
+recovery:
+  suite_id: cluster-loss-drill
+  store: "s3://terzo-drill/cluster-loss (external off-cluster S3 container terzo-drill-s3 at http://172.18.0.4:9000, listed backup bkp_1796267736200_e0_lsn000000000000_1)"
+  loss_step:
+    destroyed_cluster: terzo-drill-a
+    new_cluster: terzo-drill-b
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_A_DESTROYED=837ms"
+  survivors:
+    - object-store
+  restore_interface: TerzoRestore.spec.pointInTime
+  verification:
+    result: PASS
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_LOSS_RECOVERY=1m41.666s,sentinel=424242,tracks=75,consumer_changes=0"
+  consumer_changes: []
+  evidence_ref: "local:make-test-e2e-cluster-loss:DS-33-Cluster-Loss-Recovery-Drill(297.93s)"
+adversarial_probes:
+  - family: scheduled-backup-cadence-retention-pause-and-live-restore
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-scheduled-backup"
+    observed: "Live Kind E2E (1/1 PASS in 286.97 s) proved: (1) three consecutive real wall-clock */1 * * * * scheduled MVCC backups across distinct Flight SQL mutations (run1=sched-every-min-20261203-0310, run2=sched-every-min-20261203-0311, run3=sched-every-min-20261203-0312) with Fresh=True and NextScheduleTime; (2) live retention pruning (successfulBackupsHistoryLimit=2, deletionPolicy=Delete) automatically deleted run1 and ran terzobackup-cleanup removing its archive (MEASURED_SCHEDULED_BACKUP_CADENCE=PASS retained=2); (3) pausing spec.suspended=true transitioned to Phase=Paused with cleared NextScheduleTime (MEASURED_SCHEDULED_BACKUP_PAUSE=PASS); (4) deliberately dropping CronMarker3 and restoring strictly from run3 via TerzoRestore recovered CronMarker3==333 over live Arrow Flight SQL TLS (MEASURED_SCHEDULED_BACKUP_RESTORE=PASS)."
+    result: pass
+  - family: cluster-loss-destruction-and-store-alone-restore
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss"
+    observed: "Backed up DRILLDB (ClusterLossSentinel=424242, Tracks=75) to external off-cluster S3 container terzo-drill-s3, listed bkp_1796267736200_e0_lsn000000000000_1 via terzo pitr-window from store alone, completely destroyed Cluster A (kind delete cluster terzo-drill-a in 837ms), installed v0.8.0-rc.1 from published assets into brand-new Cluster B (terzo-drill-b), restored strictly via TerzoRestore.spec.pointInTime (zero Cluster A objects), and read back ClusterLossSentinel==424242 and Tracks==75 over Arrow Flight SQL TLS in 1m41.666s with consumer_changes=0."
+    result: pass
+  - family: ds38-idempotency-live-6-of-6-srt-and-ds32-rollback
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss (Phases 1 & 4)"
+    observed: "Second-run dist/lifecycle.sh install and upgrade at v0.8.0-rc.1 converged without replacing controller Pod (UID e7676f97-0714-40b7-96a5-8afaa281ad20 unchanged); live service-round-trip passed ALL 6/6 steps including live TerzoBinding binding-use (sha256:3b55c532...); v0.8.0-rc.1 install over installed v0.7.0-rc.1 refused naming `upgrade`; v0.7.0-rc.1 -> v0.8.0-rc.1 upgrade (UID f1268492-43c2-448c-9092-13d50121ad86 unchanged on idempotent second run) and live DS-32 rollback to v0.7.0-rc.1 via v0.7.0-rc.1 retained dist/lifecycle.sh rollback succeeded."
+    result: pass
+  - family: ds35-candidate-and-infrastructure-negative-paths
+    command: "make test-lifecycle"
+    observed: "All 7 verbs, idempotent second-run install/upgrade, 6/6 SRT steps PASS (including live TerzoBinding binding-use contract), SRT JSON SHA-256 parity, and 13 negative-path rejections passed."
+    result: pass
+  - family: schema-v3-full-kustomize-parity
+    command: "KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1"
+    observed: "Portable Go hack/verify-release validated Schema v3 release-manifest.yaml, DS-33 recovery block, DS-34 beyond_data/consumer_changes parity, image-pin platform_digests, exact SHA-256 digests across all dist/ assets and evidence/slice-29/bundle.yaml, and zero-diff fresh kustomize build parity against dist/install.yaml."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "local: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "local: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "local: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "local: make security (gosec 0 issues across 24 files)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "local: make vulncheck (0 vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "local: make test-unit (88.0%, 17/17 unit suites PASS)"
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+    evidence_ref: "local: make test"
+  - gate_id: coverage-non-regression
+    verdict: PASS
+    evidence_ref: "local: make check-coverage (88.0% >= 75.0%)"
+  - gate_id: module-integrity
+    verdict: PASS
+    evidence_ref: "local: make verify-pin-integrity (9/9 at v0.123.0)"
+  - gate_id: buildability
+    verdict: PASS
+    evidence_ref: "local: make build"
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+    evidence_ref: "local: make verify-generated"
+  - gate_id: reconcile-safety
+    verdict: PASS
+    evidence_ref: "local: make test-unit (incl. schedule_unit_test.go & binding_unit_test.go)"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-controller (88.1%, 14/14 specs incl. TerzoBackupSchedule CEL & DBK-2 pruning)"
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+    evidence_ref: "local: make test-controller (ScheduleActive/Fresh/Progressing/Degraded & BackendGranted/Published/Revoked)"
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+    evidence_ref: "local: make test-controller + make test-e2e-scheduled-backup"
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+    evidence_ref: "local: make test-controller (DBK-2 restore-safe schedule pruning) + make test-e2e-scheduled-backup"
+  - gate_id: update-delta-correctness
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "local: make test-race (88.1%)"
+  - gate_id: cluster-lifecycle-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-scheduled-backup + make test-e2e-cluster-loss + make test-e2e-binding + make test-e2e-ha"
+  - gate_id: cluster-state-assertions
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-scheduled-backup (live 3-run cadence, pruning & CronMarker3==333 restore) + make test-e2e-cluster-loss"
+  - gate_id: install-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (dist/lifecycle.sh install + DS-38 idempotency)"
+  - gate_id: delivery-install-smoke-primary-path
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (clean Kind v1.33.1 + published dist/ assets)"
+  - gate_id: upgrade-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (live v0.7.0-rc.1 -> v0.8.0-rc.1 + DS-38 install refusal + idempotency)"
+  - gate_id: delivery-rollback-tested
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (live v0.8.0-rc.1 -> v0.7.0-rc.1 via v0.7.0-rc.1 dist/lifecycle.sh rollback)"
+  - gate_id: restart-recovery-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-scheduled-backup + make test-e2e-cluster-loss + make test-e2e-ha"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-scheduled-backup (286.97 s PASS) + make test-e2e-cluster-loss (297.93 s PASS)"
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+    evidence_ref: "local: make lint"
+  - gate_id: service-round-trip
+    verdict: PASS
+    evidence_ref: "urn:sha256:3b55c5323ad2969691e4343bf23358ec4b73b3fd2996f39194c763c89c61b0e7:service-round-trip.json (6/6 steps PASS incl. live binding-use)"
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+    evidence_ref: "local: KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema v3 + full kustomize parity)"
+  - gate_id: drill-destroys-what-the-failure-destroys
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (kind delete cluster terzo-drill-a in 837ms; only external S3 survived)"
+  - gate_id: restore-through-the-published-interface
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (TerzoRestore.spec.pointInTime from external S3 alone; consumer_changes=0) + make test-e2e-scheduled-backup (TerzoRestore from scheduled TerzoBackup)"
+code_analysis_findings:
+  - location: internal/controller/terzobackup_controller.go:333
+    category: bug
+    description: "desiredBackupJob with spec.databaseName set originally mounted data-<instance>-0 writable and ran `terzo --db-dir /var/lib/terzo -q -c \"open database ...\" -c \"backup database to ...\"` directly against the live PVC while the running Terzo Pod held an exclusive redb flock; because `terzo -q -c` returned exit code 0 on command error, tar packaged an empty directory and marked the backup Succeeded (caught by the live make test-e2e-scheduled-backup restore proof). Fixed by mounting data-<instance>-0 strictly ReadOnly=true, staging /var/lib/terzo/<DB> into /tmp/src/<DB>, exporting to /tmp/stage/<DB>/data.redb, and guarding with `test -s /tmp/stage/<DB>/data.redb` before archiving."
+    disposition: fixed
+  - location: internal/controller/terzobackupschedule_controller.go:569
+    category: bug
+    description: "summarizeOwnedBackups initially pre-seeded lastSuccessfulTime from status and compared `!completed.Before(...)`, causing an older run with the same 1-second metav1.Time CompletedAt to overwrite a newer run's lastSuccessfulBackupName (caught by envtest); fixed by deriving newest owned Succeeded/Failed first from the newest-first sorted slice with strict After comparisons and falling back to historical status only when strictly newer."
+    disposition: fixed

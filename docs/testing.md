@@ -9,29 +9,35 @@ the human entry point.
 starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
 `make test-unit` runs the fast `fake.Client` unit suite
 (`TestControllerUnitSuite` across `controller_unit_test.go`,
-`binding_unit_test.go`, `ha_unit_test.go`, `pitr_unit_test.go`, and
-`studio_unit_test.go`)
+`binding_unit_test.go`, `schedule_unit_test.go`, `ha_unit_test.go`,
+`pitr_unit_test.go`, and `studio_unit_test.go`)
 with `-race` and coverage profiling without requiring `envtest` `etcd` port
 binding. Controller tests (`make test-unit` and `make test-controller`) verify
-the exact StatefulSet, Deployment, PDB, Service, Secret, and restricted
-`batch/v1` Job shape across `Terzo`, `TerzoBinding`, `TerzoBackup`, and
-`TerzoRestore`, Secret and backup preconditions, Secret, Binding, and Restore
-watch mapping (`requestsForSecret`, `requestsForBinding`, `requestsForRestore`),
-automatic Pod template metadata-only SHA-256 hash updates on Secret rotation
-(`database.terzo.io/secret-hash` over `Name`, `UID`, and `ResourceVersion`
-without hashing `Secret` data bytes), Service Binding (`UC-CSB` & `UC-DSB`:
-Argon2id credential generation, least-privilege rights compiler,
-`credential-reference` without password duplication, `<instance>-managed-users`
-composition with locked sentinel, zero-restart `database.terzo.io/users-sync-hash`
-Pod sync, real gRPC/TLS Arrow Flight `/Handshake` verification,
-`rotationGeneration`, and `DSB-6` finalizer revocation), Stop/Start instance
-suspension and resumption (`UC-SSI`, `spec.suspended`), Delete Backup with
-active-restore dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and
-archive cleanup Job (`terzobackup-cleanup-<name>`), shared-nothing 3-Pod &
-2-Data+1-Witness HA lifecycle, role-label syncing, and zero-downtime Switchover
-rolling upgrades (`UC-CHA`), elastic `darray` compute workers (`spec.workers`),
-Terzo Studio lifecycle, off-cluster DR backup (`TerzoBackup.spec.objectStore`)
-and Point-in-Time Recovery (`UC-PITR`, `TerzoRestore.spec.pointInTime`,
+the exact StatefulSet, Deployment, PDB, Service, Secret, scheduled
+`TerzoBackup`, and restricted `batch/v1` Job shape across `Terzo`,
+`TerzoBinding`, `TerzoBackup`, `TerzoBackupSchedule`, and `TerzoRestore`,
+Secret and backup preconditions, Secret, Binding, Instance, and Restore watch
+mapping (`requestsForSecret`, `requestsForBinding`, `requestsForInstance`,
+`requestsForRestore`), automatic Pod template metadata-only SHA-256 hash updates
+on Secret rotation (`database.terzo.io/secret-hash` over `Name`, `UID`, and
+`ResourceVersion` without hashing `Secret` data bytes), Service Binding
+(`UC-CSB` & `UC-DSB`: Argon2id credential generation, least-privilege rights
+compiler, `credential-reference` without password duplication,
+`<instance>-managed-users` composition with locked sentinel, zero-restart
+`database.terzo.io/users-sync-hash` Pod sync, real gRPC/TLS Arrow Flight
+`/Handshake` verification, `rotationGeneration`, and `DSB-6` finalizer
+revocation), Scheduled Backups (`UC-SBK`: 5-field POSIX cron & embedded IANA
+timezone parser, `Forbid`/`Skip` concurrency, `startingDeadlineSeconds` missed
+windows, `Fresh`/`BackupStale` SLA, consecutive-failure degradation & recovery,
+bounded history + `maxAgeSeconds` retention pruning composing with `DBK-2`
+active-restore finalizers, and pause/resume), Stop/Start instance suspension and
+resumption (`UC-SSI`, `spec.suspended`), Delete Backup with active-restore
+dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and archive cleanup
+Job (`terzobackup-cleanup-<name>`), shared-nothing 3-Pod & 2-Data+1-Witness HA
+lifecycle, role-label syncing, and zero-downtime Switchover rolling upgrades
+(`UC-CHA`), elastic `darray` compute workers (`spec.workers`), Terzo Studio
+lifecycle, off-cluster DR backup (`TerzoBackup.spec.objectStore`) and
+Point-in-Time Recovery (`UC-PITR`, `TerzoRestore.spec.pointInTime`,
 `Reason=InstanceNotSuspended` safety guard, CRD CEL immutability), cache-safe
 revision-aware in-place upgrade and rollback readiness, PVC `RetentionPolicy`
 (`Retain` default and `Delete` override), restricted container posture,
@@ -70,7 +76,7 @@ non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
 `.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-28__po-to-devctl.yaml`) are non-empty and agree on the exact
+`handoffs/slice-29__po-to-devctl.yaml`) are non-empty and agree on the exact
 token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
@@ -87,7 +93,7 @@ the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
 version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
 parity) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
-`dist/image-pin.terzo-operator.txt`, and `evidence/slice-28/bundle.yaml`,
+`dist/image-pin.terzo-operator.txt`, and `evidence/slice-29/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
@@ -157,6 +163,24 @@ contract over real Arrow Flight SQL TLS (`test/e2e/binding_e2e_test.go`):
    zero password duplication and verifying live Flight SQL TLS reads;
 4. Finalizer-backed unbind (`DSB-6`) proving active-session eviction and
    re-handshake rejection with **zero Pod restart** (Pod UID unchanged).
+
+`make test-e2e-scheduled-backup` creates a fresh disposable Kind cluster,
+installs the local `v0.8.0-rc.1` operator and `terzo:latest` image, provisions a
+TLS-enabled `Terzo` instance and backup PVC, and exercises the live
+`TerzoBackupSchedule` (`UC-SBK` `SBK-1`..`SBK-9`) contract
+(`test/e2e/scheduled_backup_e2e_test.go`):
+1. Three consecutive real wall-clock `*/1 * * * *` scheduled MVCC backups
+   (staging from a strictly read-only data PVC mount) across distinct mutations
+   (`CronMarker1=111`, `CronMarker2=222`, `CronMarker3=333`) proving `Fresh=True`
+   and `nextScheduleTime`;
+2. Live bounded retention pruning (`successfulBackupsHistoryLimit: 2`,
+   `deletionPolicy: Delete`) automatically deleting Run #1 and running
+   `terzobackup-cleanup-<run1>` to clean the backup PVC archive (`SBK-6`);
+3. Schedule pause (`spec.suspended: true`) transitioning to `Phase=Paused` with
+   cleared `nextScheduleTime` (`SBK-3`);
+4. Deliberate deletion of `CronMarker3` followed by `TerzoRestore` strictly from
+   Run #3 (`status.lastSuccessfulBackupName`), proving `CronMarker3 == 333` over
+   live Arrow Flight SQL TLS.
 
 `make test-e2e-cluster-loss` runs the self-managed **Two-Cluster Kind `DS-33`
 Cluster-Loss Recovery Drill** (`test/e2e/cluster_loss_drill_test.go`,

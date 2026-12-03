@@ -69,6 +69,7 @@ func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
 			&databasev1alpha1.TerzoBackup{},
 			&databasev1alpha1.TerzoRestore{},
 			&databasev1alpha1.TerzoBinding{},
+			&databasev1alpha1.TerzoBackupSchedule{},
 			&appsv1.StatefulSet{},
 			&appsv1.Deployment{},
 			&batchv1.Job{},
@@ -132,6 +133,9 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)
 	t.Run("TerzoServiceBindingLifecycle_UC_CSB_DSB", testUnitTerzoServiceBindingLifecycle)
 	t.Run("TerzoBindingVerifierAndRights", testUnitTerzoBindingVerifierAndRights)
+	t.Run("CronScheduleParserAndTimezones_UC_SBK", testUnitCronScheduleParser)
+	t.Run("TerzoBackupScheduleLifecycle_UC_SBK", testUnitTerzoBackupScheduleLifecycle)
+	t.Run("TerzoBackupScheduleFreshnessAndPause_UC_SBK", testUnitTerzoBackupScheduleFreshnessAndPause)
 }
 
 func testUnitTerzoCreateAndSecretRotation(t *testing.T) {
@@ -892,15 +896,21 @@ func testUnitTerzoReadReplicasAndObjectStore(t *testing.T) {
 	}
 	job := bkpReconciler.desiredBackupJob(onlineBkp, instance)
 	cmd := strings.Join(job.Spec.Template.Spec.Containers[0].Command, " ")
+	if !strings.Contains(cmd, "cp -R /var/lib/terzo/BERLINTEST /tmp/src/BERLINTEST") {
+		t.Fatalf("expected online backup to stage read-only copy into /tmp/src, got %s", cmd)
+	}
 	if !strings.Contains(cmd, "backup database to '/tmp/stage/BERLINTEST/data.redb'") {
 		t.Fatalf("expected online backup database command targeting BERLINTEST/data.redb, got %s", cmd)
+	}
+	if !strings.Contains(cmd, "test -s /tmp/stage/BERLINTEST/data.redb") {
+		t.Fatalf("expected non-empty snapshot verification guard, got %s", cmd)
 	}
 	if !strings.Contains(cmd, "tar -czf /backup/online-snap.tar.gz -C /tmp/stage BERLINTEST") {
 		t.Fatalf("expected online backup archive command packaging BERLINTEST, got %s", cmd)
 	}
 	for _, vm := range job.Spec.Template.Spec.Containers[0].VolumeMounts {
-		if vm.Name == dataVolumeName && vm.ReadOnly {
-			t.Fatalf("expected writable data volume mount for MVCC database lock directory")
+		if vm.Name == dataVolumeName && !vm.ReadOnly {
+			t.Fatalf("expected read-only data volume mount when staging MVCC snapshot into /tmp/src")
 		}
 	}
 	// Filesystem backup without DatabaseName keeps read-only data mount

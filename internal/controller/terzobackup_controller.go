@@ -333,13 +333,16 @@ func (r *TerzoBackupReconciler) desiredBackupCleanupJob(
 func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoBackup, instance *databasev1alpha1.Terzo) *batchv1.Job {
 	labels := labelsForBackup(backup)
 	artifactPath := backupArtifactPath(backup.Name)
-	dataReadOnly := backup.Spec.DatabaseName == ""
 	script := fmt.Sprintf("tar -czf %s -C %s .", artifactPath, dataMountPath)
 	if backup.Spec.DatabaseName != "" {
 		dbUpper := strings.ToUpper(backup.Spec.DatabaseName)
+		// Stage a read-only copy of the database directory into writable /tmp/src so
+		// `terzo` never collides with the running Terzo Pod's exclusive redb flock
+		// while keeping the live data PVC mount ReadOnly=true. Assert non-empty
+		// data.redb so CLI errors can never produce a silent empty archive.
 		script = fmt.Sprintf(
-			"mkdir -p /tmp/stage/%s && terzo --db-dir %s -q -c \"open database %s\" -c \"backup database to '/tmp/stage/%s/data.redb'\" && tar -czf %s -C /tmp/stage %s",
-			dbUpper, dataMountPath, backup.Spec.DatabaseName, dbUpper, artifactPath, dbUpper,
+			"mkdir -p /tmp/src /tmp/stage/%s && cp -R %s/%s /tmp/src/%s && terzo --db-dir /tmp/src -q -c \"open database %s\" -c \"backup database to '/tmp/stage/%s/data.redb'\" && test -s /tmp/stage/%s/data.redb && tar -czf %s -C /tmp/stage %s",
+			dbUpper, dataMountPath, dbUpper, dbUpper, dbUpper, dbUpper, dbUpper, artifactPath, dbUpper,
 		)
 	}
 	return buildRestrictedDataJob(
@@ -350,7 +353,7 @@ func (r *TerzoBackupReconciler) desiredBackupJob(backup *databasev1alpha1.TerzoB
 		"backup",
 		shellCommand(script),
 		backup.Spec.InstanceName,
-		dataReadOnly,
+		true,
 		backup.Spec.StorageClaimName,
 		false,
 	)

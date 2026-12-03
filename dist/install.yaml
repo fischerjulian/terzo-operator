@@ -243,6 +243,443 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
+  name: terzobackupschedules.database.terzo.io
+spec:
+  group: database.terzo.io
+  names:
+    kind: TerzoBackupSchedule
+    listKind: TerzoBackupScheduleList
+    plural: terzobackupschedules
+    singular: terzobackupschedule
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.instanceName
+      name: Instance
+      type: string
+    - jsonPath: .spec.schedule
+      name: Schedule
+      type: string
+    - jsonPath: .status.nextScheduleTime
+      name: NextRun
+      type: date
+    - jsonPath: .status.lastSuccessfulTime
+      name: LastSuccess
+      type: date
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: TerzoBackupSchedule is the Schema for the terzobackupschedules
+          API.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: TerzoBackupScheduleSpec defines the desired recurring backup
+              policy (UC-SBK).
+            properties:
+              backupTemplate:
+                description: BackupTemplate defines the TerzoBackup spec instantiated
+                  for each scheduled run.
+                properties:
+                  databaseName:
+                    description: |-
+                      DatabaseName, when set, exports a transactionally consistent online redb
+                      MVCC snapshot of the named database (`backup database to ...`).
+                    maxLength: 64
+                    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+                    type: string
+                  deletionPolicy:
+                    default: Retain
+                    description: |-
+                      DeletionPolicy controls whether pruning or deleting a scheduled TerzoBackup
+                      retains its PVC archive (Retain, default per DL-002) or runs an owned cleanup
+                      Job to remove /backup/<name>.tar.gz (Delete). Active restores remain guarded
+                      under both policies (DBK-2).
+                    enum:
+                    - Retain
+                    - Delete
+                    type: string
+                  objectStore:
+                    description: |-
+                      ObjectStore targets an off-cluster object store (s3://, gs://, az://, file://)
+                      for scheduled MVCC DR base backups (`terzo dr-backup`). Requires databaseName.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  storageClaimName:
+                    description: |-
+                      StorageClaimName is the PersistentVolumeClaim where PVC-based scheduled
+                      backup archives are written. Required unless objectStore is set.
+                    type: string
+                type: object
+                x-kubernetes-validations:
+                - message: either backupTemplate.storageClaimName or backupTemplate.objectStore
+                    must be specified
+                  rule: (has(self.storageClaimName) && size(self.storageClaimName)
+                    > 0) || has(self.objectStore)
+                - message: backupTemplate.databaseName is required when backupTemplate.objectStore
+                    is set
+                  rule: '!has(self.objectStore) || (has(self.databaseName) && size(self.databaseName)
+                    > 0)'
+              concurrencyPolicy:
+                default: Forbid
+                description: |-
+                  ConcurrencyPolicy controls how colliding scheduled windows behave while a
+                  prior scheduled TerzoBackup is still non-terminal: Forbid (default) or Skip (SBK-5).
+                enum:
+                - Forbid
+                - Skip
+                type: string
+              freshnessThresholdSeconds:
+                description: |-
+                  FreshnessThresholdSeconds optionally overrides the maximum allowed age (in seconds)
+                  of the latest Succeeded scheduled backup before Fresh transitions to False (BackupStale)
+                  and Phase becomes Degraded. When omitted, defaults to max(120s, 2 * cadence) (SBK-7).
+                format: int64
+                minimum: 60
+                type: integer
+              instanceName:
+                description: |-
+                  InstanceName is the name of the target Terzo instance in the same namespace.
+                  IRREVERSIBLE: a backup schedule is permanently bound to its target Terzo instance.
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: instanceName is immutable
+                  rule: self == oldSelf
+              maxConsecutiveFailures:
+                default: 2
+                description: |-
+                  MaxConsecutiveFailures sets the threshold at which repeated failed scheduled
+                  backups degrade the schedule's Fresh and Degraded signals (SBK-8).
+                format: int32
+                minimum: 1
+                type: integer
+              retention:
+                description: Retention configures bounded history pruning for scheduled
+                  TerzoBackup CRs (SBK-6).
+                properties:
+                  failedBackupsHistoryLimit:
+                    default: 3
+                    description: |-
+                      FailedBackupsHistoryLimit is the number of most recent Failed scheduled
+                      TerzoBackup CRs to retain for post-mortem auditability.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                  maxAgeSeconds:
+                    description: |-
+                      MaxAgeSeconds optionally prunes Succeeded scheduled TerzoBackup CRs older
+                      than this duration in seconds, always preserving at least the single newest
+                      Succeeded backup so safety posture is never silently emptied.
+                    format: int64
+                    minimum: 60
+                    type: integer
+                  successfulBackupsHistoryLimit:
+                    default: 5
+                    description: |-
+                      SuccessfulBackupsHistoryLimit is the number of most recent Succeeded
+                      scheduled TerzoBackup CRs to retain (minimum 1 so retention never wipes
+                      the last known-good backup automatically).
+                    format: int32
+                    minimum: 1
+                    type: integer
+                type: object
+              schedule:
+                description: |-
+                  Schedule is a standard 5-field cron expression ("minute hour dom month dow")
+                  or preset (@hourly, @daily, @weekly, @monthly) evaluated in spec.timeZone (SBK-1).
+                minLength: 1
+                type: string
+              startingDeadlineSeconds:
+                description: |-
+                  StartingDeadlineSeconds is an optional grace window (in seconds) for starting
+                  a due backup run after its scheduled minute. If a due window is older than
+                  startingDeadlineSeconds (e.g. due to controller downtime or instance suspension),
+                  the window is recorded as missed rather than executing a stale backlog (SBK-5).
+                format: int64
+                minimum: 10
+                type: integer
+              suspended:
+                default: false
+                description: |-
+                  Suspended pauses new scheduled backup runs cleanly without deleting existing
+                  backups or losing schedule history (SBK-3).
+                type: boolean
+              timeZone:
+                default: UTC
+                description: |-
+                  TimeZone is an optional IANA timezone name (e.g. "UTC", "Europe/Berlin") used
+                  to evaluate spec.schedule. Defaults to "UTC".
+                type: string
+            required:
+            - backupTemplate
+            - instanceName
+            - schedule
+            type: object
+          status:
+            description: |-
+              TerzoBackupScheduleStatus surfaces schedule posture, freshness, retention, and
+              run history (SBK-2..SBK-9).
+            properties:
+              activeBackup:
+                description: ActiveBackup is the name of a currently non-terminal
+                  scheduled TerzoBackup, if any.
+                type: string
+              conditions:
+                description: Conditions report ScheduleActive, Fresh, Progressing,
+                  and Degraded posture.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              consecutiveFailures:
+                description: ConsecutiveFailures counts consecutive Failed scheduled
+                  runs since the last Succeeded run.
+                format: int32
+                type: integer
+              lastBackupName:
+                description: LastBackupName is the most recently instantiated scheduled
+                  TerzoBackup name.
+                type: string
+              lastFailedBackupName:
+                description: LastFailedBackupName is the name of the latest Failed
+                  scheduled TerzoBackup.
+                type: string
+              lastFailedTime:
+                description: LastFailedTime records when the latest Failed scheduled
+                  backup failed.
+                format: date-time
+                type: string
+              lastMissedTime:
+                description: LastMissedTime is the timestamp of the most recent missed
+                  scheduled window.
+                format: date-time
+                type: string
+              lastPrunedBackup:
+                description: LastPrunedBackup is the name of the most recently pruned
+                  scheduled TerzoBackup CR.
+                type: string
+              lastScheduleTime:
+                description: LastScheduleTime is the most recent scheduled window
+                  timestamp evaluated/triggered.
+                format: date-time
+                type: string
+              lastSuccessfulBackupName:
+                description: LastSuccessfulBackupName is the name of the latest Succeeded
+                  scheduled TerzoBackup.
+                type: string
+              lastSuccessfulTime:
+                description: LastSuccessfulTime records the completion timestamp of
+                  the latest Succeeded backup.
+                format: date-time
+                type: string
+              missedCount:
+                description: |-
+                  MissedCount is the cumulative count of scheduled windows missed beyond startingDeadlineSeconds
+                  or skipped over due to controller downtime.
+                format: int64
+                type: integer
+              nextScheduleTime:
+                description: NextScheduleTime is the next intended execution timestamp
+                  (omitted when Paused or invalid).
+                format: date-time
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the latest generation reconciled
+                  by the controller.
+                format: int64
+                type: integer
+              phase:
+                description: 'Phase summarizes the schedule posture: Active, Paused,
+                  or Degraded.'
+                enum:
+                - Active
+                - Paused
+                - Degraded
+                type: string
+              prunedCount:
+                description: PrunedCount is the cumulative count of scheduled TerzoBackup
+                  CRs deleted by retention policy.
+                format: int64
+                type: integer
+              recentRuns:
+                description: RecentRuns lists up to the 10 most recent scheduled runs
+                  (newest first) for auditability (SBK-9).
+                items:
+                  description: TerzoScheduledBackupRecord captures one recent scheduled
+                    run for auditability (SBK-9).
+                  properties:
+                    artifactPath:
+                      description: ArtifactPath records the archive path once the
+                        backup succeeds.
+                      type: string
+                    completedAt:
+                      description: CompletedAt records when this backup reached a
+                        terminal phase, if applicable.
+                      format: date-time
+                      type: string
+                    name:
+                      description: Name is the deterministic TerzoBackup resource
+                        name.
+                      type: string
+                    phase:
+                      description: Phase is the observed TerzoBackupPhase of this
+                        run.
+                      enum:
+                      - Pending
+                      - Running
+                      - Succeeded
+                      - Failed
+                      type: string
+                    scheduledFor:
+                      description: ScheduledFor is the intended trigger timestamp
+                        for this run.
+                      format: date-time
+                      type: string
+                  required:
+                  - name
+                  - scheduledFor
+                  type: object
+                type: array
+              retainedFailed:
+                description: RetainedFailed is the current count of retained Failed
+                  scheduled TerzoBackup CRs.
+                format: int32
+                type: integer
+              retainedSuccessful:
+                description: RetainedSuccessful is the current count of retained Succeeded
+                  scheduled TerzoBackup CRs.
+                format: int32
+                type: integer
+              skippedCount:
+                description: |-
+                  SkippedCount is the cumulative count of scheduled windows skipped due to ConcurrencyPolicy=Skip
+                  or a suspended target Terzo instance.
+                format: int64
+                type: integer
+              totalScheduled:
+                description: TotalScheduled is the cumulative count of scheduled TerzoBackup
+                  CRs instantiated.
+                format: int64
+                type: integer
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: terzobindings.database.terzo.io
 spec:
   group: database.terzo.io
@@ -1794,6 +2231,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups
+  - terzobackupschedules
   - terzobindings
   - terzoes
   - terzorestores
@@ -1809,6 +2247,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/finalizers
+  - terzobackupschedules/finalizers
   - terzobindings/finalizers
   - terzoes/finalizers
   - terzorestores/finalizers
@@ -1818,6 +2257,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/status
+  - terzobackupschedules/status
   - terzobindings/status
   - terzoes/status
   - terzorestores/status
@@ -2032,7 +2472,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:c37fcc630ea6062c48449cbecbe6560c546cdc6dba80ea7aa3b0f4e623021429
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:9de4649ba62fbd90442b60463e086cb8371fc5499d367e74646654076577f5b7
         livenessProbe:
           httpGet:
             path: /healthz

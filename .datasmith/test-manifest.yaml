@@ -28,7 +28,7 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-12-03"
   last_reviewed_by: devctl
-  review_reason: slice-28-service-binding-uc-csb-uc-dsb
+  review_reason: slice-29-scheduled-backup-uc-sbk
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.8.0-rc.1
@@ -98,8 +98,8 @@ suites:
     title: Fast fake-client controller unit suite
     type: unit
     layer: L1_unit
-    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI), Service Binding (UC-CSB & UC-DSB — TerzoBinding Argon2id credential generation, least-privilege rights compilation, credential-reference without duplication, managed-users Secret composition & locked sentinel, zero-restart Pod annotation sync, real gRPC/TLS Flight Handshake verification, rotationGeneration, and finalizer DSB-6 revocation), HA 3-Pod/Witness lifecycle, failover, switchover rolling upgrades (UC-CHA), elastic darray workers (spec.workers), Terzo Studio lifecycle, off-cluster DR backup & Point-in-Time Recovery (UC-PITR, spec.backup.archiveStore, status.archive, TerzoBackup.spec.objectStore, TerzoRestore.spec.pointInTime with InstanceNotSuspended safety guard), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
-    proves: All four reconcilers (Terzo, TerzoBinding, TerzoBackup, TerzoRestore) create the declared Kubernetes resources, enforce prerequisite, least-privilege binding, suspension, terminating-backup, and active-restore guards, manage backup and binding cleanup finalizers, and emit transition-only events and truthful conditions in unit tests under race detection.
+    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI), Service Binding (UC-CSB & UC-DSB — TerzoBinding Argon2id credential generation, least-privilege rights compilation, credential-reference without duplication, managed-users Secret composition & locked sentinel, zero-restart Pod annotation sync, real gRPC/TLS Flight Handshake verification, rotationGeneration, and finalizer DSB-6 revocation), Scheduled Backups (UC-SBK — 5-field POSIX cron & embedded IANA timezone parser, Forbid/Skip concurrency, startingDeadlineSeconds missed windows, Fresh/BackupStale SLA, consecutive-failure degradation & recovery, bounded history + MaxAgeSeconds retention pruning, and pause/resume without false missed counts), HA 3-Pod/Witness lifecycle, failover, switchover rolling upgrades (UC-CHA), elastic darray workers (spec.workers), Terzo Studio lifecycle, off-cluster DR backup & Point-in-Time Recovery (UC-PITR), TerzoBackup create (with read-only data PVC staging & non-empty snapshot guard) and Delete Backup with active-restore dependency guard (UC-DBK), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
+    proves: All five reconcilers (Terzo, TerzoBinding, TerzoBackup, TerzoBackupSchedule, TerzoRestore) create the declared Kubernetes resources, enforce prerequisite, least-privilege binding, cron/freshness/retention, suspension, terminating-backup, and active-restore guards, manage backup and binding cleanup finalizers, and emit transition-only events and truthful conditions in unit tests under race detection.
     does_not_prove: Real kube-apiserver/etcd admission, CEL XValidation, and server-side apply semantics (covered by controller-envtest via make test-controller and make test-race) or real Terzo binary execution.
     command: make test-unit
     cadence: local
@@ -116,6 +116,7 @@ suites:
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.scheduled-backup
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
@@ -124,6 +125,7 @@ suites:
     paths:
       - internal/controller/controller_unit_test.go
       - internal/controller/binding_unit_test.go
+      - internal/controller/schedule_unit_test.go
       - internal/controller/ha_unit_test.go
       - internal/controller/pitr_unit_test.go
       - internal/controller/studio_unit_test.go
@@ -140,6 +142,7 @@ suites:
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.scheduled-backup
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
@@ -151,7 +154,7 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash, cache-safe revision-aware in-place upgrade and rollback readiness, ObservedGeneration-aware Stop/Start (UC-SSI), TerzoBinding CEL validation, least-privilege & DSB-6 revocation lifecycle (UC-CSB/UC-DSB), Delete Backup guard (UC-DBK), 3-Pod/Witness HA + PDB + role-labeled Services + elastic workers (UC-CHA), Terzo Studio, and off-cluster DR backup & Point-in-Time Recovery CEL immutability + Job lifecycle (UC-PITR) against a real Kubernetes 1.37 envtest API server.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash, cache-safe revision-aware in-place upgrade and rollback readiness, ObservedGeneration-aware Stop/Start (UC-SSI), TerzoBinding CEL validation, least-privilege & DSB-6 revocation lifecycle (UC-CSB/UC-DSB), TerzoBackupSchedule CEL validation, recurring instantiation, DBK-2 active-restore-safe retention pruning & pause/resume (UC-SBK), Delete Backup guard (UC-DBK), 3-Pod/Witness HA + PDB + role-labeled Services + elastic workers (UC-CHA), Terzo Studio, and off-cluster DR backup & Point-in-Time Recovery CEL immutability + Job lifecycle (UC-PITR) against a real Kubernetes 1.37 envtest API server.
     proves: The controllers create the declared Kubernetes shape, enforce CRD CEL XValidation rules, and publish truthful conditions for tested paths against envtest kube-apiserver.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
@@ -169,6 +172,7 @@ suites:
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.scheduled-backup
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
@@ -189,6 +193,7 @@ suites:
       - terzo.health
       - terzo.transport-security
       - terzo.backup
+      - terzo.scheduled-backup
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
@@ -414,6 +419,42 @@ suites:
       - Local terzo-operator:v0.8.0-rc.1 and terzo:latest (with instant per-user revocation) images in Docker/Colima
       - Docker
       - Kind
+  - id: scheduled-backup-e2e
+    title: Live Scheduled Backup E2E (UC-SBK / SBK-1..SBK-9) on Disposable Kind
+    type: lifecycle_e2e
+    layer: L4_lifecycle_cluster
+    purpose: Provision a TLS-enabled Terzo instance and backup PVC in a fresh disposable Kind cluster, declare a live */1 * * * * TerzoBackupSchedule (UTC, concurrencyPolicy=Forbid, deletionPolicy=Delete, successfulBackupsHistoryLimit=2), observe three consecutive real wall-clock scheduled MVCC snapshot runs across distinct mutations (CronMarker1=111, CronMarker2=222, CronMarker3=333), verify Fresh=True, NextScheduleTime, and live retention pruning of Run #1 (including TerzoBackup Delete cleanup Job removal), pause the schedule (SBK-3), deliberately delete CronMarker3, restore strictly from the latest scheduled TerzoBackup CR via TerzoRestore, and verify CronMarker3==333 over live Flight SQL TLS.
+    proves: End-to-end UC-SBK recurring scheduling, live online MVCC read-only PVC staging backup, freshness signaling, bounded retention pruning with archive cleanup, pause semantics, and live restore recoverability against real Terzo binaries in Kubernetes.
+    does_not_prove: Multi-month DST transitions or long-outage missed-window walks (covered deterministically by CronScheduleParserAndTimezones_UC_SBK and TerzoBackupScheduleFreshnessAndPause_UC_SBK unit suites).
+    command: make test-e2e-scheduled-backup
+    cadence: pre_merge
+    required_for_claims:
+      - terzo.scheduled-backup
+      - terzo.backup
+      - terzo.delete-backup
+      - terzo.restore
+      - terzo.health
+    use_case_tree_node_refs:
+      - terzo.scheduled-backup
+      - terzo.backup
+      - terzo.delete-backup
+      - terzo.restore
+      - terzo.health
+    quality_gate_refs:
+      - cluster-lifecycle-behavior
+      - cluster-state-assertions
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo E2E output with MEASURED_SCHEDULED_BACKUP_CADENCE, MEASURED_SCHEDULED_BACKUP_PAUSE, and MEASURED_SCHEDULED_BACKUP_RESTORE records captured in evidence/slice-29/bundle.yaml
+    paths:
+      - test/e2e/scheduled_backup_e2e_test.go
+      - internal/controller/cron_schedule.go
+      - internal/controller/terzobackupschedule_controller.go
+      - internal/controller/terzobackup_controller.go
+    prerequisites:
+      - Local terzo-operator:v0.8.0-rc.1 and terzo:latest images in Docker/Colima
+      - Docker
+      - Kind
   - id: ha-pitr-chaos-e2e
     title: 4-Node Multi-AZ Kind HA, Flight SQL, Network-Partition, Node-Loss & Live S3 PITR E2E (UC-CHA / UC-PITR)
     type: fault_injection
@@ -476,7 +517,7 @@ suites:
       - upgrade-smoke
       - end-to-end-behavior
     included_in_primary_command: false
-    evidence_output: Ginkgo two-cluster drill output with MEASURED_DS33_* / MEASURED_DS38_* / MEASURED_LIVE_SRT_JSON_DIGEST (6/6 PASS incl. binding-use) / MEASURED_LIVE_UPGRADE_ROLLBACK records captured in evidence/slice-28/bundle.yaml and docs/ha-contract.md
+    evidence_output: Ginkgo two-cluster drill output with MEASURED_DS33_* / MEASURED_DS38_* / MEASURED_LIVE_SRT_JSON_DIGEST (6/6 PASS incl. binding-use) / MEASURED_LIVE_UPGRADE_ROLLBACK records captured in evidence/slice-29/bundle.yaml and docs/ha-contract.md
     paths:
       - test/e2e/cluster_loss_drill_test.go
       - test/e2e/s3server/main.go

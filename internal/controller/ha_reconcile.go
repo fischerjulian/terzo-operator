@@ -305,14 +305,14 @@ func haPeerList(instance *databasev1alpha1.Terzo) string {
 	return strings.Join(peers, ",")
 }
 
-func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32) ([]string, []string, []corev1.EnvVar) {
+func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32, useManagedUsers bool) ([]string, []string, []corev1.EnvVar) {
 	haPort := haPortOf(instance)
 	probePort := haProbePortOf(instance)
 	headlessFQDN := fmt.Sprintf("%s.%s.svc.cluster.local", headlessServiceName(instance), instance.Namespace)
 
 	extraFlags := []string{
 		flagDBDir, dataMountPath,
-		flagFlight, flightAddress(instance, flightPort),
+		flagFlight, flightAddressFor(instance, flightPort, useManagedUsers),
 		"--ha",
 		"--ha-listen", fmt.Sprintf("0.0.0.0:%d", haPort),
 		"--ha-http", fmt.Sprintf("0.0.0.0:%d", probePort),
@@ -324,7 +324,7 @@ func haDataContainerSpec(instance *databasev1alpha1.Terzo, flightPort int32) ([]
 		"--degrade-after-ms", strconv.FormatInt(haDegradeAfterMsOf(instance), 10),
 		"--group-commit-ms", strconv.FormatInt(haGroupCommitMsOf(instance), 10),
 	}
-	if instance.Spec.UsersSecretName != "" {
+	if useManagedUsers {
 		extraFlags = append(extraFlags, "--users", "/etc/terzo/users/users.txt")
 	}
 	if instance.Spec.TLSSecretName != "" {

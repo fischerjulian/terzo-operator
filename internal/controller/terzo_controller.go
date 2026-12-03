@@ -92,7 +92,7 @@ type TerzoReconciler struct {
 // +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;patch;update;delete
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
@@ -124,7 +124,12 @@ func (r *TerzoReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return *blockedResult, nil
 	}
 
-	if err := r.applyDesiredResources(ctx, instance, secretHash); err != nil {
+	useManagedUsers, err := r.ensureManagedUsers(ctx, instance)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if err := r.applyDesiredResources(ctx, instance, secretHash, useManagedUsers); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -207,11 +212,42 @@ func (r *TerzoReconciler) checkPrerequisites(ctx context.Context, key types.Name
 	return secretHash, nil, nil
 }
 
-func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *databasev1alpha1.Terzo, secretHash string) error {
+func (r *TerzoReconciler) ensureManagedUsers(ctx context.Context, instance *databasev1alpha1.Terzo) (bool, error) {
+	needManaged := instance.Spec.UsersSecretName != ""
+	if !needManaged {
+		existing := &corev1.Secret{}
+		if err := r.Get(ctx, types.NamespacedName{Namespace: instance.Namespace, Name: managedUsersSecretName(instance.Name)}, existing); err == nil {
+			needManaged = true
+		} else if !apierrors.IsNotFound(err) {
+			return false, fmt.Errorf("check managed users secret: %w", err)
+		}
+	}
+	if !needManaged {
+		bindings := &databasev1alpha1.TerzoBindingList{}
+		if err := r.List(ctx, bindings, client.InNamespace(instance.Namespace)); err != nil {
+			return false, fmt.Errorf("list TerzoBindings: %w", err)
+		}
+		for i := range bindings.Items {
+			if bindings.Items[i].Spec.InstanceName == instance.Name && bindings.Items[i].DeletionTimestamp.IsZero() {
+				needManaged = true
+				break
+			}
+		}
+	}
+	if !needManaged {
+		return false, nil
+	}
+	if err := syncManagedUsersSecret(ctx, r.Client, r.Scheme, instance, nil); err != nil {
+		return false, fmt.Errorf("sync managed users secret: %w", err)
+	}
+	return true, nil
+}
+
+func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *databasev1alpha1.Terzo, secretHash string, useManagedUsers bool) error {
 	resources := []client.Object{
 		r.desiredHeadlessService(instance),
 		r.desiredClientService(instance),
-		r.desiredStatefulSet(instance, secretHash),
+		r.desiredStatefulSet(instance, secretHash, useManagedUsers),
 	}
 	if isHAEnabled(instance) {
 		resources = append(resources,
@@ -224,13 +260,13 @@ func (r *TerzoReconciler) applyDesiredResources(ctx context.Context, instance *d
 	} else if wantReadReplicas(instance) > 0 {
 		resources = append(resources,
 			r.desiredReadReplicaService(instance),
-			r.desiredReadReplicaDeployment(instance, secretHash),
+			r.desiredReadReplicaDeployment(instance, secretHash, useManagedUsers),
 		)
 	}
 	if wantWorkers(instance) > 0 {
 		resources = append(resources,
 			r.desiredWorkersHeadlessService(instance),
-			r.desiredWorkersDeployment(instance, secretHash),
+			r.desiredWorkersDeployment(instance, secretHash, useManagedUsers),
 		)
 	}
 	if isStudioEnabled(instance) {
@@ -509,7 +545,7 @@ func (r *TerzoReconciler) desiredClientService(instance *databasev1alpha1.Terzo)
 	}
 }
 
-func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.StatefulSet {
+func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, secretHash string, useManagedUsers bool) *appsv1.StatefulSet {
 	haMode := isHAEnabled(instance)
 	labels := labelsFor(instance)
 	if haMode {
@@ -544,7 +580,7 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	var readinessProbe, livenessProbe *corev1.Probe
 
 	if haMode {
-		command, args, envVars = haDataContainerSpec(instance, flightPort)
+		command, args, envVars = haDataContainerSpec(instance, flightPort, useManagedUsers)
 		if instance.Spec.ObjectStore != nil {
 			objEnv, objEnvFrom := objectStoreEnv(instance.Spec.ObjectStore)
 			envVars = append(envVars, objEnv...)
@@ -559,7 +595,7 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	} else {
 		args = []string{
 			flagDBDir, dataMountPath,
-			flagFlight, flightAddress(instance, flightPort),
+			flagFlight, flightAddressFor(instance, flightPort, useManagedUsers),
 		}
 		if instance.Spec.ObjectStore != nil {
 			args = append(args,
@@ -577,7 +613,7 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	envVars, envFrom = appendArchiveEnv(instance, envVars, envFrom)
 
 	container := corev1.Container{
-		Name:            "terzo",
+		Name:            serviceBindingTypeValue,
 		Image:           instance.Spec.Image,
 		ImagePullPolicy: pullPolicy(instance),
 		Command:         command,
@@ -603,12 +639,12 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 	}
 
 	volumes := []corev1.Volume{{Name: tmpVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
-	if instance.Spec.UsersSecretName != "" {
+	if useManagedUsers {
 		if !haMode {
 			container.Args = append(container.Args, "--users", "/etc/terzo/users/users.txt")
 		}
 		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usersVolumeName, MountPath: usersMountPath, ReadOnly: true})
-		volumes = append(volumes, secretVolume(usersVolumeName, instance.Spec.UsersSecretName))
+		volumes = append(volumes, secretVolume(usersVolumeName, managedUsersSecretName(instance.Name)))
 	}
 	if instance.Spec.TLSSecretName != "" {
 		if !haMode {
@@ -688,7 +724,7 @@ func (r *TerzoReconciler) desiredReadReplicaService(instance *databasev1alpha1.T
 	}
 }
 
-func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.Deployment {
+func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha1.Terzo, secretHash string, useManagedUsers bool) *appsv1.Deployment {
 	labels := readReplicaLabelsFor(instance)
 	var podAnnotations map[string]string
 	if secretHash != "" {
@@ -714,7 +750,7 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 		"--role", "replica",
 		"--object-store", instance.Spec.ObjectStore.URL,
 		"--cache-dir", "/tmp/terzo-cache",
-		flagFlight, flightAddress(instance, flightPort),
+		flagFlight, flightAddressFor(instance, flightPort, useManagedUsers),
 	}
 	if instance.Spec.ObjectStore.ReplicaSyncMs != nil {
 		args = append(args, "--sync-ms", fmt.Sprintf("%d", *instance.Spec.ObjectStore.ReplicaSyncMs))
@@ -752,10 +788,10 @@ func (r *TerzoReconciler) desiredReadReplicaDeployment(instance *databasev1alpha
 		{Name: dataVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		{Name: tmpVolumeName, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
-	if instance.Spec.UsersSecretName != "" {
+	if useManagedUsers {
 		container.Args = append(container.Args, "--users", "/etc/terzo/users/users.txt")
 		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{Name: usersVolumeName, MountPath: usersMountPath, ReadOnly: true})
-		volumes = append(volumes, secretVolume(usersVolumeName, instance.Spec.UsersSecretName))
+		volumes = append(volumes, secretVolume(usersVolumeName, managedUsersSecretName(instance.Name)))
 	}
 	if instance.Spec.TLSSecretName != "" {
 		container.Args = append(container.Args,
@@ -982,6 +1018,14 @@ func (r *TerzoReconciler) requestsForPod(_ context.Context, object client.Object
 	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: pod.Namespace, Name: instanceName}}}
 }
 
+func (r *TerzoReconciler) requestsForBinding(_ context.Context, object client.Object) []reconcile.Request {
+	binding, ok := object.(*databasev1alpha1.TerzoBinding)
+	if !ok || binding.Spec.InstanceName == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: binding.Namespace, Name: binding.Spec.InstanceName}}}
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *TerzoReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
@@ -992,6 +1036,7 @@ func (r *TerzoReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&policyv1.PodDisruptionBudget{}).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.requestsForPod)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecret)).
+		Watches(&databasev1alpha1.TerzoBinding{}, handler.EnqueueRequestsFromMapFunc(r.requestsForBinding)).
 		Named("terzo").
 		Complete(r)
 }
@@ -1140,8 +1185,8 @@ func clampIntToInt32(n int) int32 {
 
 func intstrFromInt32(value int32) intstr.IntOrString { return intstr.FromInt32(value) }
 
-func flightAddress(instance *databasev1alpha1.Terzo, flightPort int32) string {
-	if instance.Spec.UsersSecretName != "" && instance.Spec.TLSSecretName != "" {
+func flightAddressFor(instance *databasev1alpha1.Terzo, flightPort int32, useManagedUsers bool) string {
+	if (useManagedUsers || instance.Spec.UsersSecretName != "") && instance.Spec.TLSSecretName != "" {
 		return fmt.Sprintf("0.0.0.0:%d", flightPort)
 	}
 	return fmt.Sprintf("127.0.0.1:%d", flightPort)

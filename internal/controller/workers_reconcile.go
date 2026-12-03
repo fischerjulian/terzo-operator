@@ -102,7 +102,7 @@ func (r *TerzoReconciler) desiredWorkersHeadlessService(instance *databasev1alph
 	}
 }
 
-func (r *TerzoReconciler) desiredWorkersDeployment(instance *databasev1alpha1.Terzo, secretHash string) *appsv1.Deployment {
+func (r *TerzoReconciler) desiredWorkersDeployment(instance *databasev1alpha1.Terzo, secretHash string, useManagedUsers bool) *appsv1.Deployment {
 	labels := workerLabelsFor(instance)
 	var podAnnotations map[string]string
 	if secretHash != "" {
@@ -124,7 +124,7 @@ func (r *TerzoReconciler) desiredWorkersDeployment(instance *databasev1alpha1.Te
 	args := []string{
 		flagDBDir, dataMountPath,
 		"--role", "worker",
-		flagFlight, flightAddress(instance, flightPort),
+		flagFlight, flightAddressFor(instance, flightPort, useManagedUsers),
 	}
 	var envVars []corev1.EnvVar
 	var envFrom []corev1.EnvFromSource
@@ -144,10 +144,10 @@ func (r *TerzoReconciler) desiredWorkersDeployment(instance *databasev1alpha1.Te
 		{Name: dataVolumeName, MountPath: dataMountPath},
 		{Name: tmpVolumeName, MountPath: tmpMountPath},
 	}
-	if instance.Spec.UsersSecretName != "" {
+	if useManagedUsers {
 		args = append(args, "--users", "/etc/terzo/users/users.txt")
 		mounts = append(mounts, corev1.VolumeMount{Name: usersVolumeName, MountPath: usersMountPath, ReadOnly: true})
-		volumes = append(volumes, secretVolume(usersVolumeName, instance.Spec.UsersSecretName))
+		volumes = append(volumes, secretVolume(usersVolumeName, managedUsersSecretName(instance.Name)))
 	}
 	if instance.Spec.TLSSecretName != "" {
 		args = append(args,

@@ -444,7 +444,7 @@ case "$VERB" in
     _avail="$(kctl -n terzo-operator-system get deployment terzo-operator-controller-manager \
       -o jsonpath='{.status.availableReplicas}' 2>>"$LOG_FILE" || true)"
     [ "${_avail:-0}" -ge 1 ] || fail "controller deployment has 0 available replicas"
-    kctl get terzo,terzobackup,terzorestore --all-namespaces >> "$LOG_FILE" 2>&1 || true
+    kctl get terzo,terzobackup,terzorestore,terzobinding --all-namespaces >> "$LOG_FILE" 2>&1 || true
     _degraded="$(kctl get terzo --all-namespaces -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}={.status.phase}{"\n"}{end}' 2>>"$LOG_FILE" || true)"
     if printf '%s\n' "$_degraded" | grep -q '=Degraded$'; then
       fail "one or more Terzo instances report Phase=Degraded"
@@ -457,7 +457,7 @@ case "$VERB" in
     kctl -n terzo-operator-system describe deployment/terzo-operator-controller-manager >> "$LOG_FILE" 2>&1 || true
     kctl -n terzo-operator-system get pods -o wide >> "$LOG_FILE" 2>&1 || true
     kctl -n terzo-operator-system logs deployment/terzo-operator-controller-manager --tail=200 >> "$LOG_FILE" 2>&1 || true
-    kctl describe terzo,terzobackup,terzorestore --all-namespaces >> "$LOG_FILE" 2>&1 || true
+    kctl describe terzo,terzobackup,terzorestore,terzobinding --all-namespaces >> "$LOG_FILE" 2>&1 || true
     log "diagnostics collected"
     ;;
 
@@ -471,7 +471,7 @@ case "$VERB" in
     SRT_NS="terzo-srt-$$"
     SRT_JSON="$OUT_DIR/service-round-trip.json"
     STEP_INST="NOT_RUN"
-    STEP_BIND="N_A"
+    STEP_BIND="NOT_RUN"
     STEP_RW="NOT_RUN"
     STEP_BKP="NOT_RUN"
     STEP_RST="NOT_RUN"
@@ -480,12 +480,22 @@ case "$VERB" in
 
     log "starting native service-round-trip in namespace $SRT_NS with operand $_operand_img"
 
-    # Step 1: instance-ready (with ephemeral TLS + users Secrets so Flight SQL serves grpc+tls:// on 0.0.0.0)
+    # Step 1: instance-ready (with ephemeral SAN-enabled TLS + users Secrets so Flight SQL serves grpc+tls:// on 0.0.0.0)
     _srt_tmp="$(mktemp -d)"
+    cat > "$_srt_tmp/san.cnf" <<EOF
+[req]
+distinguished_name = dn
+x509_extensions = v3_ext
+prompt = no
+[dn]
+CN = srt-db.$SRT_NS.svc
+[v3_ext]
+subjectAltName = DNS:srt-db.$SRT_NS.svc,DNS:srt-db
+EOF
     if kctl create namespace "$SRT_NS" >> "$LOG_FILE" 2>&1 \
       && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
         -keyout "$_srt_tmp/tls.key" -out "$_srt_tmp/tls.crt" \
-        -days 1 -subj "/CN=srt-db.$SRT_NS.svc" >> "$LOG_FILE" 2>&1 \
+        -days 1 -config "$_srt_tmp/san.cnf" >> "$LOG_FILE" 2>&1 \
       && kctl -n "$SRT_NS" create secret tls srt-tls \
         --cert="$_srt_tmp/tls.crt" --key="$_srt_tmp/tls.key" >> "$LOG_FILE" 2>&1 \
       && kctl -n "$SRT_NS" create secret generic srt-users \
@@ -515,8 +525,46 @@ EOF
     fi
     rm -rf "$_srt_tmp"
 
-    # Step 2: binding-use (UC-CSB is explicitly deferred in v1alpha1 use-case-tree.yaml)
-    STEP_BIND="N_A"
+    # Step 2: binding-use (UC-CSB: create TerzoBinding, wait for live backend-verified Available=True,
+    # check servicebinding.io Secret keys without printing any Secret value)
+    if [ "$STEP_INST" = "PASS" ]; then
+      if kctl -n "$SRT_NS" apply -f - >> "$LOG_FILE" 2>&1 <<EOF
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBinding
+metadata:
+  name: srt-bind-1
+spec:
+  instanceName: srt-db
+  role: read-write
+  database: srtdb
+EOF
+      then
+        if kctl -n "$SRT_NS" wait --for=condition=Available=true terzobinding/srt-bind-1 --timeout=120s >> "$LOG_FILE" 2>&1; then
+          _bind_status="$(kctl -n "$SRT_NS" get terzobinding srt-bind-1 \
+            -o jsonpath='{.status.backendGranted}|{.status.published}|{.status.binding.name}' 2>>"$LOG_FILE" || true)"
+          _bind_keys="$(kctl -n "$SRT_NS" get secret srt-bind-1-binding \
+            -o go-template='{{range $k, $_ := .data}}{{$k}} {{end}}' 2>>"$LOG_FILE" || true)"
+          log "binding-use status=$_bind_status keys=[$_bind_keys]"
+          case "$_bind_status" in
+            "true|true|srt-bind-1-binding")
+              if printf ' %s ' "$_bind_keys" | grep -Fq ' username ' \
+                && printf ' %s ' "$_bind_keys" | grep -Fq ' password ' \
+                && printf ' %s ' "$_bind_keys" | grep -Fq ' uri ' \
+                && printf ' %s ' "$_bind_keys" | grep -Fq ' ca.crt '; then
+                STEP_BIND="PASS"
+              else
+                STEP_BIND="FAIL"; SRT_RC=1
+              fi ;;
+            *)
+              STEP_BIND="FAIL"; SRT_RC=1 ;;
+          esac
+        else
+          STEP_BIND="FAIL"; SRT_RC=1
+        fi
+      else
+        STEP_BIND="FAIL"; SRT_RC=1
+      fi
+    fi
 
     # Step 3: data-read-write
     if [ "$STEP_INST" = "PASS" ]; then
@@ -601,8 +649,9 @@ EOF
       fi
     fi
 
-    # Step 6: cleanup (retention-aware residue check)
-    if kctl -n "$SRT_NS" delete terzorestore/srt-restore-1 terzobackup/srt-backup-1 terzo/srt-db --ignore-not-found=true --wait=true >> "$LOG_FILE" 2>&1 \
+    # Step 6: cleanup (unbind TerzoBinding first so DSB-3/DSB-6 live revocation runs before deleting Terzo)
+    if kctl -n "$SRT_NS" delete terzobinding/srt-bind-1 --ignore-not-found=true --wait=true >> "$LOG_FILE" 2>&1 \
+      && kctl -n "$SRT_NS" delete terzorestore/srt-restore-1 terzobackup/srt-backup-1 terzo/srt-db --ignore-not-found=true --wait=true >> "$LOG_FILE" 2>&1 \
       && kctl delete namespace "$SRT_NS" --ignore-not-found=true --wait=true >> "$LOG_FILE" 2>&1; then
       STEP_CLN="PASS"
     else
@@ -629,7 +678,6 @@ EOF
       "step": "binding-use",
       "capability_ref": "terzo.create-binding",
       "result": "$STEP_BIND",
-      "reason": "UC-CSB ServiceBinding CRD is deferred in v1alpha1; native access uses Terzo.status.flightEndpoint and Secrets",
       "evidence_ref": "service-round-trip.log#$_log_digest"
     },
     {

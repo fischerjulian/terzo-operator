@@ -1,0 +1,337 @@
+summary: >
+  Completed Slice 28 (First-Class Service Binding — TerzoBinding CRD for UC-CSB
+  and UC-DSB):
+  (1) implemented instant per-user session revocation, rotation invalidation,
+  and rights-narrowing invalidation on users.txt reload in companion repo
+  ../terzo@8a5f7ee (crates/terzo-query/src/users.rs,
+  crates/terzo-flight/src/lib.rs, crates/terzo-flight/tests/binding_revocation.rs
+  PASS in 0.57 s) and rebuilt local linux/arm64 ghcr.io/fischerjulian/terzo:latest
+  (sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d);
+  (2) introduced the namespaced TerzoBinding CRD (database.terzo.io/v1alpha1)
+  with least-privilege roles (read-only, read-write, database-admin — explicitly
+  blocking files/all/wildcard database-admin), credential (Argon2id PHC
+  m=19456,t=2,p=1 generated per-binding principal) and credential-reference
+  (external Secret without credential duplication) access models,
+  rotationGeneration in-place rotation, servicebinding.io Secret projection
+  (status.binding.name + ca.crt), separate BackendGranted/Published/Revoked
+  conditions, real Arrow Flight SQL TLS /Handshake verification before Secret
+  publication, and finalizer-backed DSB-6 residual-access refusal;
+  (3) wired non-destructive <instance>-managed-users Secret composition and
+  zero-restart live-Pod kubelet sync annotation (database.terzo.io/users-sync-hash)
+  across standalone, HA, and elastic darray worker Pods while keeping user-owned
+  spec.usersSecretName untouched and emitting a locked sentinel when the last
+  binding is revoked;
+  (4) upgraded scripts/lifecycle.sh service-round-trip Step 2 (binding-use)
+  from N_A to live PASS using a real TerzoBinding CR (with portable OpenSSL
+  SAN certificates), rebuilt local linux/arm64
+  ghcr.io/fischerjulian/terzo-operator:v0.8.0-rc.1, and regenerated dist/;
+  (5) proved the full binding lifecycle live in Kind via make test-e2e-binding
+  (1/1 PASS in 79.28 s: least-privilege RO write refusal, rotation revoking
+  active session & old password while reader stays uninterrupted,
+  credential-reference zero password duplication, and DSB-6 unbind revoking
+  active session & handshake in 357 ms with zero Pod restart) and re-ran live
+  make test-e2e-cluster-loss (1/1 PASS in 313.95 s: ALL 6/6 SRT steps PASS
+  including live binding-use, DS-38 idempotency, DS-33 two-cluster recovery in
+  1m45.785s with sentinel=424242, tracks=75, consumer_changes=0, and live
+  v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback); and
+  (6) promoted UC-CSB and UC-DSB to in_scope/usable in .datasmith/use-case-tree.yaml
+  and refreshed release-manifest.yaml (Schema v3, v0.8.0-rc.1) passing full
+  kustomize-parity KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1.
+changed_artifacts:
+  - Makefile
+  - AGENTS.md
+  - README.md
+  - go.mod
+  - go.sum
+  - cmd/main.go
+  - api/v1alpha1/groupversion_info.go
+  - api/v1alpha1/terzobinding_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/kustomization.yaml
+  - config/crd/bases/database.terzo.io_terzobindings.yaml
+  - config/rbac/role.yaml
+  - config/samples/database_v1alpha1_terzobinding.yaml
+  - config/samples/kustomization.yaml
+  - internal/controller/binding_verifier.go
+  - internal/controller/terzobinding_controller.go
+  - internal/controller/terzo_controller.go
+  - internal/controller/ha_reconcile.go
+  - internal/controller/workers_reconcile.go
+  - internal/controller/binding_unit_test.go
+  - internal/controller/controller_unit_test.go
+  - internal/controller/terzo_controller_test.go
+  - scripts/lifecycle.sh
+  - scripts/test-lifecycle.sh
+  - dist/install.yaml
+  - dist/lifecycle.sh
+  - dist/image-pin.terzo-operator.txt
+  - test/e2e/binding_e2e_test.go
+  - test/e2e/ha_pitr_e2e_test.go
+  - release-manifest.yaml
+  - docs/testing.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/test-manifest.yaml
+  - .datasmith/use-case-tree.yaml
+  - .agentsmith/plan.md
+  - handoffs/slice-28__po-to-devctl.yaml
+  - evidence/slice-28/bundle.yaml
+verification_result: >
+  PASS across all local static, security (gosec 0 issues), vulnerability
+  (govulncheck 0 vulnerabilities), unit & coverage (make check-coverage 87.2%
+  >= 75.0%, 14/14 unit suites PASS), envtest + race (make test-controller &
+  make test-race 87.3%), lifecycle-contract (make test-lifecycle: 6/6 SRT steps
+  PASS incl. binding-use + 7 verbs + 13 negative probes), generated-artifact,
+  build, full kustomize-parity Schema-v3 verify-release (TAG=v0.8.0-rc.1),
+  companion ../terzo Rust revocation tests (binding_revocation + ha_flight),
+  live Kind Service Binding E2E (make test-e2e-binding 1/1 PASS in 79.28 s:
+  least-privilege RO refusal, rotation revoking active session while reader
+  stays uninterrupted, credential-reference zero duplication, DSB-6 unbind in
+  357 ms with active-session revocation and zero Pod restart), and live
+  Two-Cluster Kind DS-33 Cluster-Loss Recovery Drill + 6/6 SRT + DS-38
+  idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade & DS-32 rollback
+  (make test-e2e-cluster-loss 1/1 PASS in 313.95 s: Cluster A destroyed in
+  1.501 s, Cluster B recovered in 1m45.785s with ClusterLossSentinel=424242,
+  Tracks=75, consumer_changes=0; zero leftover disposable clusters/containers).
+verification_command: >-
+  make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
+  check-coverage test-controller test-race verify-generated build &&
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 &&
+  DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-binding &&
+  DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss
+limitations_or_blockers:
+  - "Strictly local unsealed release candidate (v0.8.0-rc.1): no git push, git tag, container image push, or GitHub Release executed; multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOM, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
+  - "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ are intentionally absent until at least 2027 (local-only T0 execution), so ci-liveness, canon-update-signal, M8, and M9 remain local-only omissions."
+  - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update remain pending."
+lane: local
+source_ref: slice-28
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:c37fcc630ea6062c48449cbecbe6560c546cdc6dba80ea7aa3b0f4e623021429
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-28__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.create-binding
+  - terzo.delete-binding
+  - terzo.backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: "parsed successfully with all 22 standard DataSmithOS v0.123.0 use-case codes reviewed on 2026-12-03 (17 in-scope: 16 usable including UC-CSB, UC-DSB, DS-33 cluster-loss restore, HA & PITR; 1 partial)"
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - lifecycle-contract
+  - install-smoke
+  - upgrade-smoke
+  - rollback-smoke
+  - service-round-trip
+  - service-binding-e2e
+  - ha-pitr-chaos-e2e
+  - cluster-loss-drill
+installation:
+  baseline:
+    clean: true
+    evidence_ref: "local:make-test-e2e-cluster-loss:fresh-kind-v1.33.1(terzo-drill-a,terzo-drill-b)"
+  infrastructure:
+    - "object-store: s3-object-store (secret://default/drill-s3-creds)"
+  dependencies:
+    - name: terzo-operator
+      depends_on: []
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:c37fcc630ea6062c48449cbecbe6560c546cdc6dba80ea7aa3b0f4e623021429
+      digest: sha256:c37fcc630ea6062c48449cbecbe6560c546cdc6dba80ea7aa3b0f4e623021429
+      install_step: "dist/lifecycle.sh install -> kubectl apply -f dist/install.yaml + rollout status + pod digest verify"
+      readiness_ref: "local:make-test-e2e-cluster-loss:pod_uid=06141450-a922-4921-8d06-338af209b92b"
+    - name: terzo
+      depends_on:
+        - terzo-operator
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      install_step: "Terzo CR managed by terzo-operator (dist/lifecycle.sh service-round-trip, bind-db & drill-db)"
+      readiness_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-binding:Available=True+FlightSQL-TLS"
+  execution_ref: "local:make-test-e2e-cluster-loss:dist/lifecycle.sh-install+idempotency+srt(313.95s)"
+  srt:
+    suite_id: service-round-trip
+    command: "lifecycle.sh service-round-trip --kubeconfig <kubeconfig> --context kind-terzo-drill-a --assets <assets> --out <out> --infrastructure <infra>"
+    evidence_ref: "urn:sha256:4bb722ca811ec533ba68d7bf8b1ae9a47d0c76edc1bd2df4236834c1274c4d17:service-round-trip.json"
+    steps:
+      - step: instance-ready
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#instance-ready"
+      - step: binding-use
+        capability_ref: terzo.create-binding
+        result: PASS
+        evidence_ref: "service-round-trip.log#binding-use"
+      - step: data-read-write
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#data-read-write"
+      - step: backup
+        capability_ref: terzo.backup
+        result: PASS
+        evidence_ref: "service-round-trip.log#backup"
+      - step: restore
+        capability_ref: terzo.restore
+        result: PASS
+        evidence_ref: "service-round-trip.log#restore"
+      - step: cleanup
+        capability_ref: terzo.delete
+        result: PASS
+        evidence_ref: "service-round-trip.log#cleanup"
+recovery:
+  suite_id: cluster-loss-drill
+  store: "s3://terzo-drill/cluster-loss (external off-cluster S3 container terzo-drill-s3 at http://172.18.0.4:9000, listed backup bkp_1796261082911_e0_lsn000000000000_1)"
+  loss_step:
+    destroyed_cluster: terzo-drill-a
+    new_cluster: terzo-drill-b
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_A_DESTROYED=1.501s"
+  survivors:
+    - object-store
+  restore_interface: TerzoRestore.spec.pointInTime
+  verification:
+    result: PASS
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_LOSS_RECOVERY=1m45.785s,sentinel=424242,tracks=75,consumer_changes=0"
+  consumer_changes: []
+  evidence_ref: "local:make-test-e2e-cluster-loss:DS-33-Cluster-Loss-Recovery-Drill(313.95s)"
+adversarial_probes:
+  - family: service-binding-least-privilege-rotation-and-dsb6-revocation
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-binding"
+    observed: "Live Kind E2E (1/1 PASS in 79.28 s) proved: (1) writer (tb_app_writer_94d6c01c, read-write) and reader (tb_app_reader_acb2bd05, read-only) received distinct Argon2id credentials & servicebinding.io Secrets (type/provider/host/port/uri/username/password/ca.crt) and reader writes were rejected by Terzo while reads succeeded (MEASURED_BINDING_LEAST_PRIVILEGE=PASS); (2) bumping writer rotationGeneration=2 immediately revoked the active writer bearer session and old password while reader stayed uninterrupted (MEASURED_BINDING_ROTATION=PASS); (3) credential-reference binding app-ext-ref published credentialsSecretRef=ext-creds with zero password duplication and verified live Flight SQL TLS read RotatedMarker==777; (4) deleting app-reader revoked its active bearer session and rejected re-handshake in 357ms with zero Pod restart (pod_uid=77cc7914-2c88-4fb1-980f-d7688be1728d unchanged, MEASURED_BINDING_UNBIND_DSB6=PASS)."
+    result: pass
+  - family: cluster-loss-destruction-and-store-alone-restore
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss"
+    observed: "Backed up DRILLDB (ClusterLossSentinel=424242, Tracks=75) to external off-cluster S3 container terzo-drill-s3, listed bkp_1796261082911_e0_lsn000000000000_1 via terzo pitr-window from store alone, completely destroyed Cluster A (kind delete cluster terzo-drill-a in 1.501s), installed v0.8.0-rc.1 from published assets into brand-new Cluster B (terzo-drill-b), restored strictly via TerzoRestore.spec.pointInTime (zero Cluster A objects), and read back ClusterLossSentinel==424242 and Tracks==75 over Arrow Flight SQL TLS in 1m45.785s with consumer_changes=0."
+    result: pass
+  - family: ds38-idempotency-live-6-of-6-srt-and-ds32-rollback
+    command: "DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss (Phases 1 & 4)"
+    observed: "Second-run dist/lifecycle.sh install and upgrade at v0.8.0-rc.1 converged without replacing controller Pod (UID 06141450-a922-4921-8d06-338af209b92b unchanged); live service-round-trip passed ALL 6/6 steps including live TerzoBinding binding-use (sha256:4bb722ca...); v0.8.0-rc.1 install over installed v0.7.0-rc.1 refused naming `upgrade`; v0.7.0-rc.1 -> v0.8.0-rc.1 upgrade (UID 23b404ed-56ad-4207-97c9-078b8e921683 unchanged on idempotent second run) and live DS-32 rollback to v0.7.0-rc.1 via v0.7.0-rc.1 retained dist/lifecycle.sh rollback succeeded."
+    result: pass
+  - family: ds35-candidate-and-infrastructure-negative-paths
+    command: "make test-lifecycle"
+    observed: "All 7 verbs, idempotent second-run install/upgrade, 6/6 SRT steps PASS (including live TerzoBinding binding-use contract), SRT JSON SHA-256 parity, and 13 negative-path rejections passed."
+    result: pass
+  - family: schema-v3-full-kustomize-parity
+    command: "KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1"
+    observed: "Portable Go hack/verify-release validated Schema v3 release-manifest.yaml, DS-33 recovery block, DS-34 beyond_data/consumer_changes parity, image-pin platform_digests, exact SHA-256 digests across all dist/ assets and evidence/slice-28/bundle.yaml, and zero-diff fresh kustomize build parity against dist/install.yaml."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "local: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "local: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "local: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "local: make security (gosec 0 issues across 21 files)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "local: make vulncheck (0 vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "local: make test-unit (87.2%, 14/14 unit suites PASS)"
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+    evidence_ref: "local: make test"
+  - gate_id: coverage-non-regression
+    verdict: PASS
+    evidence_ref: "local: make check-coverage (87.2% >= 75.0%)"
+  - gate_id: module-integrity
+    verdict: PASS
+    evidence_ref: "local: make verify-pin-integrity (9/9 at v0.123.0)"
+  - gate_id: buildability
+    verdict: PASS
+    evidence_ref: "local: make build"
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+    evidence_ref: "local: make verify-generated"
+  - gate_id: reconcile-safety
+    verdict: PASS
+    evidence_ref: "local: make test-unit (incl. binding_unit_test.go)"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-controller (87.3%, incl. TerzoBinding CEL & lifecycle)"
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+    evidence_ref: "local: make test-controller (BackendGranted/Published/Revoked separation)"
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+    evidence_ref: "local: make test-controller + make test-e2e-binding"
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+    evidence_ref: "local: make test-controller + make test-e2e-binding (database.terzo.io/binding-cleanup DSB-6)"
+  - gate_id: update-delta-correctness
+    verdict: PASS
+    evidence_ref: "local: make test-controller"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "local: make test-race (87.3%)"
+  - gate_id: cluster-lifecycle-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-binding + make test-e2e-cluster-loss + make test-e2e-ha"
+  - gate_id: cluster-state-assertions
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-binding (Flight SQL TLS least-privilege/rotation/DSB-6) + make test-e2e-cluster-loss"
+  - gate_id: install-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (dist/lifecycle.sh install + DS-38 idempotency)"
+  - gate_id: delivery-install-smoke-primary-path
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (clean Kind v1.33.1 + published dist/ assets)"
+  - gate_id: upgrade-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (live v0.7.0-rc.1 -> v0.8.0-rc.1 + DS-38 install refusal + idempotency)"
+  - gate_id: delivery-rollback-tested
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (live v0.8.0-rc.1 -> v0.7.0-rc.1 via v0.7.0-rc.1 dist/lifecycle.sh rollback)"
+  - gate_id: restart-recovery-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss + make test-e2e-ha"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-binding (79.28 s PASS) + make test-e2e-cluster-loss (313.95 s PASS)"
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+    evidence_ref: "local: make lint"
+  - gate_id: service-round-trip
+    verdict: PASS
+    evidence_ref: "urn:sha256:4bb722ca811ec533ba68d7bf8b1ae9a47d0c76edc1bd2df4236834c1274c4d17:service-round-trip.json (6/6 steps PASS incl. live binding-use)"
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+    evidence_ref: "local: KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema v3 + full kustomize parity)"
+  - gate_id: drill-destroys-what-the-failure-destroys
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (kind delete cluster terzo-drill-a in 1.501s; only external S3 survived)"
+  - gate_id: restore-through-the-published-interface
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (TerzoRestore.spec.pointInTime from external S3 alone; consumer_changes=0)"
+code_analysis_findings:
+  - location: internal/controller/binding_verifier.go:492
+    category: bug
+    description: "FlightBindingVerifier initially invoked /arrow.flight.protocol.FlightService/DoHandshake instead of the Arrow Flight proto RPC /arrow.flight.protocol.FlightService/Handshake, surfaced by the first live Kind make test-e2e-binding run when app-writer stayed Pending; fixed to dial /arrow.flight.protocol.FlightService/Handshake and inspect stream.Header() before draining RecvMsg."
+    disposition: fixed
+  - location: internal/controller/binding_verifier.go:257
+    category: bug
+    description: "terzo's UsersFile::current() retains previously loaded users if users.txt ever becomes empty; safeguarded syncManagedUsersSecret to emit a locked unloginable sentinel principal (__terzo_locked__:<random-argon2id-hash>:none) whenever zero real users remain so revoking the last TerzoBinding always triggers a clean reload."
+    disposition: fixed

@@ -1,0 +1,89 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, first-class per-consumer Service Binding
+  (UC-CSB create-service-binding and UC-DSB delete-service-binding) was
+  previously deferred, leaving dist/lifecycle.sh service-round-trip Step 2
+  (binding-use) at N_A and forcing consumers to share a single static
+  usersSecretName Secret. Per Product Owner prioritization, Service Binding
+  must be delivered ahead of scheduled backups (UC-SBK) while respecting DL-005
+  (strictly local T0 execution, no GitHub Actions workflows before 2027).
+execution_goal: >
+  Implement instant per-user session revocation, rotation invalidation, and
+  rights-narrowing invalidation on users.txt reload in companion repo ../terzo;
+  introduce the namespaced TerzoBinding CRD (database.terzo.io/v1alpha1)
+  supporting least-privilege roles (read-only, read-write, database-admin),
+  both credential (per-binding Argon2id generated principal) and
+  credential-reference (externally managed Secret without credential
+  duplication) access models, in-place rotationGeneration, separate
+  BackendGranted/Published/Revoked status conditions, servicebinding.io Secret
+  projection (status.binding.name + ca.crt), zero-restart managed-users sync
+  preserving user-owned spec.usersSecretName untouched, real Arrow Flight SQL
+  TLS Handshake verification prior to publication, and finalizer-backed DSB-6
+  revocation proof; upgrade scripts/lifecycle.sh service-round-trip Step 2
+  (binding-use) from N_A to live PASS; prove the full binding lifecycle live in
+  Kind via make test-e2e-binding and re-run make test-e2e-cluster-loss; update
+  dist/, release-manifest.yaml (Schema v3, v0.8.0-rc.1), governance surfaces,
+  evidence/slice-28/bundle.yaml, and a fresh committed-tree DataSmithOS v0.123.0
+  conformance record.
+value_or_priority_signal: >
+  Elevates UC-CSB and UC-DSB from deferred/absent to in_scope/usable (raising
+  in-scope top-level use-case maturity to 17 nodes / 16 usable), closes the
+  last N_A step in service-round-trip (6/6 steps PASS), and delivers
+  least-privilege, zero-restart revocable consumer credentials with live Flight
+  SQL TLS verification.
+acceptance_intent: >
+  Companion ../terzo instant revocation tests pass and local terzo:latest image
+  is rebuilt; make verify-pin-integrity fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated build
+  pass with zero findings; live make test-e2e-binding passes proving
+  least-privilege isolation, in-place credential rotation, credential-reference
+  without password duplication, and DSB-6 active-session revocation with zero
+  Pod restart; live make test-e2e-cluster-loss passes with all 6/6 SRT steps
+  PASS including binding-use and leaves zero disposable clusters/containers;
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 passes with full
+  kustomize parity; evidence/slice-28/bundle.yaml closes slice-28 with
+  verdict: PASS; and docs/compliance/records/2026-12-03-<short-sha>.yaml
+  measures strictly the committed slice-28 tree.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create, re-enable, or propose .github/workflows/ GitHub Actions workflows before 2027.
+  - Do not run git push, create git tags, push container images, or publish GitHub Releases without explicit user approval.
+  - Never mutate or delete the existing a8s-dsb-local Kind cluster.
+  - Never log Secret values, passwords, or connection strings containing credentials.
+  - Keep scheduled backups (UC-SBK) and external CA certificate issuance deferred.
+sequencing_constraints:
+  - Commit ../terzo instant revocation and rebuild local ghcr.io/fischerjulian/terzo:latest before running live Kind binding E2E.
+  - Commit slice-28 (code, CRDs/RBAC, dist/, release-manifest.yaml, docs, governance surfaces, and evidence/slice-28/bundle.yaml) before measuring and committing docs/compliance/records/2026-12-03-<short-sha>.yaml.
+use_case_tree_node_refs:
+  - terzo.create-binding
+  - terzo.delete-binding
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - api/v1alpha1/terzobinding_types.go
+  - internal/controller/terzobinding_controller.go
+  - internal/controller/binding_verifier.go
+  - internal/controller/terzo_controller.go
+  - test/e2e/binding_e2e_test.go
+  - scripts/lifecycle.sh
+  - release-manifest.yaml
+  - docs/testing.md
+  - docs/decision-log.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - Makefile
+escalation_triggers:
+  - Ask the user before pushing commits or images, creating tag v0.8.0-rc.1, publishing a GitHub Release, or modifying anything outside local workspace and disposable Kind clusters.
+autonomy_mode: assisted
+engagement_mode: brownfield

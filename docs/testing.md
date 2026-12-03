@@ -8,16 +8,23 @@ the human entry point.
 `make test` regenerates CRDs and deep-copy code, runs formatting and `go vet`,
 starts a Kubernetes API server through envtest, and runs all non-E2E Go tests.
 `make test-unit` runs the fast `fake.Client` unit suite
-(`TestControllerUnitSuite` across `controller_unit_test.go`, `ha_unit_test.go`,
-`pitr_unit_test.go`, and `studio_unit_test.go`)
+(`TestControllerUnitSuite` across `controller_unit_test.go`,
+`binding_unit_test.go`, `ha_unit_test.go`, `pitr_unit_test.go`, and
+`studio_unit_test.go`)
 with `-race` and coverage profiling without requiring `envtest` `etcd` port
 binding. Controller tests (`make test-unit` and `make test-controller`) verify
-the exact StatefulSet, Deployment, PDB, Service, and restricted `batch/v1` Job
-shape across `Terzo`, `TerzoBackup`, and `TerzoRestore`, Secret and backup
-preconditions, Secret and Restore watch mapping (`requestsForSecret`,
-`requestsForRestore`), automatic Pod template metadata-only SHA-256 hash updates
-on Secret rotation (`database.terzo.io/secret-hash` over `Name`, `UID`, and
-`ResourceVersion` without hashing `Secret` data bytes), Stop/Start instance
+the exact StatefulSet, Deployment, PDB, Service, Secret, and restricted
+`batch/v1` Job shape across `Terzo`, `TerzoBinding`, `TerzoBackup`, and
+`TerzoRestore`, Secret and backup preconditions, Secret, Binding, and Restore
+watch mapping (`requestsForSecret`, `requestsForBinding`, `requestsForRestore`),
+automatic Pod template metadata-only SHA-256 hash updates on Secret rotation
+(`database.terzo.io/secret-hash` over `Name`, `UID`, and `ResourceVersion`
+without hashing `Secret` data bytes), Service Binding (`UC-CSB` & `UC-DSB`:
+Argon2id credential generation, least-privilege rights compiler,
+`credential-reference` without password duplication, `<instance>-managed-users`
+composition with locked sentinel, zero-restart `database.terzo.io/users-sync-hash`
+Pod sync, real gRPC/TLS Arrow Flight `/Handshake` verification,
+`rotationGeneration`, and `DSB-6` finalizer revocation), Stop/Start instance
 suspension and resumption (`UC-SSI`, `spec.suspended`), Delete Backup with
 active-restore dependency guard (`UC-DBK`, `Reason=BackupInUseByRestore`) and
 archive cleanup Job (`terzobackup-cleanup-<name>`), shared-nothing 3-Pod &
@@ -63,15 +70,15 @@ non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
 `.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-27__po-to-devctl.yaml`) are non-empty and agree on the exact
+`handoffs/slice-28__po-to-devctl.yaml`) are non-empty and agree on the exact
 token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
 `#!/bin/sh` shebang and syntax of `scripts/lifecycle.sh`, exact staged parity
 with `dist/lifecycle.sh`, all seven `DS-31`/`DS-32`/`DS-35`/`DS-38` lifecycle
 verbs (including idempotent second-run `install`/`upgrade`, `<out>/service-round-trip.json`
-schema compliance, and offline `cosign verify-blob`), and thirteen negative-path
-rejections.
+schema compliance with all 6/6 steps `PASS` including `binding-use`, and
+offline `cosign verify-blob`), and thirteen negative-path rejections.
 `verify-generated` fails if `make generate manifests` changes checked-in source
 or manifests, and then invokes `make test-lifecycle` and `make verify-pin-integrity`.
 `security` and `vulncheck` install pinned Go tools into `bin/`
@@ -80,7 +87,7 @@ the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
 version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
 parity) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
-`dist/image-pin.terzo-operator.txt`, and `evidence/slice-27/bundle.yaml`,
+`dist/image-pin.terzo-operator.txt`, and `evidence/slice-28/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
@@ -136,12 +143,28 @@ Observed per-fault-class RPO/RTO guarantees, Multi-AZ Kind failure-domain
 posture (`CHA-12`), store-alone backup listing (`DS-33`), and known issues are
 documented in [`docs/ha-contract.md`](ha-contract.md) (`CHA-11`).
 
+`make test-e2e-binding` creates a fresh disposable Kind cluster, installs the
+local `v0.8.0-rc.1` operator and `terzo:latest` image, provisions a TLS-enabled
+`Terzo` instance, and exercises the live `TerzoBinding` (`UC-CSB` / `UC-DSB`)
+contract over real Arrow Flight SQL TLS (`test/e2e/binding_e2e_test.go`):
+1. Distinct per-binding Argon2id principals & `servicebinding.io` Secrets
+   (`read-write` writer vs. `read-only` reader) proving live least-privilege
+   write rejection for the `read-only` binding while reads succeed;
+2. In-place credential rotation via `spec.rotationGeneration` proving immediate
+   revocation of the writer's active bearer session and old password while the
+   unrelated reader stays uninterrupted;
+3. `accessModel: credential-reference` publishing `credentialsSecretRef` with
+   zero password duplication and verifying live Flight SQL TLS reads;
+4. Finalizer-backed unbind (`DSB-6`) proving active-session eviction and
+   re-handshake rejection with **zero Pod restart** (Pod UID unchanged).
+
 `make test-e2e-cluster-loss` runs the self-managed **Two-Cluster Kind `DS-33`
 Cluster-Loss Recovery Drill** (`test/e2e/cluster_loss_drill_test.go`,
 `cluster-loss-drill` suite): it starts a standalone external S3 container
 (`terzo-drill-s3`) outside Kubernetes, installs `v0.8.0-rc.1` into Cluster A
 (`terzo-drill-a`) via `dist/lifecycle.sh install`, proves `DS-38` idempotent
-second-run `install`/`upgrade` and the live 6-step `service-round-trip`, backs
+second-run `install`/`upgrade` and the live 6/6 `service-round-trip` (including
+live `TerzoBinding` `binding-use`), backs
 up `DRILLDB` off-cluster via `TerzoBackup.spec.objectStore`, verifies store-alone
 listing via `terzo pitr-window --json`, completely destroys Cluster A (`kind
 delete cluster`), installs from published assets into brand-new Cluster B
@@ -149,9 +172,10 @@ delete cluster`), installs from published assets into brand-new Cluster B
 external S3 alone with zero consumer changes, and verifies live `v0.7.0-rc.1` →
 `v0.8.0-rc.1` upgrade (including `DS-38 Q-J` `install` refusal) and `DS-32`
 rollback to `v0.7.0-rc.1` using `v0.7.0-rc.1`'s own retained assets. Companion
-engine-level Rust fault-injection suites (`ha_chaos`, `phase7_5_pitr`,
-`ha_flight`, `phase7_4_scaling`, `pitr_cli`) live in `../terzo` and are tracked
-in `.datasmith/test-manifest.yaml`.
+engine-level Rust fault-injection & revocation suites (`ha_chaos`,
+`phase7_5_pitr`, `ha_flight`, `phase7_4_scaling`, `binding_revocation`,
+`pitr_cli`) live in `../terzo` and are tracked in
+`.datasmith/test-manifest.yaml`.
 
 `make tryout-up` creates the separate developer sandbox. `make tryout-test`
 requires `TERZO_IMAGE` to exercise workload provisioning and execute a real

@@ -8,7 +8,6 @@ rules:
   - ""
   resources:
   - persistentvolumeclaims
-  - secrets
   verbs:
   - get
   - list
@@ -27,6 +26,7 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - secrets
   - services
   verbs:
   - create
@@ -73,6 +73,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups
+  - terzobindings
   - terzoes
   - terzorestores
   verbs:
@@ -87,6 +88,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/finalizers
+  - terzobindings/finalizers
   - terzoes/finalizers
   - terzorestores/finalizers
   verbs:
@@ -95,6 +97,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/status
+  - terzobindings/status
   - terzoes/status
   - terzorestores/status
   verbs:

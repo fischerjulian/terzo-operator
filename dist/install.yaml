@@ -243,6 +243,317 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
+  name: terzobindings.database.terzo.io
+spec:
+  group: database.terzo.io
+  names:
+    kind: TerzoBinding
+    listKind: TerzoBindingList
+    plural: terzobindings
+    singular: terzobinding
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .spec.instanceName
+      name: Instance
+      type: string
+    - jsonPath: .status.bindingType
+      name: Type
+      type: string
+    - jsonPath: .status.effectiveRights
+      name: Rights
+      type: string
+    - jsonPath: .status.secretName
+      name: Secret
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: TerzoBinding is the Schema for the terzobindings API (UC-CSB
+          / UC-DSB).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: TerzoBindingSpec defines the desired state of TerzoBinding
+              (UC-CSB / UC-DSB).
+            properties:
+              credentialsSecretRef:
+                description: |-
+                  CredentialsSecretRef references an existing same-namespace Secret carrying
+                  `username` and `password` keys when `type: credential-reference`.
+                  IRREVERSIBLE after creation.
+                properties:
+                  name:
+                    description: Name of the existing Secret in the same namespace.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              customRights:
+                description: |-
+                  CustomRights specifies an explicit Terzo rights expression (e.g.
+                  `read=SHARED write=TRIPS:VEHICLES_*`) when `role: custom`. Must use only
+                  `read=`, `write=`, and `create=` clauses; `files` and `all` are rejected.
+                maxLength: 256
+                type: string
+              database:
+                description: |-
+                  Database scopes the binding's Terzo rights to one database name (e.g. `TRIPS`)
+                  or `*`. Required as an explicit database name for `role: database-admin`.
+                maxLength: 64
+                pattern: ^(\*|[A-Za-z][A-Za-z0-9_]*)$
+                type: string
+              endpointMode:
+                default: primary
+                description: |-
+                  EndpointMode selects whether the published binding endpoint points to the
+                  primary Service (`primary`, default) or the read-only Service (`read-only`,
+                  `<instance>-ro`, for HA Standbys or stateless read replicas).
+                enum:
+                - primary
+                - read-only
+                type: string
+              instanceName:
+                description: |-
+                  InstanceName is the name of the target Terzo instance in the same namespace.
+                  IRREVERSIBLE: a binding cannot be retargeted to a different Terzo instance.
+                minLength: 1
+                type: string
+                x-kubernetes-validations:
+                - message: instanceName is immutable
+                  rule: self == oldSelf
+              role:
+                default: read-only
+                description: |-
+                  Role selects the least-privilege Terzo access level (CSB-7). Defaults to
+                  `read-only` so bindings never receive write or administrative privileges
+                  implicitly. `files` and `all` host-filesystem rights are never granted.
+                enum:
+                - read-only
+                - read-write
+                - database-admin
+                - custom
+                type: string
+              rotationGeneration:
+                description: |-
+                  RotationGeneration triggers an in-place per-binding password rotation whenever
+                  incremented on a `type: credential` binding (Layer 2 credential lifecycle).
+                format: int64
+                minimum: 0
+                type: integer
+              secretName:
+                description: |-
+                  SecretName overrides the published consumer-facing Secret name in this
+                  namespace. Defaults to `<bindingName>-binding`. IRREVERSIBLE after creation.
+                maxLength: 253
+                type: string
+              type:
+                default: credential
+                description: |-
+                  Type selects the binding strategy: `credential` (per-binding generated username
+                  and random password, default) or `credential-reference` (adopts an existing
+                  same-namespace Secret referenced by spec.credentialsSecretRef).
+                  IRREVERSIBLE after creation.
+                enum:
+                - credential
+                - credential-reference
+                type: string
+            required:
+            - instanceName
+            type: object
+            x-kubernetes-validations:
+            - message: credentialsSecretRef is required when type is credential-reference
+                and forbidden when type is credential
+              rule: '(!has(self.type) || self.type == ''credential'') ? !has(self.credentialsSecretRef)
+                : has(self.credentialsSecretRef)'
+            - message: customRights is required when role is custom and forbidden
+                otherwise
+              rule: '(!has(self.role) || self.role != ''custom'') ? (!has(self.customRights)
+                || size(self.customRights) == 0) : (has(self.customRights) && size(self.customRights)
+                > 0)'
+            - message: type is immutable
+              rule: has(self.type) == has(oldSelf.type) && (!has(self.type) || self.type
+                == oldSelf.type)
+            - message: secretName is immutable
+              rule: has(self.secretName) == has(oldSelf.secretName) && (!has(self.secretName)
+                || self.secretName == oldSelf.secretName)
+            - message: credentialsSecretRef is immutable
+              rule: has(self.credentialsSecretRef) == has(oldSelf.credentialsSecretRef)
+                && (!has(self.credentialsSecretRef) || self.credentialsSecretRef ==
+                oldSelf.credentialsSecretRef)
+          status:
+            description: TerzoBindingStatus defines the observed state of TerzoBinding
+              (CSB-8 / DSB-7).
+            properties:
+              backendGranted:
+                description: |-
+                  BackendGranted reports whether the Terzo instance has granted and live-verified
+                  this binding's principal (CSB-5, separate from consumer Secret publication).
+                type: boolean
+              binding:
+                description: |-
+                  Binding conforms to the Kubernetes Service Binding Specification (servicebinding.io)
+                  Provisioned Service duck-type (`status.binding.name`).
+                properties:
+                  name:
+                    description: Name is the consumer-facing Kubernetes Secret in
+                      the binding's namespace.
+                    type: string
+                required:
+                - name
+                type: object
+              bindingType:
+                description: BindingType reflects the active binding strategy (`credential`
+                  or `credential-reference`).
+                enum:
+                - credential
+                - credential-reference
+                type: string
+              conditions:
+                description: Conditions report Available, Progressing, and Degraded
+                  status with actionable reasons.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              effectiveRights:
+                description: EffectiveRights is the canonical Terzo rights expression
+                  currently granted on the backend.
+                type: string
+              endpoint:
+                description: Endpoint is the published Arrow Flight SQL URI (`grpc://`
+                  or `grpc+tls://`).
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the latest metadata.generation
+                  reconciled by the controller.
+                format: int64
+                type: integer
+              observedRotationGeneration:
+                description: ObservedRotationGeneration records the last completed
+                  spec.rotationGeneration.
+                format: int64
+                type: integer
+              phase:
+                description: Phase summarizes the current binding lifecycle state.
+                enum:
+                - Pending
+                - Ready
+                - Revoking
+                - Failed
+                type: string
+              published:
+                description: |-
+                  Published reports whether the consumer-facing binding Secret has been written
+                  and synchronized (CSB-6, separate from service-side grant).
+                type: boolean
+              revoked:
+                description: |-
+                  Revoked reports whether backend revocation and residual-access verification
+                  completed during deletion (DSB-3 / DSB-6).
+                type: boolean
+              rotatedAt:
+                description: RotatedAt records the timestamp of the initial grant
+                  or latest credential rotation.
+                format: date-time
+                type: string
+              secretName:
+                description: SecretName is the name of the consumer-facing binding
+                  Secret in this namespace.
+                type: string
+              username:
+                description: Username is the distinct Terzo principal granted by this
+                  binding (never carries passwords).
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
   name: terzoes.database.terzo.io
 spec:
   group: database.terzo.io
@@ -1418,7 +1729,6 @@ rules:
   - ""
   resources:
   - persistentvolumeclaims
-  - secrets
   verbs:
   - get
   - list
@@ -1437,6 +1747,7 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - secrets
   - services
   verbs:
   - create
@@ -1483,6 +1794,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups
+  - terzobindings
   - terzoes
   - terzorestores
   verbs:
@@ -1497,6 +1809,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/finalizers
+  - terzobindings/finalizers
   - terzoes/finalizers
   - terzorestores/finalizers
   verbs:
@@ -1505,6 +1818,7 @@ rules:
   - database.terzo.io
   resources:
   - terzobackups/status
+  - terzobindings/status
   - terzoes/status
   - terzorestores/status
   verbs:
@@ -1718,7 +2032,7 @@ spec:
         - --health-probe-bind-address=:8081
         command:
         - /manager
-        image: ghcr.io/fischerjulian/terzo-operator@sha256:25614f065b7c1ba9777e5fb9bb3ee568b44c487164eafad8bc80184b1a584010
+        image: ghcr.io/fischerjulian/terzo-operator@sha256:c37fcc630ea6062c48449cbecbe6560c546cdc6dba80ea7aa3b0f4e623021429
         livenessProbe:
           httpGet:
             path: /healthz

@@ -1,0 +1,15 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: terzo
+    app.kubernetes.io/managed-by: kustomize
+  name: terzobinding-sample
+spec:
+  instanceName: terzo-sample
+  role: read-write
+  databases:
+    - appdb
+  accessModel: credential
+  secretName: terzo-sample-app-binding
+  rotationGeneration: 1

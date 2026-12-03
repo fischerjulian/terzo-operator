@@ -130,6 +130,12 @@ case " \$* " in
       echo "default demo Ready"
     fi
     exit 0 ;;
+  *" get terzobinding srt-bind-1 -o jsonpath={.status.backendGranted}|{.status.published}|{.status.binding.name} "*)
+    printf 'true|true|srt-bind-1-binding'
+    exit 0 ;;
+  *" get secret srt-bind-1-binding -o go-template="*)
+    printf 'type provider host port scheme uri username password rights ca.crt '
+    exit 0 ;;
   *" exec statefulset/srt-db "*)
     echo "(int 42)"
     exit 0 ;;
@@ -205,9 +211,8 @@ assert steps == ["instance-ready", "binding-use", "data-read-write", "backup", "
 by_step = {s["step"]: s for s in doc["steps"]}
 for st in doc["steps"]:
     assert st["evidence_ref"] == expected_ref, (st["step"], st["evidence_ref"], expected_ref)
-for req in ("instance-ready", "data-read-write", "backup", "restore", "cleanup"):
+for req in ("instance-ready", "binding-use", "data-read-write", "backup", "restore", "cleanup"):
     assert by_step[req]["result"] == "PASS", by_step[req]
-assert by_step["binding-use"]["result"] == "N_A" and by_step["binding-use"].get("reason"), by_step["binding-use"]
 PY
 
 # 7. Remaining negative-path probes (DS-31 / DS-32 / DS-35).

@@ -13,10 +13,10 @@ service:
 review_state:
   last_reviewed_at: "2026-12-03"
   last_reviewed_by: po
-  review_reason: slice-26-v0.123.0-conformance
+  review_reason: slice-28-service-binding-uc-csb-uc-dsb
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.7.0-rc.1
+  last_release_ref_checked: v0.8.0-rc.1
 use_cases:
   - id: terzo.create
     canon_ref:
@@ -168,27 +168,66 @@ use_cases:
       code: UC-CSB
       path: use-cases/standard/create-service-binding.md
     title: Create a Terzo service binding
-    applicability: deferred
-    realization_status: absent
-    meaning: Dedicated per-consumer credential and endpoint binding resources are deferred beyond v0.7.0-rc.1.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Consumers receive least-privilege, per-binding credentials and connection parameters via a servicebinding.io-compatible Secret only after live Arrow Flight SQL TLS Handshake verification succeeds.
     service_design: >
-      Consumers currently connect using the published status.flightEndpoint
-      (and optional status.readEndpoint when spec.readReplicas > 0) and
-      externally provisioned usersSecretName / tlsSecretName Secrets; dedicated
-      ServiceBinding CRD and per-binding user provisioning are deferred.
+      A namespaced TerzoBinding CR (database.terzo.io/v1alpha1) targets a ready
+      Terzo instance with a least-privilege role (read-only, read-write, or
+      database-admin — explicitly blocking files/all/wildcard database-admin),
+      optional database allow-list, and either accessModel=credential (operator
+      generates a per-binding principal and Argon2id PHC hash m=19456,t=2,p=1
+      composed into owned <instance>-managed-users without mutating user-owned
+      spec.usersSecretName) or accessModel=credential-reference (references an
+      external consumer credentials Secret via credentialsSecretRef without
+      duplicating password bytes). Live Pods pick up users.txt updates with zero
+      restart via the database.terzo.io/users-sync-hash Pod annotation;
+      TerzoBindingReconciler proves live access via real gRPC+TLS Arrow Flight
+      /arrow.flight.protocol.FlightService/Handshake (BackendGranted=True)
+      before publishing the servicebinding.io Secret (status.binding.name,
+      type, provider, host, port, uri, ca.crt, and username/password or
+      credentialsSecretRef; Published=True) and supports in-place credential
+      rotation via spec.rotationGeneration.
+    implementation_refs:
+      - api/v1alpha1/terzobinding_types.go
+      - internal/controller/terzobinding_controller.go
+      - internal/controller/binding_verifier.go
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/binding_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/binding_e2e_test.go
+      - scripts/lifecycle.sh
   - id: terzo.delete-binding
     canon_ref:
       code: UC-DSB
       path: use-cases/standard/delete-service-binding.md
     title: Delete a Terzo service binding
-    applicability: deferred
-    realization_status: absent
-    meaning: Per-binding credential revocation is deferred alongside UC-CSB.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Deleting a TerzoBinding revokes the principal in Terzo, invalidates active bearer sessions immediately with zero Pod restart, proves residual access fails (DSB-6), and deletes the published consumer Secret before releasing the finalizer.
     service_design: >
-      Because dedicated ServiceBinding resources are deferred in v0.7.0-rc.1,
-      access revocation is currently performed by rotating the referenced
-      usersSecretName or tlsSecretName Secret (which triggers an automatic
-      StatefulSet and read-replica rollout via database.terzo.io/secret-hash).
+      TerzoBindingReconciler attaches finalizer database.terzo.io/binding-cleanup
+      to every non-deleting TerzoBinding. On deletion, the controller removes
+      the binding's principal from <instance>-managed-users (emitting an
+      unloginable locked sentinel __terzo_locked__ when zero real users remain
+      so Terzo always reloads users.txt), bumps database.terzo.io/users-sync-hash
+      on running Pods for fast zero-restart kubelet Secret sync, verifies via
+      FlightBindingVerifier that the revoked principal is rejected by live
+      Arrow Flight SQL TLS Handshake (DSB-6; paired with instant per-user
+      session eviction in terzo@8a5f7ee), records Revoked=True, deletes the
+      published consumer Secret, and releases the finalizer without affecting
+      unrelated bindings.
+    implementation_refs:
+      - api/v1alpha1/terzobinding_types.go
+      - internal/controller/terzobinding_controller.go
+      - internal/controller/binding_verifier.go
+      - internal/controller/terzo_controller.go
+    evidence_refs:
+      - internal/controller/binding_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/binding_e2e_test.go
+      - scripts/lifecycle.sh
   - id: terzo.backup
     canon_ref:
       code: UC-BKP
@@ -437,9 +476,9 @@ use_cases:
     realization_status: absent
     meaning: Terzo Operator reconciles cluster-local Kubernetes resources directly without bridging to an external cloud provider or OSBAPI/Klutch broker backend.
     service_design: >
-      All three controllers (Terzo, TerzoBackup, TerzoRestore) reconcile native
-      Kubernetes StatefulSets, Services, PVCs, Secrets, and batch/v1 Jobs
-      directly in-cluster.
+      All four controllers (Terzo, TerzoBinding, TerzoBackup, TerzoRestore)
+      reconcile native Kubernetes StatefulSets, Deployments, Services, PVCs,
+      Secrets, PDBs, and batch/v1 Jobs directly in-cluster.
   - id: terzo.upstream-release-response
     canon_ref:
       code: UC-URR
@@ -458,7 +497,7 @@ use_cases:
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-25/bundle.yaml
+      - evidence/slice-28/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
@@ -466,7 +505,7 @@ use_cases:
     title: Defer disruptive Terzo operations to declared maintenance windows
     applicability: deferred
     realization_status: absent
-    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.6.6.
+    meaning: Time-window deferral of spec-driven rollouts is deferred beyond v0.8.0-rc.1.
     service_design: >
       Spec updates (such as image changes or spec.suspended toggles) reconcile
       immediately upon CR update; declarative maintenance-window scheduling and
@@ -480,8 +519,8 @@ use_cases:
     realization_status: usable
     meaning: Operator installation, lifecycle operations, architecture, testing, sandbox usage, and agent rules are co-located and kept current with each release.
     service_design: >
-      README.md, AGENTS.md, docs/architecture.md, docs/decision-log.md,
-      docs/testing.md, tryout/README.md, config/samples/,
+      README.md, AGENTS.md, docs/architecture.md, docs/ha-contract.md,
+      docs/decision-log.md, docs/testing.md, tryout/README.md, config/samples/,
       .datasmith/repo-layout.yaml, .datasmith/use-case-tree.yaml, and
       .datasmith/test-manifest.yaml are maintained in-repo and reviewed on every
       release slice.
@@ -489,11 +528,12 @@ use_cases:
       - README.md
       - AGENTS.md
       - docs/architecture.md
+      - docs/ha-contract.md
       - docs/decision-log.md
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-25/bundle.yaml
+      - evidence/slice-28/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -501,27 +541,27 @@ use_cases:
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
     realization_status: usable
-    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v2 release manifests, executable kind: lifecycle assets, verified clean-cluster SRT and E2E proof, and a tag-only hosted release workflow."
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding E2E, and portable Go verify-release."
     service_design: >
-      Delivered under the operator-sdk-go-v1 stack triplet with schema-v2
-      release-manifest.yaml (DS-31/DS-32), dist/install.yaml, executable
-      POSIX dist/lifecycle.sh (all seven verbs including live-verified
-      service-round-trip), dist/image-pin.terzo-operator.txt (with
-      platform_digests), SHA-pinned .github/workflows/release.yml (multi-arch
-      Buildx, SPDX SBOM, SLSA Build L3, keyless Cosign .sigstore.json), make
-      verify-release, .datasmith/test-manifest.yaml, and schema-v4 evidence
-      bundles in evidence/slice-*/bundle.yaml while explicitly declaring
-      development service-class limits and pending hosted tag publication.
+      Delivered under the operator-sdk-go-v1 stack triplet with schema-v3
+      release-manifest.yaml (DS-29..DS-35, DS-37, DS-38), dist/install.yaml,
+      executable POSIX dist/lifecycle.sh (all seven verbs including live-verified
+      6/6 service-round-trip with TerzoBinding), dist/image-pin.terzo-operator.txt
+      (with platform_digests), portable Go hack/verify-release,
+      .datasmith/test-manifest.yaml, and schema-v4 evidence bundles in
+      evidence/slice-*/bundle.yaml while explicitly declaring development
+      service-class limits and DL-005 local-only T0 execution posture.
     implementation_refs:
       - Makefile
       - scripts/lifecycle.sh
+      - hack/verify-release/main.go
       - release-manifest.yaml
       - dist/install.yaml
       - dist/lifecycle.sh
       - dist/image-pin.terzo-operator.txt
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-25/bundle.yaml
+      - evidence/slice-28/bundle.yaml
 notes:
-  - Authentication credential generation, external certificate issuance, scheduled backups (UC-SBK), and ServiceBinding resources (UC-CSB, UC-DSB) remain deferred in v0.7.0-rc.1.
-  - Clean-cluster Kind dist/lifecycle.sh SRT, full Ginkgo E2E (3/3 PASS), live Phase-6 online MVCC TerzoBackup/TerzoRestore, and cross-version v0.6.6 -> v0.7.0-rc.1 -> v0.6.6 -> v0.7.0-rc.1 verification passed locally on linux/arm64; hosted GitHub Actions tag release publication (.github/workflows/release.yml) remains pending to publish multi-arch linux/amd64+linux/arm64 images, SBOM, SLSA L3 provenance, and keyless Cosign .sigstore.json bundles.
+  - External CA certificate issuance, scheduled recurring backups (UC-SBK), multi-site DR orchestration (UC-DR), fork/clone/migration (UC-FCM), and maintenance windows (UC-MWM) remain deferred in v0.8.0-rc.1.
+  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).

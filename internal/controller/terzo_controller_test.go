@@ -931,7 +931,7 @@ var _ = Describe("Terzo Controller", func() {
 				Namespace: testNamespace,
 				Labels:    map[string]string{labelTerzoInstance: key.Name, componentLabelKey: componentData},
 			},
-			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "terzo", Image: testTerzoImage}}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: serviceBindingTypeValue, Image: testTerzoImage}}},
 		}
 		pod1 := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
@@ -939,7 +939,7 @@ var _ = Describe("Terzo Controller", func() {
 				Namespace: testNamespace,
 				Labels:    map[string]string{labelTerzoInstance: key.Name, componentLabelKey: componentData},
 			},
-			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "terzo", Image: testTerzoImage}}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: serviceBindingTypeValue, Image: testTerzoImage}}},
 		}
 		Expect(k8sClient.Create(ctx, pod0)).To(Succeed())
 		Expect(k8sClient.Create(ctx, pod1)).To(Succeed())
@@ -1210,6 +1210,94 @@ var _ = Describe("Terzo Controller", func() {
 		_, _ = bkpReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: drBkpKey})
 		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, s3Secret)).To(Succeed())
+	})
+
+	It("enforces TerzoBinding CEL validation, least-privilege & finalizer-guarded revocation (UC-CSB / UC-DSB)", func() {
+		tlsSec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-bind-tls", Namespace: testNamespace},
+			Data: map[string][]byte{
+				corev1.TLSCertKey:       []byte("-----BEGIN CERTIFICATE-----\nENV\n-----END CERTIFICATE-----\n"),
+				corev1.TLSPrivateKeyKey: []byte("-----BEGIN PRIVATE KEY-----\nENV\n-----END PRIVATE KEY-----\n"),
+			},
+		}
+		Expect(k8sClient.Create(ctx, tlsSec)).To(Succeed())
+
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-bind-db", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image:         testTerzoImage,
+				TLSSecretName: tlsSec.Name,
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+		inst.Status.Phase = databasev1alpha1.TerzoPhaseReady
+		Expect(k8sClient.Status().Update(ctx, inst)).To(Succeed())
+
+		// CEL validation rejects credential-reference without credentialsSecretRef.
+		badRef := &databasev1alpha1.TerzoBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-bad-ref", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBindingSpec{
+				InstanceName: inst.Name,
+				Type:         databasev1alpha1.TerzoBindingTypeCredentialReference,
+			},
+		}
+		Expect(k8sClient.Create(ctx, badRef)).NotTo(Succeed())
+
+		// CEL validation rejects role=custom without customRights.
+		badCustom := &databasev1alpha1.TerzoBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: "env-bad-custom", Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBindingSpec{
+				InstanceName: inst.Name,
+				Role:         databasev1alpha1.TerzoBindingRoleCustom,
+			},
+		}
+		Expect(k8sClient.Create(ctx, badCustom)).NotTo(Succeed())
+
+		// Valid credential binding passes admission, enforces immutability, grants, publishes & revokes cleanly.
+		bKey := types.NamespacedName{Name: "env-app-bind", Namespace: testNamespace}
+		binding := &databasev1alpha1.TerzoBinding{
+			ObjectMeta: metav1.ObjectMeta{Name: bKey.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoBindingSpec{
+				InstanceName: inst.Name,
+				Role:         databasev1alpha1.TerzoBindingRoleReadWrite,
+				Database:     "envdb",
+			},
+		}
+		Expect(k8sClient.Create(ctx, binding)).To(Succeed())
+
+		// Immutability CEL rejects changing spec.instanceName or spec.type.
+		mutated := binding.DeepCopy()
+		mutated.Spec.InstanceName = "other-db"
+		Expect(k8sClient.Update(ctx, mutated)).NotTo(Succeed())
+
+		bindRec := &TerzoBindingReconciler{
+			Client:   k8sClient,
+			Scheme:   k8sClient.Scheme(),
+			Verifier: newFakeBindingVerifier(),
+		}
+		_, err := bindRec.Reconcile(ctx, reconcile.Request{NamespacedName: bKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, bKey, binding)).To(Succeed())
+		Expect(binding.Status.Phase).To(Equal(databasev1alpha1.TerzoBindingPhaseReady))
+		Expect(binding.Status.BackendGranted).To(BeTrue())
+		Expect(binding.Status.Published).To(BeTrue())
+		Expect(binding.Status.Binding).NotTo(BeNil())
+		Expect(binding.Status.Binding.Name).To(Equal("env-app-bind-binding"))
+
+		pubSec := &corev1.Secret{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "env-app-bind-binding", Namespace: testNamespace}, pubSec)).To(Succeed())
+		Expect(string(pubSec.Data[bindingSecretTypeKey])).To(Equal(serviceBindingTypeValue))
+		Expect(string(pubSec.Data[bindingSecretRightsKey])).To(Equal("write=ENVDB"))
+
+		// Delete binding -> revokes from managed-users, deletes consumer Secret, removes finalizer.
+		Expect(k8sClient.Delete(ctx, binding)).To(Succeed())
+		_, err = bindRec.Reconcile(ctx, reconcile.Request{NamespacedName: bKey})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, bKey, &databasev1alpha1.TerzoBinding{}))).To(BeTrue())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: "env-app-bind-binding", Namespace: testNamespace}, &corev1.Secret{}))).To(BeTrue())
+
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, tlsSec)).To(Succeed())
 	})
 })
 

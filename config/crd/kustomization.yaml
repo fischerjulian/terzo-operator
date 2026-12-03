@@ -5,6 +5,7 @@ resources:
 - bases/database.terzo.io_terzoes.yaml
 - bases/database.terzo.io_terzobackups.yaml
 - bases/database.terzo.io_terzorestores.yaml
+- bases/database.terzo.io_terzobindings.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

@@ -18,7 +18,7 @@ test_interface:
   primary_command_scope: all_default_suites
   full_command: make test-all
   fast_command: make test-unit
-  ci_entrypoint: "local-only (make test; GitHub Actions workflows removed until re-enabled)"
+  ci_entrypoint: "local-only (make test; per DL-005 GitHub Actions workflows are absent until at least 2027)"
   prerequisites:
     - Go 1.26.11 or newer
   unavailable_or_external_suites_policy: >
@@ -28,7 +28,7 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-12-03"
   last_reviewed_by: devctl
-  review_reason: slice-27-ds33-ds38-v0.8.0-rc.1
+  review_reason: slice-28-service-binding-uc-csb-uc-dsb
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.8.0-rc.1
@@ -98,8 +98,8 @@ suites:
     title: Fast fake-client controller unit suite
     type: unit
     layer: L1_unit
-    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI), HA 3-Pod/Witness lifecycle, failover, switchover rolling upgrades (UC-CHA), elastic darray workers (spec.workers), Terzo Studio lifecycle, off-cluster DR backup & Point-in-Time Recovery (UC-PITR, spec.backup.archiveStore, status.archive, TerzoBackup.spec.objectStore, TerzoRestore.spec.pointInTime with InstanceNotSuspended safety guard), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
-    proves: All three reconcilers create the declared Kubernetes resources (HA StatefulSets/Witness/PDB/Services, elastic worker Deployments, Studio, DR/PITR Jobs), enforce prerequisite, suspension, terminating-backup, and active-restore guards, manage backup cleanup finalizers and PVC-isolated cleanup Jobs, and emit transition-only events and truthful conditions in unit tests under race detection.
+    purpose: Exercise Terzo create/configure/converge, metadata-only SHA-256 Secret rotation hash, Stop/Start instance (UC-SSI), Service Binding (UC-CSB & UC-DSB — TerzoBinding Argon2id credential generation, least-privilege rights compilation, credential-reference without duplication, managed-users Secret composition & locked sentinel, zero-restart Pod annotation sync, real gRPC/TLS Flight Handshake verification, rotationGeneration, and finalizer DSB-6 revocation), HA 3-Pod/Witness lifecycle, failover, switchover rolling upgrades (UC-CHA), elastic darray workers (spec.workers), Terzo Studio lifecycle, off-cluster DR backup & Point-in-Time Recovery (UC-PITR, spec.backup.archiveStore, status.archive, TerzoBackup.spec.objectStore, TerzoRestore.spec.pointInTime with InstanceNotSuspended safety guard), TerzoBackup create and Delete Backup with active-restore dependency guard (UC-DBK), and TerzoRestore lifecycle using controller-runtime fake.Client with -race and coverage profiling without requiring envtest etcd port binding.
+    proves: All four reconcilers (Terzo, TerzoBinding, TerzoBackup, TerzoRestore) create the declared Kubernetes resources, enforce prerequisite, least-privilege binding, suspension, terminating-backup, and active-restore guards, manage backup and binding cleanup finalizers, and emit transition-only events and truthful conditions in unit tests under race detection.
     does_not_prove: Real kube-apiserver/etcd admission, CEL XValidation, and server-side apply semantics (covered by controller-envtest via make test-controller and make test-race) or real Terzo binary execution.
     command: make test-unit
     cadence: local
@@ -110,6 +110,8 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.ha
       - terzo.health
       - terzo.transport-security
@@ -121,6 +123,7 @@ suites:
     evidence_output: cover.out and Go test -v -race output
     paths:
       - internal/controller/controller_unit_test.go
+      - internal/controller/binding_unit_test.go
       - internal/controller/ha_unit_test.go
       - internal/controller/pitr_unit_test.go
       - internal/controller/studio_unit_test.go
@@ -131,6 +134,8 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.ha
       - terzo.health
       - terzo.transport-security
@@ -146,8 +151,8 @@ suites:
     title: Terzo reconcile behavior
     type: component_integration
     layer: L2_integration
-    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash, cache-safe revision-aware in-place upgrade and rollback readiness, ObservedGeneration-aware Stop/Start (UC-SSI), Delete Backup guard (UC-DBK), 3-Pod/Witness HA + PDB + role-labeled Services + elastic workers (UC-CHA), Terzo Studio, and off-cluster DR backup & Point-in-Time Recovery CEL immutability + Job lifecycle (UC-PITR) against a real Kubernetes 1.37 envtest API server.
-    proves: The controller creates the declared Kubernetes shape, enforces CRD CEL XValidation rules, and publishes truthful conditions for tested paths against envtest kube-apiserver.
+    purpose: Exercise create, prerequisite failure, TLS/auth mounting, metadata-only SHA-256 Secret rotation hash, cache-safe revision-aware in-place upgrade and rollback readiness, ObservedGeneration-aware Stop/Start (UC-SSI), TerzoBinding CEL validation, least-privilege & DSB-6 revocation lifecycle (UC-CSB/UC-DSB), Delete Backup guard (UC-DBK), 3-Pod/Witness HA + PDB + role-labeled Services + elastic workers (UC-CHA), Terzo Studio, and off-cluster DR backup & Point-in-Time Recovery CEL immutability + Job lifecycle (UC-PITR) against a real Kubernetes 1.37 envtest API server.
+    proves: The controllers create the declared Kubernetes shape, enforce CRD CEL XValidation rules, and publish truthful conditions for tested paths against envtest kube-apiserver.
     does_not_prove: A Terzo binary starts, answers Flight SQL queries, or preserves data on a live volume.
     command: make test-controller
     cadence: local
@@ -158,6 +163,8 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.ha
       - terzo.health
       - terzo.transport-security
@@ -176,6 +183,8 @@ suites:
       - terzo.update
       - terzo.delete
       - terzo.stop-start
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.ha
       - terzo.health
       - terzo.transport-security
@@ -336,19 +345,23 @@ suites:
     title: Native Service Round-Trip (DS-29 / DS-31) via lifecycle.sh
     type: lifecycle_e2e
     layer: L4_lifecycle_cluster
-    purpose: Execute dist/lifecycle.sh service-round-trip --kubeconfig <file> --context <name> --assets <dir> --out <dir> against a clean cluster installed from verified release assets, proving instance-ready, binding-use (N_A with UC-CSB capability reason), data-read-write, backup, deliberate data-loss restore verification, and retention-aware cleanup, emitting <out>/service-round-trip.json.
-    proves: Published member release assets install on a clean baseline and complete the native six-step Service Round-Trip end-to-end.
+    purpose: Execute dist/lifecycle.sh service-round-trip --kubeconfig <file> --context <name> --assets <dir> --out <dir> against a clean cluster installed from verified release assets, proving all six steps as PASS (instance-ready, live TerzoBinding binding-use, data-read-write, backup, deliberate data-loss restore verification, and retention-aware cleanup including unbind), emitting <out>/service-round-trip.json.
+    proves: Published member release assets install on a clean baseline and complete all six steps of the native Service Round-Trip end-to-end with zero N_A steps.
     does_not_prove: Multi-node primary HA failover or cross-version upgrade migration.
     command: dist/lifecycle.sh service-round-trip --kubeconfig <kubeconfig> --context <context> --assets dist --out <out>
     cadence: release
     required_for_claims:
       - terzo.create.semantic-readiness
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.backup
       - terzo.restore
       - terzo.delete
       - terzo.product-delivery
     use_case_tree_node_refs:
       - terzo.create.semantic-readiness
+      - terzo.create-binding
+      - terzo.delete-binding
       - terzo.backup
       - terzo.restore
       - terzo.delete
@@ -365,7 +378,42 @@ suites:
       - Clean Kubernetes cluster (Kind or hosted test cluster)
       - Verified release assets directory containing release-manifest.yaml, install.yaml, image-pin.terzo-operator.txt, and lifecycle.sh
       - Published or loaded Terzo operand image
-      - "Host tool: openssl 1.1+ (ephemeral self-signed TLS Secret for SRT Flight SQL listener)"
+      - "Host tool: openssl 1.1+ (ephemeral SAN TLS Secret for SRT Flight SQL listener)"
+  - id: service-binding-e2e
+    title: Live Service Binding E2E (UC-CSB / UC-DSB) on Disposable Kind
+    type: lifecycle_e2e
+    layer: L4_lifecycle_cluster
+    purpose: Provision a TLS-enabled Terzo instance in a fresh disposable Kind cluster and exercise full TerzoBinding lifecycle end-to-end over live Arrow Flight SQL TLS: distinct per-binding Argon2id principals and servicebinding.io Secrets (read-write writer vs. read-only reader), real least-privilege write refusal on the read-only binding, in-place credential rotation via spec.rotationGeneration proving immediate invalidation of the active writer bearer session and old password while the unrelated reader stays uninterrupted, credential-reference binding publishing credentialsSecretRef without password duplication, and DSB-6 unbind revoking the active reader session and handshake with zero Pod restart.
+    proves: End-to-end UC-CSB and UC-DSB semantics against live Terzo binaries in Kubernetes, including zero-restart kubelet Secret sync, instant per-user session eviction in terzo, least-privilege isolation, in-place rotation, non-duplicating credential-reference, and DSB-6 residual-access refusal.
+    does_not_prove: Multi-node HA failover or external CA issuance (covered by ha-pitr-chaos-e2e and documented exclusions).
+    command: make test-e2e-binding
+    cadence: pre_merge
+    required_for_claims:
+      - terzo.create-binding
+      - terzo.delete-binding
+      - terzo.transport-security
+      - terzo.health
+    use_case_tree_node_refs:
+      - terzo.create-binding
+      - terzo.delete-binding
+      - terzo.transport-security
+      - terzo.health
+    quality_gate_refs:
+      - cluster-lifecycle-behavior
+      - cluster-state-assertions
+      - finalizer-and-delete-safety
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo E2E output with MEASURED_BINDING_LEAST_PRIVILEGE, MEASURED_BINDING_ROTATION, and MEASURED_BINDING_UNBIND_DSB6 records captured in evidence/slice-28/bundle.yaml
+    paths:
+      - test/e2e/binding_e2e_test.go
+      - test/e2e/flight_client.go
+      - internal/controller/terzobinding_controller.go
+      - internal/controller/binding_verifier.go
+    prerequisites:
+      - Local terzo-operator:v0.8.0-rc.1 and terzo:latest (with instant per-user revocation) images in Docker/Colima
+      - Docker
+      - Kind
   - id: ha-pitr-chaos-e2e
     title: 4-Node Multi-AZ Kind HA, Flight SQL, Network-Partition, Node-Loss & Live S3 PITR E2E (UC-CHA / UC-PITR)
     type: fault_injection
@@ -428,7 +476,7 @@ suites:
       - upgrade-smoke
       - end-to-end-behavior
     included_in_primary_command: false
-    evidence_output: Ginkgo two-cluster drill output with MEASURED_DS33_* / MEASURED_DS38_* / MEASURED_LIVE_SRT_JSON_DIGEST / MEASURED_LIVE_UPGRADE_ROLLBACK records captured in evidence/slice-27/bundle.yaml and docs/ha-contract.md
+    evidence_output: Ginkgo two-cluster drill output with MEASURED_DS33_* / MEASURED_DS38_* / MEASURED_LIVE_SRT_JSON_DIGEST (6/6 PASS incl. binding-use) / MEASURED_LIVE_UPGRADE_ROLLBACK records captured in evidence/slice-28/bundle.yaml and docs/ha-contract.md
     paths:
       - test/e2e/cluster_loss_drill_test.go
       - test/e2e/s3server/main.go
@@ -439,21 +487,23 @@ suites:
       - Docker
       - Kind
   - id: engine-ha-pitr-chaos
-    title: Companion Terzo Rust Engine HA, Partition Fencing, Scaling & PITR Chaos Suites (CHA-10)
+    title: Companion Terzo Rust Engine HA, Partition Fencing, Scaling, Binding Revocation & PITR Chaos Suites (CHA-10)
     type: fault_injection
     layer: L3_engine_aware
-    purpose: Run deterministic multi-node Rust engine fault-injection suites in ../terzo covering 3-node Raft sync + 4D Parquet streaming + Primary kill (< 3 s, RPO=0), deterministic PartitionFilter split-brain fencing + heal, zero-downtime Switchover, 2-Data + 1-Witness BestEffort degrade/rejoin, async divergence automatic Rewind + BaseSnapshot, inter-node mTLS, stateless Flight SQL RYOW + TLS Parallel DoGet + mid-query worker-kill failover, Standby-only DR archiving + total 3-PVC wipe PITR, Standby archiver crash failover, and compiled terzo CLI PITR subcommands.
-    proves: Deterministic engine-level Raft consensus, epoch fencing (0 split-brain), WAL CRC32C/SHA-256 integrity, 4D Parquet streaming/dedup, and PITR stop-point accuracy under repeatable lab fault injection (CHA-10).
-    does_not_prove: Kubernetes controller reconciliation, CRD CEL admission, or Pod/Service lifecycle behavior (covered by controller-envtest and ha-pitr-chaos-e2e).
-    command: cd ../terzo && cargo test -p terzo-ha --test ha_chaos --test phase7_5_pitr && cargo test -p terzo-flight --test ha_flight --test phase7_4_scaling && cargo test -p terzo-cli --test pitr_cli
+    purpose: Run deterministic multi-node Rust engine fault-injection and auth-revocation suites in ../terzo covering 3-node Raft sync + 4D Parquet streaming + Primary kill (< 3 s, RPO=0), deterministic PartitionFilter split-brain fencing + heal, zero-downtime Switchover, 2-Data + 1-Witness BestEffort degrade/rejoin, async divergence automatic Rewind + BaseSnapshot, inter-node mTLS, stateless Flight SQL RYOW + TLS Parallel DoGet + mid-query worker-kill failover, instant per-user session eviction on users.txt reload/rotation/narrowing (binding_revocation), Standby-only DR archiving + total 3-PVC wipe PITR, Standby archiver crash failover, and compiled terzo CLI PITR subcommands.
+    proves: Deterministic engine-level Raft consensus, epoch fencing (0 split-brain), instant per-user session revocation on reload, WAL CRC32C/SHA-256 integrity, 4D Parquet streaming/dedup, and PITR stop-point accuracy under repeatable lab fault injection (CHA-10).
+    does_not_prove: Kubernetes controller reconciliation, CRD CEL admission, or Pod/Service lifecycle behavior (covered by controller-envtest, service-binding-e2e, and ha-pitr-chaos-e2e).
+    command: cd ../terzo && cargo test -p terzo-ha --test ha_chaos --test phase7_5_pitr && cargo test -p terzo-flight --test ha_flight --test phase7_4_scaling --test binding_revocation && cargo test -p terzo-cli --test pitr_cli
     cadence: local
     required_for_claims:
       - terzo.ha
       - terzo.pitr
+      - terzo.delete-binding
     use_case_tree_node_refs:
       - terzo.ha
       - terzo.pitr
+      - terzo.delete-binding
     included_in_primary_command: false
-    evidence_output: Cargo test output across ha_chaos (6/6), phase7_5_pitr (2/2), ha_flight (1/1), phase7_4_scaling (3/3), and pitr_cli (1/1)
+    evidence_output: Cargo test output across ha_chaos (6/6), phase7_5_pitr (2/2), ha_flight (1/1), phase7_4_scaling (3/3), binding_revocation (1/1), and pitr_cli (1/1)
     prerequisites:
       - Companion ../terzo workspace and Rust toolchain

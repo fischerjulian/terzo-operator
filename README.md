@@ -36,14 +36,17 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
   Kubernetes Events.
 
 The local `v0.8.0-rc.1` release candidate covers single-instance lifecycle,
-stateless read replicas, PVC backup/restore, Shared-Nothing Raft HA (`UC-CHA`,
-3-Data & 2-Data + 1-Witness with hard Multi-AZ anti-affinity and zero-downtime
-Switchover rolling upgrades), elastic `darray` workers (`spec.workers`),
-optional Terzo Studio (`spec.studio`), and Standby-only off-cluster DR archiving
-& Point-in-Time Recovery (`UC-PITR`, including `DS-33` cluster-loss recovery
-verified across two disposable Kind clusters via `make test-e2e-cluster-loss`
-and 4-node Multi-AZ chaos E2E via `make test-e2e-ha`). Generated credentials and
-external CA certificate issuance remain out of scope. See
+first-class Service Binding (`TerzoBinding`, `UC-CSB` & `UC-DSB`, with live
+`make test-e2e-binding` and 6/6 live `service-round-trip` including
+`binding-use`), stateless read replicas, PVC backup/restore, Shared-Nothing
+Raft HA (`UC-CHA`, 3-Data & 2-Data + 1-Witness with hard Multi-AZ anti-affinity
+and zero-downtime Switchover rolling upgrades), elastic `darray` workers
+(`spec.workers`), optional Terzo Studio (`spec.studio`), and Standby-only
+off-cluster DR archiving & Point-in-Time Recovery (`UC-PITR`, including `DS-33`
+cluster-loss recovery verified across two disposable Kind clusters via
+`make test-e2e-cluster-loss` and 4-node Multi-AZ chaos E2E via
+`make test-e2e-ha`). External CA certificate issuance and scheduled recurring
+backups (`UC-SBK`) remain out of scope. See
 [the HA contract](docs/ha-contract.md) and
 [the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
 DataSmithOS capability boundary.
@@ -127,6 +130,51 @@ Pod readiness probe checks the Flight TCP listener; semantic database readiness
 is verified in `make test-e2e` and `make tryout-test` by executing a real Terzo
 query against the running workload.
 
+## Service binding
+
+`TerzoBinding` (`UC-CSB` / `UC-DSB`) provisions isolated, least-privilege
+per-consumer access to a ready `Terzo` instance and publishes a
+`servicebinding.io`-compatible consumer Secret (`status.binding.name`) only
+after verifying live Arrow Flight SQL TLS Handshake authentication:
+
+```yaml
+apiVersion: database.terzo.io/v1alpha1
+kind: TerzoBinding
+metadata:
+  name: app-writer
+  namespace: databases
+spec:
+  instanceName: city-mobility
+  role: read-write # read-only | read-write | database-admin
+  databases:
+    - appdb
+  accessModel: credential # or credential-reference (with credentialsSecretRef)
+  secretName: app-writer-binding
+  rotationGeneration: 1
+```
+
+Key guarantees:
+
+- **Least-privilege roles:** `read-only`, `read-write`, and `database-admin`
+  (explicitly blocking `files`, `all`, and wildcard `database-admin`).
+- **Two access models:** `credential` generates a unique per-binding principal
+  and Argon2id PHC hash (`m=19456,t=2,p=1`) composed into owned
+  `<instance>-managed-users` without mutating user-owned
+  `spec.usersSecretName`; `credential-reference` publishes
+  `credentialsSecretRef` without duplicating consumer passwords.
+- **`servicebinding.io` projection:** publishes `type`, `provider`, `host`,
+  `port`, `uri`, `ca.crt` (when Flight TLS is enabled), `username`/`password`
+  (for `credential`) or `credentialsSecretRef` (for `credential-reference`),
+  and separates `BackendGranted`, `Published`, and `Revoked` status conditions.
+- **In-place rotation & zero-restart instant revocation (`DSB-6`):** bumping
+  `spec.rotationGeneration` or deleting the `TerzoBinding` updates
+  `<instance>-managed-users` and bumps the live-Pod
+  `database.terzo.io/users-sync-hash` annotation (zero Pod restart). Terzo
+  reloads `users.txt` and immediately evicts active bearer sessions for the
+  rotated/deleted user; the finalizer (`database.terzo.io/binding-cleanup`)
+  verifies residual access is rejected before deleting the consumer Secret and
+  releasing the binding.
+
 ## Backup and restore
 
 `TerzoBackup` archives the instance data PVC (`data-<instanceName>-0`) to a
@@ -209,8 +257,8 @@ To upgrade or roll back the operator itself, run the target release's verified
 
 ## Uninstall
 
-Delete `Terzo`, `TerzoBackup`, and `TerzoRestore` instances before removing the
-operator installation:
+Delete `TerzoBinding`, `Terzo`, `TerzoBackup`, and `TerzoRestore` instances
+before removing the operator installation:
 
 ```sh
 kubectl delete -f dist/install.yaml
@@ -222,8 +270,9 @@ default, or `Delete` when explicitly configured).
 
 ## API behavior
 
-- `Terzo`, `TerzoBackup`, and `TerzoRestore` are namespaced and own all generated
-  Services, StatefulSets, and `batch/v1` Jobs.
+- `Terzo`, `TerzoBinding`, `TerzoBackup`, and `TerzoRestore` are namespaced and
+  own all generated Services, StatefulSets, managed/published Secrets, and
+  `batch/v1` Jobs.
 - Storage settings are immutable in `v1alpha1`; create a new instance to change them.
 - `spec.storage.retentionPolicy` controls the StatefulSet
   `persistentVolumeClaimRetentionPolicy.whenDeleted` behavior (`Retain` by
@@ -284,7 +333,7 @@ make verify-release TAG=v0.8.0-rc.1
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
 and `dist/image-pin.terzo-operator.txt` alongside schema-v3
 [release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-27/bundle.yaml](evidence/slice-27/bundle.yaml) (`make verify-release`
+[evidence/slice-28/bundle.yaml](evidence/slice-28/bundle.yaml) (`make verify-release`
 verifies schema version 3 via portable Go `hack/verify-release`, including
 `DS-33` `recovery.cluster_loss`, `DS-34` `beyond_data`/`consumer_changes` parity,
 all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline
@@ -292,9 +341,10 @@ all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline
 syntax and shebang, exact SHA-256 digests across all listed release assets
 including `evidence_ref`, fresh `kustomize build` parity for `dist/install.yaml`,
 and `kubectl apply --dry-run=client` when a cluster is reachable); they do not
-push an image, create a tag, or publish a release. GitHub Actions workflows are
-currently removed so all test and verification suites execute strictly locally
-until CI is re-enabled.
+push an image, create a tag, or publish a release. Per
+[docs/decision-log.md](docs/decision-log.md) (`DL-005`), GitHub Actions
+workflows are intentionally absent until at least 2027 so all test and
+verification suites execute strictly locally (`T0` venue).
 
 ## DataSmithOS
 

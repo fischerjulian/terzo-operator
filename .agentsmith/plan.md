@@ -304,5 +304,17 @@ slices:
   tag: null
   completed_at: '2026-12-03T08:19:00Z'
   barrier_reason: null
+- id: slice-28
+  title: First-Class Service Binding (TerzoBinding CRD for UC-CSB & UC-DSB), Instant
+    Per-User Revocation in Terzo, Zero-Restart Managed-Users Sync, Live Kind Binding
+    E2E & 6/6 Service Round-Trip PASS
+  status: done
+  handoff_id: slice-28__po-to-devctl
+  depends_on: slice-27
+  workspace_id: local-slice-28
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-03T11:30:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

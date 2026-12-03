@@ -68,6 +68,7 @@ func newUnitTestClient(t *testing.T) (client.Client, *runtime.Scheme) {
 			&databasev1alpha1.Terzo{},
 			&databasev1alpha1.TerzoBackup{},
 			&databasev1alpha1.TerzoRestore{},
+			&databasev1alpha1.TerzoBinding{},
 			&appsv1.StatefulSet{},
 			&appsv1.Deployment{},
 			&batchv1.Job{},
@@ -129,6 +130,8 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)
+	t.Run("TerzoServiceBindingLifecycle_UC_CSB_DSB", testUnitTerzoServiceBindingLifecycle)
+	t.Run("TerzoBindingVerifierAndRights", testUnitTerzoBindingVerifierAndRights)
 }
 
 func testUnitTerzoCreateAndSecretRotation(t *testing.T) {

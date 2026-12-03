@@ -30,9 +30,12 @@ summary: >
   evaluateMaintenanceOverride (internal/controller/maintenance_window.go:346)
   where a previously consumed generation-scoped override could silently match
   a subsequent secret rotation at the same metadata.generation;
-  (5) rebuilt local linux/arm64 ghcr.io/fischerjulian/terzo-operator:v0.8.0-rc.1
-  (sha256:2098ce7b189d7b49f84b9ada7cad54992ab3751ab36103a51e02d5bcf6420e96) and
-  regenerated dist/ assets;
+  (5) built and published multi-arch (linux/amd64 + linux/arm64)
+  ghcr.io/fischerjulian/terzo-operator:v0.8.0-rc.1
+  (sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4) and
+  ghcr.io/fischerjulian/terzo:v0.1.0 / :latest
+  (sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d) to
+  GHCR and regenerated dist/ assets;
   (6) proved UC-MWM live in Kind via make test-e2e-maintenance (1/1 PASS in
   141.31 s: closed-window deferral with unchanged Pod UID and Flight SQL TLS
   continuity, immediate audited security-override dispatch, non-disruptive
@@ -100,12 +103,12 @@ verification_command: >-
   DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-maintenance &&
   DOCKER_HOST=unix:///Users/jfischer/.colima/a8s-dsb/docker.sock make test-e2e-cluster-loss
 limitations_or_blockers:
-  - "Strictly local unsealed release candidate (v0.8.0-rc.1): no git push, git tag, container image push, or GitHub Release executed; multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOM, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
+  - "Unsealed pre-release (v0.8.0-rc.1): multi-arch linux/amd64 + linux/arm64 operator OCI index and linux/arm64 operand image are published to GHCR and GitHub Pre-Release v0.8.0-rc.1, while SPDX SBOM, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain unsealed under DL-005 local-only T0 execution (supply-chain-seal: gap)."
   - "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ are intentionally absent until at least 2027 (local-only T0 execution), so ci-liveness, canon-update-signal, M8, and M9 remain local-only omissions."
   - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update remain pending."
 lane: local
 source_ref: slice-30
-artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:2098ce7b189d7b49f84b9ada7cad54992ab3751ab36103a51e02d5bcf6420e96
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
 release_manifest_ref: release-manifest.yaml
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
@@ -158,8 +161,8 @@ installation:
     - name: terzo-operator
       depends_on: []
       owner: member
-      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:2098ce7b189d7b49f84b9ada7cad54992ab3751ab36103a51e02d5bcf6420e96
-      digest: sha256:2098ce7b189d7b49f84b9ada7cad54992ab3751ab36103a51e02d5bcf6420e96
+      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+      digest: sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
       install_step: "dist/lifecycle.sh install -> kubectl apply -f dist/install.yaml + rollout status + pod digest verify"
       readiness_ref: "local:make-test-e2e-cluster-loss:pod_uid=d45476cc-f241-4612-bd37-60ccb1cfa57a"
     - name: terzo

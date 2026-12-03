@@ -6,29 +6,30 @@ product:
 release:
   tag: v0.8.0-rc.1
   version: 0.8.0-rc.1
-  source_ref: e2251dacaffeb711b704c0880a153e521d827751
-  built_at: "2026-12-03T14:42:00Z"
+  source_ref: 7fc9d5761cbce821f26c94cb9ba174609c168d2f
+  built_at: "2026-12-03T07:35:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
-    digest: sha256:2098ce7b189d7b49f84b9ada7cad54992ab3751ab36103a51e02d5bcf6420e96
+    digest: sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt
     platform_digests:
-      linux/arm64: sha256:49b132ce22ba39bb08927340afdd9a81d272d4dff60668b0b1d6b994779e8abb
+      linux/amd64: sha256:df13ec2b6883a8d146854be357c29aea28057a7bf21919b4918fdbedf0b01587
+      linux/arm64: sha256:1564b5f98d888b658ecf7e8202f8ddc7c26f006740df11b9d484a6a03bcaa8fc
   - kind: image-pin
     ref: image-pin.terzo-operator.txt
-    digest: sha256:87d1301b0e6b6736ea9100c673e802f07f5774443a0a1039b9ead9bf7beeac87
+    digest: sha256:e186628fbf0643bb47060d3d2b0b4d46e4eef710c9ec98b8d28debb0d823258a
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt.sigstore.json
   - kind: install-manifest
     ref: install.yaml
-    digest: sha256:2dcd872b005bb02126ef7495ccd3611f23ca6f2a6d247433c536b8c8a440fff2
+    digest: sha256:c37ef7a344ae586f1e6ec6a990c9043ac72d08df7bca138b3b78d4a4664ab0a7
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
@@ -42,7 +43,7 @@ artifacts:
       bundle_ref: lifecycle.sh.sigstore.json
   - kind: evidence
     ref: evidence-bundle.yaml
-    digest: sha256:5c36ceadf0b9b3cb72c09645d90cbd9a4f3b5f3a16b94b5dfb9a7a3581565e9b
+    digest: sha256:931506043fefd3d66602fddc6159391d3ee1322459b82478e3be7b61cd05d4dc
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
@@ -160,7 +161,7 @@ pipeline_stages:
 known_limitations:
   - "host tool: openssl 1.1"
   - "Single-instance StatefulSet rolling updates and rollbacks briefly restart the standalone Terzo Pod while preserving data-<name>-0; HA clusters (spec.highAvailability.enabled=true) perform zero-downtime OnDelete Switchover rolling upgrades across Standbys before draining and switching the Primary."
-  - "Local unsealed release candidate scope (DL-005 local-only T0 execution): artifacts[kind=image] and components[name=terzo] were built locally on linux/arm64 in Colima (platform_digests records linux/arm64) from the slice-30 working tree; multi-arch linux/amd64 + linux/arm64 OCI index builds, SPDX SBOMs, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
+  - "Unsealed pre-release scope (DL-005 local-only T0 execution): multi-arch linux/amd64 + linux/arm64 artifacts[kind=image] and linux/arm64 components[name=terzo] are published to GHCR and GitHub Pre-Release v0.8.0-rc.1; SPDX SBOMs, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
   - "External CA certificate issuance, multi-site DR orchestration (UC-DR), and fork/clone/migration (UC-FCM) remain out of scope for v0.8.0-rc.1."
 notes:
   - "Conforms to DataSmithOS v0.123.0 release-manifest schema version 3 (DS-29..DS-35, DS-37, DS-38). dist/lifecycle.sh uses POSIX sh, kubectl, and cosign plus declared host tool openssl 1.1+ for ephemeral service-round-trip TLS certificates."

@@ -552,6 +552,26 @@ spec:
                 - message: storage is immutable in v1alpha1; create a new Terzo instance
                     to change it
                   rule: self == oldSelf
+              streaming:
+                description: |-
+                  Streaming configures optional real-time spatio-temporal streaming resource
+                  budgets and rolling compaction flags passed to Terzo server Pods.
+                properties:
+                  compactInterval:
+                    description: |-
+                      CompactInterval configures the background Tier-1 -> Tier-2 rolling 4D
+                      Parquet compaction sweep interval (`--stream-compact-interval`), expressed
+                      as a duration ("5s", "500ms", "1m") or positive integer milliseconds ("5000").
+                    pattern: ^[0-9]+(ms|s|m|h)?$
+                    type: string
+                  tier0MaxMB:
+                    description: |-
+                      Tier0MaxMB configures the soft Tier-0 in-memory frontline/assembler RAM
+                      budget in MiB (`--stream-tier0-max-mb`). 0 leaves Tier 0 unbounded.
+                    format: int32
+                    minimum: 0
+                    type: integer
+                type: object
               studio:
                 description: |-
                   Studio configures an optional standalone Terzo Studio browser workbench

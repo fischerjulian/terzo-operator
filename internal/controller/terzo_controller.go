@@ -288,6 +288,10 @@ func (r *TerzoReconciler) checkPrerequisites(ctx context.Context, key types.Name
 		res, err := r.blockPrerequisite(ctx, key, instance, studioErr)
 		return "", res, err
 	}
+	if streamErr := validateStreamingSpec(instance); streamErr != "" {
+		res, err := r.blockPrerequisite(ctx, key, instance, streamErr)
+		return "", res, err
+	}
 	if mwmErr := validateMaintenanceWindowSpec(instance.Spec.MaintenanceWindow); mwmErr != nil {
 		res, err := r.blockPrerequisiteWithReason(ctx, key, instance, reasonInvalidMaintenanceWindow, mwmErr.Error())
 		return "", res, err
@@ -705,6 +709,7 @@ func (r *TerzoReconciler) desiredStatefulSet(instance *databasev1alpha1.Terzo, s
 		}
 		args = appendWorkerClientFlags(instance, args)
 		args = appendArchiveFlags(instance, args)
+		args = appendStreamingFlags(instance, args)
 		readinessProbe = tcpProbe(flightPort, 5, 5)
 		livenessProbe = tcpProbe(flightPort, 15, 10)
 	}

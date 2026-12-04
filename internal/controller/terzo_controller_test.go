@@ -1568,6 +1568,37 @@ var _ = Describe("Terzo Controller", func() {
 
 		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
 	})
+
+	It("passes spec.streaming flags through to standalone and HA StatefulSets (Plan 0005 / Phase 8.6)", func() {
+		ctx := context.Background()
+		key := types.NamespacedName{Name: "envtest-streaming", Namespace: testNamespace}
+		tier0MB := int32(768)
+
+		instance := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				Streaming: &databasev1alpha1.TerzoStreamingSpec{
+					Tier0MaxMB:      &tier0MB,
+					CompactInterval: "3s",
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, instance)).To(Succeed())
+
+		reconciler := &TerzoReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.Containers[0].Args).To(ContainElements(
+			"--stream-tier0-max-mb", "768",
+			"--stream-compact-interval", "3s",
+		))
+
+		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {

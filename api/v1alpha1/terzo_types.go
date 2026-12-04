@@ -476,6 +476,24 @@ type TerzoStudioSpec struct {
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 }
 
+// TerzoStreamingSpec configures optional real-time spatio-temporal streaming
+// memory budgets and Tier-1 -> Tier-2 rolling 4D compaction cadence passed to
+// Terzo server Pods (`--stream-tier0-max-mb`, `--stream-compact-interval`).
+type TerzoStreamingSpec struct {
+	// Tier0MaxMB configures the soft Tier-0 in-memory frontline/assembler RAM
+	// budget in MiB (`--stream-tier0-max-mb`). 0 leaves Tier 0 unbounded.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Tier0MaxMB *int32 `json:"tier0MaxMB,omitempty"`
+
+	// CompactInterval configures the background Tier-1 -> Tier-2 rolling 4D
+	// Parquet compaction sweep interval (`--stream-compact-interval`), expressed
+	// as a duration ("5s", "500ms", "1m") or positive integer milliseconds ("5000").
+	// +kubebuilder:validation:Pattern=`^[0-9]+(ms|s|m|h)?$`
+	// +optional
+	CompactInterval string `json:"compactInterval,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -553,6 +571,11 @@ type TerzoSpec struct {
 	// Deployment and Service connecting over Arrow Flight SQL.
 	// +optional
 	Studio *TerzoStudioSpec `json:"studio,omitempty"`
+
+	// Streaming configures optional real-time spatio-temporal streaming resource
+	// budgets and rolling compaction flags passed to Terzo server Pods.
+	// +optional
+	Streaming *TerzoStreamingSpec `json:"streaming,omitempty"`
 
 	// MaintenanceWindow declares an optional time-zone-aware maintenance window
 	// deferring non-emergency disruptive rollouts and coordinating with scheduled

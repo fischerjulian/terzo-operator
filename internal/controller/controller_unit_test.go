@@ -128,6 +128,7 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoElasticWorkersPool", testUnitTerzoElasticWorkers)
 	t.Run("TerzoDRArchiveAndPITR_UC_PITR", testUnitTerzoDRArchiveAndPITR)
 	t.Run("TerzoStudioLifecycleAndSecurity", testUnitTerzoStudioLifecycleAndSecurity)
+	t.Run("TerzoStreamingFlagsAndValidation", testUnitTerzoStreamingFlagsAndValidation)
 	t.Run("TerzoBackupAndDeleteWithRestoreGuard_UC_DBK", testUnitTerzoBackupAndDeleteGuard)
 	t.Run("TerzoBackupFailureAndCleanupEdgeCases", testUnitTerzoBackupFailureAndCleanupEdgeCases)
 	t.Run("TerzoRestoreLifecycle_UC_RST", testUnitTerzoRestoreLifecycle)

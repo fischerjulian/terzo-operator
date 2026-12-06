@@ -1,0 +1,24 @@
+apiVersion: database.terzo.io/v1alpha1
+kind: Terzo
+metadata:
+  labels:
+    app.kubernetes.io/name: terzo-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: terzo-branch-fork
+spec:
+  image: ghcr.io/fischerjulian/terzo@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  imagePullPolicy: IfNotPresent
+  usersSecretName: terzo-users
+  tlsSecretName: terzo-tls
+  storage:
+    size: 10Gi
+    retentionPolicy: Retain
+  bootstrapFrom:
+    mode: branch-fork
+    posture: side-by-side
+    transferPath: backup-pvc
+    sourceInstanceName: terzo-sample
+    backupName: terzo-sample-backup
+    sourceRetentionPolicy: retain
+    initiatedBy: platform-team
+    reason: isolated-staging-branch

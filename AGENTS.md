@@ -5,7 +5,7 @@ owner: product-team-uno / devctl
 maturity: Draft
 applies_to_version: v0.8.0-rc.1
 applies_to_canon_version: v0.123.0
-last_reviewed: "2026-12-03"
+last_reviewed: "2026-12-06"
 engagement_mode: brownfield
 autonomy_mode: assisted
 size_budget_bytes: 32768
@@ -49,11 +49,15 @@ tag creation, and release publication require human approval per action.
 - `cmd/`: controller-manager entry point.
 - `config/`: kustomize install source. `config/crd/bases/` and
   `config/rbac/role.yaml` are generated; never hand-edit them.
-- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`), live `UC-CSB`/`UC-DSB` Service Binding E2E (`make test-e2e-binding`), live `UC-SBK` Scheduled Backup E2E (`make test-e2e-scheduled-backup`), live `UC-MWM` Maintenance Window E2E (`make test-e2e-maintenance`), 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`), and two-cluster `DS-33` cluster-loss recovery drill (`make test-e2e-cluster-loss`).
+- `test/e2e/`: isolated Kind lifecycle smoke (`make test-e2e`), live `UC-CSB`/`UC-DSB` Service Binding E2E (`make test-e2e-binding`), live `UC-SBK` Scheduled Backup E2E (`make test-e2e-scheduled-backup`), live `UC-MWM` Maintenance Window E2E (`make test-e2e-maintenance`), live `UC-DR` & `DS-24` Disaster Recovery E2E (`make test-e2e-dr`), live `UC-FCM` Fork/Clone/Migration E2E (`make test-e2e-clone`), 4-node Multi-AZ HA, network-partition, worker-node power-loss & live S3 PITR E2E (`make test-e2e-ha`), and two-cluster `DS-33` cluster-loss recovery drill (`make test-e2e-cluster-loss`).
 - `tryout/`: disposable local sandbox, not a supported production environment.
 - `.datasmith/`: use-case tree (`.datasmith/use-case-tree.yaml`), test manifest
-  (`.datasmith/test-manifest.yaml`), and DataSmithOS layout declaration
-  (`.datasmith/repo-layout.yaml` and `.datasmith/layout.yaml`).
+  (`.datasmith/test-manifest.yaml`), upstream dependency inventory & event ledger
+  (`.datasmith/dependency-inventory.yaml`, `.datasmith/upstream-events.yaml`), and
+  DataSmithOS layout declaration (`.datasmith/repo-layout.yaml` and `.datasmith/layout.yaml`).
+- `hack/`: portable zero-dep Go release verifier (`hack/verify-release`), `UC-URR`
+  upstream inventory/ledger checker (`hack/upstream-watch`), and pure-Go SPDX-2.3
+  SBOM generator (`hack/gen-sbom`).
 - `docs/`: architecture, HA behavior contract (`docs/ha-contract.md`), API, test guidance, and compliance records
   (`docs/compliance/records/`).
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
@@ -87,7 +91,7 @@ Generated/read-only paths are `config/crd/bases/`, `config/rbac/role.yaml`,
 
 Safe unattended commands include `make build`, `make test`, `make test-unit`,
 `make test-lifecycle`, `make lint`, `make vet`, `make generate`, `make manifests`,
-`make verify-generated`, and `make verify-pin-integrity`.
+`make upstream-check`, `make sbom`, `make verify-generated`, and `make verify-pin-integrity`.
 Dependency upgrades, CRD compatibility changes, `make bundle`, and any RBAC or
 network-policy widening require review. Do not push images, create tags,
 publish releases, or mutate a non-tryout cluster without explicit approval.
@@ -117,6 +121,9 @@ Run the cheapest relevant checks first:
 | Live Service Binding E2E (`UC-CSB`/`UC-DSB`) | `make test-e2e-binding` |
 | Live Scheduled Backup E2E (`UC-SBK`) | `make test-e2e-scheduled-backup` |
 | Live Maintenance Window E2E (`UC-MWM`) | `make test-e2e-maintenance` |
+| Live Disaster Recovery & `DS-24` E2E (`UC-DR`) | `make test-e2e-dr` |
+| Live Fork/Clone/Migration E2E (`UC-FCM`) | `make test-e2e-clone` |
+| Upstream inventory/ledger & SPDX-2.3 SBOM (`UC-URR`) | `make upstream-check && make sbom` |
 | Multi-AZ HA, Chaos & S3 PITR E2E | `make test-e2e-ha` |
 | Two-Cluster DS-33 Recovery Drill | `make test-e2e-cluster-loss` |
 | Disposable cluster smoke | `make tryout-up && make tryout-test` |
@@ -163,9 +170,9 @@ be digest-pinned in the rendered install artifact.
 - Writing `.status` without `retry.RetryOnConflict`.
 - Returning success while an internal timer is the only future wake-up source.
 - Reading or logging Secret values beyond the prerequisite key check and `TerzoBinding` managed-users composition (never log passwords, hashes, or connection strings).
-- Claiming any capability (`UC-DR`, `UC-FCM`,
-  external CA issuance, or a published image) when the
-  use-case tree says the capability is deferred or partial.
+- Claiming any capability (external CA issuance, live zero-downtime CDC
+  migration, hosted Cosign/SLSA sealing, or cross-region DNS/bucket replication)
+  when the use-case tree says the capability is out of scope or platform-managed.
 
 ## 8. Try-it sandbox pointer
 

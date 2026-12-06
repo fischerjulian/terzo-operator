@@ -340,5 +340,42 @@ slices:
   tag: null
   completed_at: '2026-12-03T14:40:00Z'
   barrier_reason: null
+- id: slice-31
+  title: Declarative Disaster Recovery (Terzo.spec.disasterRecovery for UC-DR DR-1..DR-9),
+    DS-24 Lifecycle Policy Defaults Waiver Closure (DL-001..DL-004), Streaming Flag
+    Closure & Live Kind DR/DS-24 E2E
+  status: done
+  handoff_id: slice-31__po-to-devctl
+  depends_on: slice-30
+  workspace_id: local-slice-31
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-06T00:57:00Z'
+  barrier_reason: null
+- id: slice-32
+  title: First-Class Fork, Clone & Migration (Terzo.spec.bootstrapFrom for UC-FCM
+    FCM-1..FCM-9), Compatibility Guards, Idempotent InitContainer Materialization,
+    Approved Cutover Source Suspension & Live Kind Clone/Migration E2E
+  status: done
+  handoff_id: slice-32__po-to-devctl
+  depends_on: slice-31
+  workspace_id: local-slice-32
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-06T01:20:00Z'
+  barrier_reason: null
+- id: slice-33
+  title: Upstream Release Response (UC-URR URR-1..URR-15 Dependency Inventory, Event
+    Ledger & Portable Go hack/upstream-watch), Pure-Go Deterministic SPDX-2.3 SBOM
+    (hack/gen-sbom -> dist/sbom.spdx.json), Release-Verifier SBOM Enforcement &
+    Committed-Tree DataSmithOS v0.123.0 Conformance Re-Review
+  status: done
+  handoff_id: slice-33__po-to-devctl
+  depends_on: slice-32
+  workspace_id: local-slice-33
+  change_kind: feature
+  tag: null
+  completed_at: '2026-12-06T01:40:00Z'
+  barrier_reason: null
 ---
 # Mission Plan

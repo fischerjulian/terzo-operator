@@ -1,6 +1,8 @@
 ## Append samples of your project ##
 resources:
 - database_v1alpha1_terzo.yaml
+- database_v1alpha1_terzo_clone.yaml
+- database_v1alpha1_terzo_dr.yaml
 - database_v1alpha1_terzo_maintenance.yaml
 - database_v1alpha1_terzobinding.yaml
 - database_v1alpha1_terzobackup.yaml

@@ -72,7 +72,7 @@ func seedUnitDRArchiveHAInstance(
 ) (types.NamespacedName, *corev1.Secret) {
 	t.Helper()
 	s3Secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "dr-s3-creds", Namespace: unitNamespace, UID: "uid-dr-s3"},
+		ObjectMeta: metav1.ObjectMeta{Name: testDRS3Creds, Namespace: unitNamespace, UID: "uid-dr-s3"},
 		Data:       map[string][]byte{unitAWSAccessKeyID: []byte("ak"), unitAWSSecretAccessKey: []byte("sk")},
 	}
 	mustNoErr(t, cl.Create(ctx, s3Secret))
@@ -94,7 +94,7 @@ func seedUnitDRArchiveHAInstance(
 				ArchiveStore: &databasev1alpha1.TerzoObjectStoreSpec{
 					URL:                   unitDRArchiveURL,
 					Endpoint:              unitMinioEndpoint,
-					Region:                "eu-central-1",
+					Region:                testDRRegion,
 					CredentialsSecretName: s3Secret.Name,
 					AllowHTTP:             true,
 				},

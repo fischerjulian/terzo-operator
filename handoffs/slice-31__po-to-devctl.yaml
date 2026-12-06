@@ -1,0 +1,57 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, Disaster Recovery (UC-DR: DR-1..DR-9) remained
+  deferred/absent and four DS-24 Lifecycle Policy Defaults waivers
+  (DL-001..DL-004: deletionProtection, mutable storage.retentionPolicy,
+  RetainedPVCExists refusal / adoptExistingPVC, and operator-overridable
+  10-minute CleanupStuck warning thresholds on Terzo and TerzoBackup) remained
+  open in docs/decision-log.md. In addition, the streaming configuration fields
+  landed in commit d0a6316 (spec.streaming) required formal slice evidence
+  closure.
+execution_goal: >
+  Extend Terzo.spec.disasterRecovery / status.disasterRecovery and DS-24 fields
+  on Terzo and TerzoBackup with zero new CRDs, zero RBAC widening (zero diff in
+  config/rbac/role.yaml), and zero new external Go dependencies; implement
+  DR-1..DR-9 validation, emergency Secret checks, live archive RPO lag & Job RTO
+  tracking, drill cadence evaluation, non-disruptive rehearsal Jobs into
+  EmptyDir /tmp/dr-rehearsal, suspend-gated cutover Jobs into data-<name>-0,
+  honest residualRisks, and all four DS-24 lifecycle controls (DL-001..DL-004);
+  and prove both DS-24 and UC-DR live in Kind via make test-e2e-dr on
+  terzo-bench under DL-005 local-only T0 execution.
+value_or_priority_signal: >
+  Closes all four remaining DS-24 waivers (DL-001..DL-004) and promotes UC-DR
+  from deferred/absent to in_scope/usable with live measured rehearsal and
+  cutover RTOs, removing silent retained-PVC re-binding and accidental-delete
+  risks while making catastrophe recovery posture observable and drillable.
+acceptance_intent: >
+  make fmt-check vet lint security vulncheck check-coverage test-controller
+  test-race verify-generated build pass with zero issues and zero RBAC diff;
+  live Kind make test-e2e-dr passes proving DL-001..DL-004 against real
+  kube-apiserver CEL and Flight SQL TLS plus live UC-DR rehearsal (zero primary
+  Pod restart) and suspend-gated cutover recovery of DRMarker=9001 with zero
+  leftover Kind clusters; evidence/slice-31/bundle.yaml closes slice-31 with
+  verdict: PASS.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create or re-enable .github/workflows/ before 2027.
+  - Zero new CRDs, zero RBAC widening, zero new external Go dependencies.
+  - Do not push commits/images, create git tags, or publish GitHub Releases without approval.
+sequencing_constraints:
+  - Execute builds and live Kind E2E on terzo-bench (10.10.0.240) and clean up all disposable Kind clusters.
+use_case_tree_node_refs:
+  - terzo.disaster-recovery
+  - terzo.delete
+  - terzo.update
+  - terzo.create
+  - terzo.health
+context_refs:
+  - api/v1alpha1/terzo_types.go
+  - api/v1alpha1/terzobackup_types.go
+  - internal/controller/lifecycle_policy.go
+  - internal/controller/dr_reconcile.go
+  - internal/controller/dr_ds24_unit_test.go
+  - test/e2e/dr_e2e_test.go
+  - docs/decision-log.md
+  - docs/architecture.md
+escalation_triggers:
+  - Escalate before any git push, image push, tag creation, or RBAC widening.
+autonomy_mode: assisted
+engagement_mode: brownfield

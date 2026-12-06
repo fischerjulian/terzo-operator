@@ -82,6 +82,14 @@ type TerzoBackupSpec struct {
 	// +kubebuilder:validation:MaxLength=64
 	// +optional
 	DatabaseName string `json:"databaseName,omitempty"`
+
+	// StuckCleanupWarningSeconds overrides the elapsed deletion duration in seconds
+	// after which an incomplete backup cleanup emits a CleanupStuck Warning event
+	// and condition without ever dropping finalizers early (DS-24 Entry 8; default 600s = 10m).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default:=600
+	// +optional
+	StuckCleanupWarningSeconds *int32 `json:"stuckCleanupWarningSeconds,omitempty"`
 }
 
 // TerzoBackupStatus defines the observed state of TerzoBackup.
@@ -102,6 +110,10 @@ type TerzoBackupStatus struct {
 
 	// CompletedAt records when the backup Job completed.
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
+
+	// EffectiveStuckCleanupWarningSeconds records the active stuck-cleanup warning
+	// threshold in seconds (DS-24 Entry 8; default 600).
+	EffectiveStuckCleanupWarningSeconds int32 `json:"effectiveStuckCleanupWarningSeconds,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -39,6 +39,10 @@ const (
 	flagBaseBackupIntervalSecs  = "--base-backup-interval-secs"
 	flagArchiveRetentionBackups = "--archive-retention-backups"
 	flagArchiveAllowPrimary     = "--archive-allow-primary"
+	flagTargetTime              = "--target-time"
+	flagTargetLSN               = "--target-lsn"
+	flagTargetLatest            = "--target-latest"
+	recoveryPointLatest         = "latest"
 	reasonInstanceNotSuspended  = "InstanceNotSuspended"
 )
 
@@ -261,16 +265,16 @@ func parsePITRTarget(pitr *databasev1alpha1.TerzoPointInTimeSpec) (string, []str
 		if _, err := time.Parse(time.RFC3339Nano, pitr.TargetTime); err != nil {
 			return "", nil, fmt.Errorf("spec.pointInTime.targetTime %q is not a valid RFC 3339 timestamp: %w", pitr.TargetTime, err)
 		}
-		return "time=" + pitr.TargetTime, []string{"--target-time", pitr.TargetTime}, nil
+		return "time=" + pitr.TargetTime, []string{flagTargetTime, pitr.TargetTime}, nil
 	}
 	if pitr.TargetLSN != nil {
 		if *pitr.TargetLSN < 1 {
 			return "", nil, fmt.Errorf("spec.pointInTime.targetLsn must be >= 1")
 		}
 		lsnStr := strconv.FormatInt(*pitr.TargetLSN, 10)
-		return "lsn=" + lsnStr, []string{"--target-lsn", lsnStr}, nil
+		return "lsn=" + lsnStr, []string{flagTargetLSN, lsnStr}, nil
 	}
-	return "latest", []string{"--target-latest"}, nil
+	return recoveryPointLatest, []string{flagTargetLatest}, nil
 }
 
 func validatePITRRestorePrerequisites(
@@ -429,7 +433,7 @@ func buildRestrictedObjectStoreJob(
 	}
 
 	return &batchv1.Job{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: apiVersionBatchV1, Kind: kindJob},
 		ObjectMeta: metav1.ObjectMeta{Name: jobName, Namespace: namespace, Labels: labels},
 		Spec: batchv1.JobSpec{
 			BackoffLimit: &backoffLimit,

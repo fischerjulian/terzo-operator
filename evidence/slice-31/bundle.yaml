@@ -1,0 +1,140 @@
+summary: >
+  Completed Slice 31 (Declarative Disaster Recovery UC-DR DR-1..DR-9, full
+  DS-24 Lifecycle Policy Defaults Waiver Closure DL-001..DL-004, and formal
+  evidence closure for spec.streaming from commit d0a6316):
+  (1) closed all four historical v1alpha1 DS-24 waivers in api/v1alpha1/terzo_types.go,
+  api/v1alpha1/terzobackup_types.go, and internal/controller/lifecycle_policy.go
+  with zero new CRDs, zero RBAC widening (zero diff in config/rbac/role.yaml),
+  and zero new external Go dependencies: DL-001 spec.deletionProtection /
+  status.deletionProtection + database.terzo.io/deletion-protection finalizer,
+  DL-002 updated CEL XValidation keeping storage.size and storage.storageClassName
+  immutable while allowing storage.retentionPolicy (Retain <-> Delete) and
+  adoptExistingPVC mutation at any time (status.effectiveRetentionPolicy),
+  DL-003 checkRetainedPVCGuard visibly refusing silent binding of retained
+  data-<name>-0 PVCs (Phase=Degraded, Reason=RetainedPVCExists) unless
+  spec.storage.adoptExistingPVC=true is declared, and DL-004 operator-overridable
+  stuckCleanupWarningSeconds (default 600s = 10m) emitting CleanupStuck
+  condition + Warning event on both Terzo and TerzoBackup without ever dropping
+  finalizers because time elapsed;
+  (2) implemented UC-DR (DR-1..DR-9) via Terzo.spec.disasterRecovery /
+  status.disasterRecovery and internal/controller/dr_reconcile.go: catastrophe
+  scope & distinct primary/secondary site validation (DR-1/DR-2), emergency
+  Secret inventory verification and Secret-watch reconciliation (DR-3),
+  non-disruptive failover.mode=rehearsal Jobs into ephemeral EmptyDir
+  /tmp/dr-rehearsal without mounting live PVCs (DR-4/DR-8), suspend-gated
+  failover.mode=cutover Jobs reconstructing data-<name>-0 from the surviving
+  off-cluster archive (DR-5/DR-6), live archive RPO lag & measured Job RTO
+  tracking (DR-7), drillCadence evaluation (not-drilled/current/overdue/failed;
+  DR-8), DisasterRecoveryReady & RPOHealthy conditions, failure-escalation
+  guidance, and honest residualRisks (DR-9);
+  (3) formally verified and closed spec.streaming (--stream-tier0-max-mb,
+  --stream-compact-interval, commit d0a6316) in unit, envtest, and build gates;
+  (4) caught and fixed a real POSIX shell argument-shift bug in
+  desiredDRFailoverJob (rehearsal mode missing `shift 2` before `"$@"`) prior
+  to live execution; and
+  (5) proved both DS-24 and UC-DR live in a disposable Kind cluster on
+  terzo-bench via make test-e2e-dr (2/2 PASS in 205.06 s).
+changed_artifacts:
+  - Makefile
+  - api/v1alpha1/terzo_types.go
+  - api/v1alpha1/terzobackup_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/bases/database.terzo.io_terzoes.yaml
+  - config/crd/bases/database.terzo.io_terzobackups.yaml
+  - config/samples/database_v1alpha1_terzo_dr.yaml
+  - config/samples/kustomization.yaml
+  - internal/controller/lifecycle_policy.go
+  - internal/controller/dr_reconcile.go
+  - internal/controller/terzo_controller.go
+  - internal/controller/terzobackup_controller.go
+  - internal/controller/controller_unit_test.go
+  - internal/controller/dr_ds24_unit_test.go
+  - internal/controller/terzo_controller_test.go
+  - test/e2e/dr_e2e_test.go
+  - test/e2e/ha_pitr_e2e_test.go
+  - docs/decision-log.md
+  - docs/architecture.md
+  - handoffs/slice-31__po-to-devctl.yaml
+  - evidence/slice-31/bundle.yaml
+verification_result: >
+  PASS on terzo-bench (16-vCPU Ryzen 9 5950X, Go 1.26.11, Kind v0.27.0,
+  Kubernetes v1.33.1 / envtest v1.37.0): fmt-check, vet, golangci-lint (0 issues),
+  gosec (0 issues across 28 files / 12,243 lines), govulncheck (0 reachable
+  vulnerabilities), unit suite with -race (22/22 PASS, 87.3% statement coverage),
+  envtest Kubernetes 1.37 suite (18/18 PASS, 87.4% coverage), full repo -race,
+  verify-generated (zero RBAC diff in config/rbac/role.yaml), build, and live
+  Kind E2E make test-e2e-dr (2/2 PASS in 205.06 s:
+  MEASURED_DS24_LIFECYCLE_POLICY=PASS dl001=blocked_then_cleared
+  dl002=mutable_retention dl003=refused_then_adopted sentinel=4242;
+  MEASURED_UC_DR_LIVE=PASS rehearsal_rto_s=3 cutover_rto_s=2
+  primary_pod_preserved=true recovered_marker=9001; zero lingering Kind clusters).
+verification_command: >-
+  make fmt-check vet lint security vulncheck check-coverage test-controller
+  test-race verify-generated build && make test-e2e-dr
+limitations_or_blockers:
+  - "Cross-region DNS/ingress consumer cutover and multi-region object-store bucket replication durability remain platform-managed and are explicitly disclosed in status.disasterRecovery.residualRisks."
+  - "Executed strictly locally on T0 host terzo-bench per docs/decision-log.md (DL-005); no GitHub Actions workflows created."
+lane: local
+source_ref: slice-31
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-31__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.disaster-recovery
+  - terzo.delete
+  - terzo.update
+  - terzo.create
+  - terzo.health
+use_case_tree_freshness: "UC-DR promoted to in_scope/usable and DS-24 waivers DL-001..DL-004 closed on 2026-12-06"
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - dr-ds24-e2e
+adversarial_probes:
+  - family: ds24-lifecycle-policy-defaults-live-cel-and-pvc-guard
+    command: "make test-e2e-dr (Spec 1)"
+    observed: "Live Kind E2E proved kube-apiserver CEL rejected storage.size mutation while permitting storage.retentionPolicy Retain<->Delete; deletionProtection=true held finalizer database.terzo.io/deletion-protection with Degraded(Reason=DeletionProtected) until cleared; recreating ds24-guard over retained data-ds24-guard-0 was refused with Phase=Degraded (Reason=RetainedPVCExists) until adoptExistingPVC=true restored Ready and read GuardSentinel==4242 over Flight SQL TLS."
+    result: pass
+  - family: uc-dr-rehearsal-and-suspend-gated-cutover
+    command: "make test-e2e-dr (Spec 2)"
+    observed: "Non-disruptive rehearsal Job verified DRDB from in-cluster S3 in 3s (FailoverPhase=Verified, drillStatus=current, primary Pod UID unchanged); triggering cutover while dr-standby was running held in Validating (refusing live PVC overwrite); suspending dr-standby ran dr-cutover in 2s (CutoverReady), and unsuspending served DRMarker==9001 over Flight SQL TLS."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "terzo-bench: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make security (gosec 0 issues, 28 files)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vulncheck (0 vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-unit (22/22 PASS, 87.3%)"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller (18/18 PASS, 87.4%)"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-race"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-dr (2/2 PASS in 205.06s)"
+code_analysis_findings:
+  - location: internal/controller/dr_reconcile.go:257
+    category: correctness
+    description: "Rehearsal Job POSIX shell script originally referenced `$1`, `$2`, and `\"$@\"` without `shift 2`, which would have duplicated archiveStore.URL and dbUpper as stray positional args to `terzo restore-pitr`. Fixed by capturing `store=\"$1\"; db=\"$2\"; shift 2` before expanding `\"$@\"`."
+    disposition: fixed

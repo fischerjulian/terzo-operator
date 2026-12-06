@@ -11,9 +11,9 @@ service:
   owning_team: product-team-uno
   service_class: development
 review_state:
-  last_reviewed_at: "2026-12-03"
+  last_reviewed_at: "2026-12-06"
   last_reviewed_by: po
-  review_reason: slice-29-scheduled-backup-uc-sbk
+  review_reason: slice-33-dr-fcm-urr-ds24-sbom
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.8.0-rc.1
@@ -24,20 +24,26 @@ use_cases:
       path: use-cases/standard/create-service-instance.md
     title: Create a Terzo service instance
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: A user requests one durable Terzo server with stable client endpoints.
     service_design: >
-      A namespaced Terzo CR resolves into owned Services, a single-replica
-      StatefulSet, a PVC template, optional authentication/TLS mounts, and
-      lifecycle conditions, with semantic database readiness verified by a real
-      Terzo query in test/e2e and tryout.
+      A namespaced Terzo CR resolves into owned Services, a single-replica or HA
+      StatefulSet, a PVC template, optional authentication/TLS mounts, explicit
+      DS-24 retained-PVC refusal/adoption (Reason=RetainedPVCExists /
+      spec.storage.adoptExistingPVC), and lifecycle conditions, with semantic
+      database readiness verified live by real Arrow Flight SQL TLS queries in
+      test/e2e, tryout, 6/6 live SRT, and Multi-AZ / DR / Clone E2E suites.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
+      - internal/controller/lifecycle_policy.go
     evidence_refs:
       - internal/controller/controller_unit_test.go
+      - internal/controller/dr_ds24_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+      - test/e2e/dr_e2e_test.go
+      - test/e2e/cluster_loss_drill_test.go
       - tryout/tryout-test.sh
     children:
       - id: terzo.create.prerequisites
@@ -79,7 +85,7 @@ use_cases:
       path: use-cases/standard/observe-reconcile-instance.md
     title: Observe and reconcile a Terzo instance
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Repeated reconciles must converge without duplicate children or stale optimistic status.
     service_design: >
       Deterministic names, owner references, server-side apply, owned-resource
@@ -99,52 +105,69 @@ use_cases:
       path: use-cases/standard/update-service-instance.md
     title: Update a Terzo instance
     applicability: in_scope
-    realization_status: usable
-    meaning: Image, resource, port, TLS, authentication, and suspension changes should roll out safely.
+    realization_status: strong
+    meaning: Image, resource, port, TLS, authentication, storage retention, and suspension changes roll out safely with live HA switchover, maintenance gating, and DS-32 rollback proof.
     service_design: >
-      Mutable spec fields (image, suspended, resources, ports, Service type, and
-      authentication/TLS Secret references) reconcile into the StatefulSet and
-      Services. Metadata-only SHA-256 digests computed over secret.Name,
-      secret.UID, and secret.ResourceVersion after validating non-empty required
-      keys (users.txt, tls.crt, tls.key) without hashing secret.Data bytes
-      (database.terzo.io/secret-hash) trigger automatic StatefulSet rollouts on
-      Secret rotation, and cache-safe revision-aware StatefulSet readiness
-      (Containers[0].Image == desiredImage and currentRevision == updateRevision)
-      reports Progressing while preserving status.effectiveImage on the active
-      image until upgrades and rollbacks converge to Ready. Storage configuration
-      is marked // IRREVERSIBLE: with CEL XValidation immutability in v1alpha1.
+      Mutable spec fields (image, suspended, resources, ports, Service type,
+      storage.retentionPolicy, storage.adoptExistingPVC, deletionProtection,
+      streaming, maintenanceWindow, disasterRecovery, and authentication/TLS
+      Secret references) reconcile cleanly into the StatefulSet and Services.
+      Metadata-only SHA-256 digests computed over secret.Name, secret.UID, and
+      secret.ResourceVersion without hashing secret.Data bytes
+      (database.terzo.io/secret-hash) trigger automatic rollouts on Secret
+      rotation; revision-aware StatefulSet readiness and HA OnDelete Switchover
+      preserve Available=True and EffectiveImage until converged; and CEL
+      XValidation keeps storage.size and storage.storageClassName immutable
+      while allowing retentionPolicy mutation at any time (DL-002 resolved).
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
+      - internal/controller/ha_reconcile.go
+      - internal/controller/lifecycle_policy.go
+      - internal/controller/streaming_reconcile.go
     evidence_refs:
       - internal/controller/controller_unit_test.go
+      - internal/controller/dr_ds24_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+      - test/e2e/dr_e2e_test.go
+      - test/e2e/ha_pitr_e2e_test.go
+      - test/e2e/cluster_loss_drill_test.go
   - id: terzo.delete
     canon_ref:
       code: UC-DSI
       path: use-cases/standard/delete-service-instance.md
     title: Delete a Terzo instance
     applicability: in_scope
-    realization_status: usable
-    meaning: Kubernetes-owned runtime resources should not remain after deleting a Terzo CR.
+    realization_status: strong
+    meaning: Instance deletion enforces DS-24 deletion protection, mutable PVC retention, retained-PVC adoption refusal, and non-destructive stuck-cleanup warnings.
     service_design: >
-      All in-cluster children have owner references and are garbage collected.
-      The StatefulSet PersistentVolumeClaimRetentionPolicy defaults WhenDeleted
-      to Retain and honors Delete when configured on TerzoStorageSpec.
+      All in-cluster children carry owner references and are garbage collected.
+      All DS-24 lifecycle policy defaults (DL-001..DL-004) are realized and
+      live-verified: spec.deletionProtection (default false, recorded in
+      status.deletionProtection) holds finalizer
+      database.terzo.io/deletion-protection until cleared;
+      spec.storage.retentionPolicy defaults to Retain and is mutable
+      Retain <-> Delete at any time (status.effectiveRetentionPolicy);
+      re-creating a same-name instance over a retained PVC is refused with
+      Reason=RetainedPVCExists unless spec.storage.adoptExistingPVC=true; and
+      spec.stuckCleanupWarningSeconds (default 600s) emits CleanupStuck
+      warnings without ever dropping finalizers early.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
+      - internal/controller/lifecycle_policy.go
       - internal/controller/terzo_controller.go
     evidence_refs:
-      - internal/controller/controller_unit_test.go
+      - internal/controller/dr_ds24_unit_test.go
       - internal/controller/terzo_controller_test.go
+      - test/e2e/dr_e2e_test.go
   - id: terzo.stop-start
     canon_ref:
       code: UC-SSI
       path: use-cases/standard/stop-start-service-instance.md
     title: Stop and start a Terzo service instance
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Operators can deliberately pause a Terzo instance to zero compute replicas while retaining its durable PVC and later resume it to Ready.
     service_design: >
       Setting spec.suspended=true reconciles the owned StatefulSet to replicas=0
@@ -169,7 +192,7 @@ use_cases:
       path: use-cases/standard/create-service-binding.md
     title: Create a Terzo service binding
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Consumers receive least-privilege, per-binding credentials and connection parameters via a servicebinding.io-compatible Secret only after live Arrow Flight SQL TLS Handshake verification succeeds.
     service_design: >
       A namespaced TerzoBinding CR (database.terzo.io/v1alpha1) targets a ready
@@ -204,7 +227,7 @@ use_cases:
       path: use-cases/standard/delete-service-binding.md
     title: Delete a Terzo service binding
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Deleting a TerzoBinding revokes the principal in Terzo, invalidates active bearer sessions immediately with zero Pod restart, proves residual access fails (DSB-6), and deletes the published consumer Secret before releasing the finalizer.
     service_design: >
       TerzoBindingReconciler attaches finalizer database.terzo.io/binding-cleanup
@@ -234,7 +257,7 @@ use_cases:
       path: use-cases/standard/backup.md
     title: Back up Terzo data
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Persistent data needs a recoverable artifact before production use.
     service_design: >
       A namespaced TerzoBackup CR (with immutable spec.instanceName,
@@ -265,7 +288,7 @@ use_cases:
       path: use-cases/standard/scheduled-backup.md
     title: Schedule recurring Terzo backups
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Operators declare recurring cron backup policies with IANA timezones, honest freshness and missed/skipped window visibility, pause/resume control, and restore-safe bounded history pruning.
     service_design: >
       A namespaced TerzoBackupSchedule CR (database.terzo.io/v1alpha1) validates
@@ -297,7 +320,7 @@ use_cases:
       path: use-cases/standard/delete-backup.md
     title: Delete a Terzo backup safely
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Deleting a TerzoBackup must respect active restores and clean up or retain the archive on the backup PVC according to policy.
     service_design: >
       TerzoBackupSpec.DeletionPolicy defaults to Retain and optionally accepts
@@ -329,7 +352,7 @@ use_cases:
       path: use-cases/standard/restore.md
     title: Restore Terzo data
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Restore must prove exact data recovery through a real client.
     service_design: >
       A namespaced TerzoRestore CR (with immutable spec.instanceName and
@@ -357,7 +380,7 @@ use_cases:
       path: use-cases/standard/point-in-time-recovery.md
     title: Point-in-time recovery for Terzo
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Operators can enable continuous Standby-side off-cluster WAL archiving & MVCC DR base backups (`spec.backup.archiveStore`) with zero Primary write I/O impact, inspect the live recoverable time/LSN window in `status.archive`, and recover a suspended instance strictly up to a chosen RFC 3339 timestamp, exact WAL LSN, or latest archived point via `TerzoRestore.spec.pointInTime`.
     service_design: >
       Configuring `spec.backup.archiveStore` injects `--archive-store` (plus optional
@@ -390,25 +413,69 @@ use_cases:
       code: UC-DR
       path: use-cases/standard/disaster-recovery.md
     title: Multi-site disaster recovery for Terzo
-    applicability: deferred
-    realization_status: absent
-    meaning: Cross-cluster or cross-region backup replication and site cutover orchestration are deferred.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators declare catastrophe scope, DR posture, surviving off-cluster archive store, emergency recovery Secrets, RPO/RTO targets, drill cadence, and execute declarative non-disruptive rehearsals or suspend-gated cutover reconstructions (DR-1..DR-9).
     service_design: >
-      TerzoBackup and TerzoRestore operate on namespace-local PersistentVolumeClaims
-      within a single Kubernetes cluster; off-site object-storage replication and
-      automated disaster-recovery cutover are deferred.
+      Terzo.spec.disasterRecovery validates catastrophe scope (cluster-loss,
+      site-loss, region-loss) and distinct primary/secondary site identities
+      (DR-1/DR-2), verifies off-cluster archive credentials and every declared
+      emergencySecretNames Secret (DR-3), orchestrates non-disruptive
+      failover.mode=rehearsal Jobs into ephemeral EmptyDir /tmp/dr-rehearsal
+      without touching live PVCs (DR-4/DR-8) and suspend-gated
+      failover.mode=cutover Jobs reconstructing data-<name>-0 from the surviving
+      off-cluster archive (DR-5/DR-6), tracks live archive RPO lag and measured
+      Job RTO against declared targets (DR-7), enforces drillCadence currency
+      (not-drilled/current/overdue/failed; DR-8), and surfaces DisasterRecoveryReady,
+      RPOHealthy, failure-escalation guidance, and honest residualRisks
+      disclosing platform-managed DNS/ingress cutover and external bucket
+      replication (DR-9). Proven live in Kind (make test-e2e-dr: 3s rehearsal
+      RTO, 2s cutover RTO, zero primary Pod restart, Flight SQL DRMarker=9001)
+      and paired with the two-cluster DS-33 cluster-loss drill (make
+      test-e2e-cluster-loss).
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/dr_reconcile.go
+      - internal/controller/terzo_controller.go
+      - config/samples/database_v1alpha1_terzo_dr.yaml
+    evidence_refs:
+      - internal/controller/dr_ds24_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/dr_e2e_test.go
+      - test/e2e/cluster_loss_drill_test.go
   - id: terzo.fork-clone-migration
     canon_ref:
       code: UC-FCM
       path: use-cases/standard/fork-clone-migration.md
     title: Fork, clone, or migrate a Terzo instance
-    applicability: deferred
-    realization_status: absent
-    meaning: Dedicated side-by-side clone/fork orchestration and live migration cutover are deferred.
+    applicability: in_scope
+    realization_status: usable
+    meaning: Operators create new Terzo targets from an existing source or archive with explicit branch-fork, test-clone, or migration intent, compatibility gates, backup-pvc or object-store-pitr transfer paths, coexistence isolation, and approved cutover with source retention/rollback posture (FCM-1..FCM-9).
     service_design: >
-      While a new Terzo instance can be seeded from an existing TerzoBackup via
-      TerzoRestore, first-class fork/clone/migration workflows and cutover
-      semantics are deferred beyond v0.6.6.
+      Terzo.spec.bootstrapFrom resolves explicit mode (branch-fork, test-clone,
+      migration) and posture (side-by-side vs migration-only cutover;
+      FCM-1/FCM-2) with CEL immutability on core identity fields while keeping
+      cutoverApproved mutable; enforces FCM-3 compatibility guards blocking
+      silent cross-version, topology, or TLS/auth downgrades unless explicitly
+      authorized; supports both backup-pvc tar materialization and
+      object-store-pitr recovery via an idempotent Restricted-PSA initContainer
+      (terzo-bootstrap with .terzo-bootstrap-done sentinel; FCM-4/FCM-5);
+      verifies initContainer completion and workload readiness while latching
+      materialized state against subsequent backup deletion (FCM-6); executes
+      migration cutover upon cutoverApproved=true with retain or
+      suspend-on-cutover source retention preserving the source PVC for instant
+      rollback (FCM-7/FCM-8); and surfaces BootstrapReady, lineage, and honest
+      limitations disclosing absence of live zero-downtime CDC migration
+      (FCM-9). Proven live in Kind via make test-e2e-clone.
+    implementation_refs:
+      - api/v1alpha1/terzo_types.go
+      - internal/controller/bootstrap_reconcile.go
+      - internal/controller/terzo_controller.go
+      - config/samples/database_v1alpha1_terzo_clone.yaml
+    evidence_refs:
+      - internal/controller/bootstrap_unit_test.go
+      - internal/controller/terzo_controller_test.go
+      - test/e2e/clone_e2e_test.go
   - id: terzo.transport-security
     canon_ref:
       code: UC-TLS
@@ -440,7 +507,7 @@ use_cases:
       path: use-cases/standard/cluster-management-high-availability.md
     title: Run Terzo with high availability
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Operators can deploy a shared-nothing Raft-coordinated streaming WAL Terzo HA cluster (3 Data Pods or 2 Data + 1 Witness) with automatic primary failover, dynamic role-based Service routing, PodDisruptionBudget protection, and zero-downtime switchover rolling upgrades without requiring an external Object Store.
     service_design: >
       Enabling spec.highAvailability reconciles a ParallelPodManagement HA Data
@@ -472,26 +539,37 @@ use_cases:
       path: use-cases/standard/health-observability-baseline.md
     title: Surface health and lifecycle state
     applicability: in_scope
-    realization_status: usable
-    meaning: Operators need actionable progress, available, suspended, and degraded signals.
+    realization_status: strong
+    meaning: Operators receive context-aware health, freshness, replication, RPO/RTO, drill, maintenance, cleanup, and bootstrap lifecycle signals across every controller.
     service_design: >
-      Conditions (Available, Progressing, Degraded), phase (Pending, Progressing,
-      Ready, Suspended, Degraded), endpoints, effectiveImage (preserved on the
-      active image during Progressing rollouts and updated only when Ready),
-      observedGeneration, revision-aware rollout status, active-restore backup
-      deletion guard (BackupInUseByRestore), transition-only Kubernetes Events,
-      controller metrics, and structured logs are published and verified across
-      create, blocked-prerequisite, suspend/resume, upgrade, rollback, backup,
-      backup-delete, and restore paths.
+      Conditions (Available, Progressing, Degraded, MaintenanceWindowOpen,
+      MaintenanceDeferred, DisasterRecoveryReady, RPOHealthy, CleanupStuck,
+      BootstrapReady, ScheduleActive, Fresh, BackendGranted, Published,
+      Revoked), phase, endpoints, effectiveImage, HA primary/epoch/syncDegraded,
+      live archive windows, observedGeneration, transition-only Kubernetes
+      Events, controller metrics, and structured logs are published and
+      live-verified across create, suspend/resume, upgrade, rollback, HA chaos,
+      scheduled backup, maintenance window, DR rehearsal/cutover, and
+      fork/clone/migration paths.
     implementation_refs:
       - api/v1alpha1/terzo_types.go
       - internal/controller/terzo_controller.go
+      - internal/controller/lifecycle_policy.go
+      - internal/controller/dr_reconcile.go
+      - internal/controller/bootstrap_reconcile.go
       - internal/controller/terzobackup_controller.go
+      - internal/controller/terzobackupschedule_controller.go
+      - internal/controller/terzobinding_controller.go
       - internal/controller/terzorestore_controller.go
     evidence_refs:
       - internal/controller/controller_unit_test.go
+      - internal/controller/dr_ds24_unit_test.go
+      - internal/controller/bootstrap_unit_test.go
       - internal/controller/terzo_controller_test.go
       - test/e2e/e2e_test.go
+      - test/e2e/ha_pitr_e2e_test.go
+      - test/e2e/dr_e2e_test.go
+      - test/e2e/clone_e2e_test.go
   - id: terzo.integration-layer
     canon_ref:
       code: UC-INT
@@ -511,26 +589,46 @@ use_cases:
       path: use-cases/standard/upstream-release-response.md
     title: Respond to upstream Terzo and Go toolchain releases
     applicability: in_scope
-    realization_status: partial
-    meaning: Upstream Go/module CVEs and operand releases are tracked and remediated through pinned builds, govulncheck gates, and release manifests.
+    realization_status: usable
+    meaning: Upstream operand, Go toolchain, base image, Kubernetes/controller-runtime, and DataSmithOS canon events are tracked in a machine-verified dependency inventory and event ledger with separate event_kind/change_class, CVE SLAs, lag accounting, no-release rationale, and deterministic SPDX-2.3 SBOM generation (URR-1..URR-15).
     service_design: >
-      Go toolchain and base images are pinned by version and sha256 digest in
-      Dockerfile and go.mod, checked via make vulncheck (govulncheck) and make
-      verify-release, and recorded in release-manifest.yaml; automated upstream
-      watcher triggers remain manual in pipeline_stages.detect/assess.
+      .datasmith/dependency-inventory.yaml inventories all 7 direct, build,
+      runtime, and canon dependencies with authoritative watch sources,
+      release-driving flags, impact paths, auto-progression rules, and KEV/CVE
+      SLA targets (URR-1/URR-2/URR-4/URR-5/URR-10). .datasmith/upstream-events.yaml
+      records normalized upstream events with separate event_kind and
+      change_class, impact assessment, terminal disposition (release-published,
+      superseded, no-release-recorded), lag accounting, VEX/no-release
+      rationale, and watcher heartbeat (URR-3/URR-9/URR-14/URR-15). Portable
+      pure-Go hack/upstream-watch (make upstream-check / upstream-check-live)
+      verifies zero pin drift against go.mod, Dockerfile, repo-layout.yaml, and
+      release-manifest.yaml plus live DataSmithOS tag currency, while pure-Go
+      hack/gen-sbom (make sbom) produces deterministic SPDX 2.3 JSON at
+      dist/sbom.spdx.json validated by hack/verify-release (URR-11). Unattended
+      hosted CI cron watchers and keyless Cosign/SLSA sealing remain deferred
+      per DL-005.
     implementation_refs:
+      - .datasmith/dependency-inventory.yaml
+      - .datasmith/upstream-events.yaml
+      - hack/upstream-watch/main.go
+      - hack/gen-sbom/main.go
+      - hack/verify-release/main.go
       - Dockerfile
       - Makefile
       - release-manifest.yaml
     evidence_refs:
-      - evidence/slice-30/bundle.yaml
+      - hack/upstream-watch/main_test.go
+      - hack/gen-sbom/main_test.go
+      - hack/verify-release/main_test.go
+      - dist/sbom.spdx.json
+      - evidence/slice-33/bundle.yaml
   - id: terzo.maintenance-window
     canon_ref:
       code: UC-MWM
       path: use-cases/standard/maintenance-window-management.md
     title: Defer disruptive Terzo operations to declared maintenance windows
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Disruptive instance changes wait for declared IANA-timezone maintenance windows unless explicitly or automatically overridden with a durable audit trail, while coordinating with scheduled backups.
     service_design: >
       Terzo.spec.maintenanceWindow declares an opt-in recurring 5-field POSIX
@@ -569,7 +667,7 @@ use_cases:
       path: use-cases/standard/product-documentation.md
     title: Maintain docs-as-code product documentation and agent guide
     applicability: in_scope
-    realization_status: usable
+    realization_status: strong
     meaning: Operator installation, lifecycle operations, architecture, testing, sandbox usage, and agent rules are co-located and kept current with each release.
     service_design: >
       README.md, AGENTS.md, docs/architecture.md, docs/ha-contract.md,
@@ -586,7 +684,7 @@ use_cases:
       - docs/testing.md
       - tryout/README.md
     evidence_refs:
-      - evidence/slice-30/bundle.yaml
+      - evidence/slice-33/bundle.yaml
   - id: terzo.product-delivery
     canon_ref:
       code: UC-PDP
@@ -594,27 +692,33 @@ use_cases:
     title: Deliver Terzo Operator through bounded slices and release artifacts
     applicability: in_scope
     realization_status: usable
-    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding, scheduled-backup & maintenance-window E2E, and portable Go verify-release."
+    meaning: "Product delivery progresses through bounded, evidence-backed slices with schema-v3 release manifests, deterministic SPDX-2.3 SBOM, executable kind: lifecycle assets, verified clean-cluster 6/6 SRT, DS-33 two-cluster recovery drill, live binding, scheduled-backup, maintenance-window, DR & clone E2E, and portable Go verify-release."
     service_design: >
       Delivered under the operator-sdk-go-v1 stack triplet with schema-v3
       release-manifest.yaml (DS-29..DS-35, DS-37, DS-38), dist/install.yaml,
-      executable POSIX dist/lifecycle.sh (all seven verbs including live-verified
-      6/6 service-round-trip with TerzoBinding), dist/image-pin.terzo-operator.txt
+      deterministic SPDX-2.3 dist/sbom.spdx.json, executable POSIX
+      dist/lifecycle.sh (all seven verbs including live-verified 6/6
+      service-round-trip with TerzoBinding), dist/image-pin.terzo-operator.txt
       (with platform_digests), portable Go hack/verify-release,
-      .datasmith/test-manifest.yaml, and schema-v4 evidence bundles in
-      evidence/slice-*/bundle.yaml while explicitly declaring development
-      service-class limits and DL-005 local-only T0 execution posture.
+      hack/upstream-watch, hack/gen-sbom, .datasmith/test-manifest.yaml, and
+      schema-v4 evidence bundles in evidence/slice-*/bundle.yaml while
+      explicitly declaring development service-class limits and DL-005
+      local-only T0 execution posture (hosted Cosign/SLSA sealing pending).
     implementation_refs:
       - Makefile
       - scripts/lifecycle.sh
       - hack/verify-release/main.go
+      - hack/upstream-watch/main.go
+      - hack/gen-sbom/main.go
       - release-manifest.yaml
       - dist/install.yaml
       - dist/lifecycle.sh
       - dist/image-pin.terzo-operator.txt
+      - dist/sbom.spdx.json
       - .datasmith/test-manifest.yaml
     evidence_refs:
-      - evidence/slice-30/bundle.yaml
+      - evidence/slice-33/bundle.yaml
 notes:
-  - External CA certificate issuance, multi-site DR orchestration (UC-DR), and fork/clone/migration (UC-FCM) remain deferred in v0.8.0-rc.1.
-  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local v0.8.0-rc.1 verification passed across live Maintenance Window E2E (make test-e2e-maintenance), live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), and 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha).
+  - All 21 applicable DataSmithOS v0.123.0 standard use cases are now in_scope (16 strong backed by live E2E/chaos/drill proof and DS-24 waiver closure, 5 usable: UC-TLS, UC-DR, UC-FCM, UC-URR, UC-PDP); only UC-INT is not_applicable.
+  - External CA certificate issuance, live zero-downtime streaming/CDC migration, cross-region DNS/bucket replication, and hosted Cosign/SLSA sealing remain explicitly out of scope / platform-managed.
+  - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local verification passed across live DR & DS-24 E2E (make test-e2e-dr), live Fork/Clone/Migration E2E (make test-e2e-clone), live Maintenance Window E2E (make test-e2e-maintenance), live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha), upstream inventory/ledger check (make upstream-check), and pure-Go SPDX-2.3 SBOM generation (make sbom).

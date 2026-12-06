@@ -1,0 +1,49 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, Fork / Clone / Migration (UC-FCM: FCM-1..FCM-9)
+  remained deferred/absent, forcing operators to conflate branch forks, test
+  clones, and migrations with manual backup/restore steps lacking compatibility
+  guards, coexistence tracking, cutover approval, or rollback posture.
+execution_goal: >
+  Extend Terzo.spec.bootstrapFrom and Terzo.status.bootstrap with CEL
+  immutability on core identity fields (mode, transferPath, sourceInstanceName,
+  backupName) while keeping cutoverApproved and compatibility opt-ins mutable,
+  with zero new CRDs, zero RBAC widening, and zero external Go dependencies;
+  implement FCM-1..FCM-9 intent resolution, cross-version/topology/security
+  compatibility blocks, idempotent Restricted-PSA initContainer materialization
+  for both backup-pvc and object-store-pitr paths (.terzo-bootstrap-done
+  sentinel, WaitForFirstConsumer-safe), post-materialization state latching,
+  approved cutover with retain or suspend-on-cutover source retention, and
+  honest disclosure of absent live CDC streaming migration; and prove live
+  branch-fork coexistence and migration cutover in Kind via make test-e2e-clone.
+value_or_priority_signal: >
+  Promotes UC-FCM from deferred/absent to in_scope/usable so all 21 applicable
+  DataSmithOS v0.123.0 standard use cases are realized in terzo-operator with
+  live Kind Flight SQL TLS verification.
+acceptance_intent: >
+  make fmt-check vet lint security vulncheck check-coverage test-controller
+  test-race verify-generated build pass with zero issues and zero RBAC diff;
+  live Kind make test-e2e-clone passes proving FCM-3 security-downgrade refusal,
+  live backup-pvc branch-fork isolation over Flight SQL TLS, live CEL
+  immutability of bootstrapFrom.mode, and object-store-pitr migration cutover
+  with automatic source suspension and preserved PVC; evidence/slice-32/bundle.yaml
+  closes slice-32 with verdict: PASS.
+scope_boundaries:
+  - Follow DL-005 strictly: no .github/workflows/ before 2027.
+  - Zero new CRDs, zero RBAC widening, zero new external Go dependencies.
+  - Disclose absence of live zero-downtime CDC streaming migration honestly.
+sequencing_constraints:
+  - Execute builds and live Kind E2E on terzo-bench (10.10.0.240) and tear down all disposable clusters.
+use_case_tree_node_refs:
+  - terzo.fork-clone-migration
+  - terzo.stop-start
+  - terzo.health
+context_refs:
+  - api/v1alpha1/terzo_types.go
+  - internal/controller/bootstrap_reconcile.go
+  - internal/controller/bootstrap_unit_test.go
+  - config/samples/database_v1alpha1_terzo_clone.yaml
+  - test/e2e/clone_e2e_test.go
+escalation_triggers:
+  - Escalate before any git push, image push, tag creation, or RBAC widening.
+autonomy_mode: assisted
+engagement_mode: brownfield

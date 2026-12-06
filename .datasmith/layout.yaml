@@ -11,7 +11,7 @@ planning:
   flow_surfaces:
     - .agentsmith/plan.md
   declared_in: AGENTS.md
-slice_id: slice-30
+slice_id: slice-33
 handoffs:
   directory: handoffs/
   artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml

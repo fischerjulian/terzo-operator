@@ -1,0 +1,118 @@
+kind: data_service_upstream_event_ledger
+version: 1
+datasmithos:
+  release_ref: v0.123.0
+  use_case_ref: use-cases/standard/upstream-release-response.md
+watcher_heartbeat:
+  checked_at: "2026-12-06T01:20:00Z"
+  checked_by: "make upstream-check (hack/upstream-watch)"
+  status: ok
+  sources_checked: 7
+  live_canon_latest: v0.123.0
+  notes: >
+    Live upstream check against https://github.com/anynines/DataSmithOS.git confirmed
+    v0.123.0 is the latest canon release tag (lag=0). All 7 inventoried dependencies
+    matched repo pin surfaces (go.mod, Dockerfile, .datasmith/repo-layout.yaml,
+    release-manifest.yaml) with 0 drift and 0 reachable govulncheck vulnerabilities.
+events:
+  - id: URR-2026-12-03-001
+    dependency_id: datasmithos-canon
+    event_kind: canon-released
+    change_class: minor
+    upstream_version: v0.123.0
+    detected_at: "2026-12-03T06:00:00Z"
+    resolved_at: "2026-12-03T10:00:00Z"
+    lag_hours: 4
+    affected_product_lines:
+      - v0.8
+    impact_assessment:
+      changelog_reviewed: true
+      breaking_changes: false
+      direct_or_mediated: governance-and-delivery-contract
+      blast_radius: "Adds DS-33..DS-38 release-manifest v3 cluster-loss recovery, DS-32 rollback, and idempotent lifecycle verbs; zero breaking CRD changes."
+    auto_progression_decision:
+      eligible: false
+      rule_applied: "canon-minor-requires-assisted-design-review"
+    cve_handling:
+      applicable: false
+      path: normal-cadence
+    disposition: release-published
+    lifecycle_stage: RC
+    downstream_release: v0.8.0-rc.1
+    evidence_ref: evidence/slice-30/bundle.yaml
+    rationale: "Adopted DS-33..DS-38, verified two-cluster Kind recovery drill & live DS-32 rollback, and published v0.8.0-rc.1."
+  - id: URR-2026-12-03-002
+    dependency_id: terzo
+    event_kind: release-published
+    change_class: minor
+    upstream_version: "0.1.0@8a5f7ee2"
+    detected_at: "2026-12-03T05:30:00Z"
+    resolved_at: "2026-12-03T11:30:00Z"
+    lag_hours: 6
+    affected_product_lines:
+      - v0.8
+    impact_assessment:
+      changelog_reviewed: true
+      breaking_changes: false
+      direct_or_mediated: direct-service-instance
+      blast_radius: "Adds instant per-user bearer-session eviction on users.txt reload required for UC-DSB zero-restart revocation plus HA/PITR durability."
+    auto_progression_decision:
+      eligible: false
+      rule_applied: "operand-minor-manual-review-under-assisted-mode"
+    cve_handling:
+      applicable: false
+      path: normal-cadence
+    disposition: release-published
+    lifecycle_stage: RC
+    downstream_release: v0.8.0-rc.1
+    evidence_ref: evidence/slice-28/bundle.yaml
+    rationale: "Verified live zero-restart revocation and 6/6 SRT in Kind (make test-e2e-binding) and pinned operand digest in release-manifest.yaml."
+  - id: URR-2026-12-06-001
+    dependency_id: terzo
+    event_kind: release-published
+    change_class: minor
+    upstream_version: "0.1.0@54136f1"
+    detected_at: "2026-12-06T00:00:00Z"
+    resolved_at: "2026-12-06T01:20:00Z"
+    lag_hours: 1
+    affected_product_lines:
+      - v0.8
+    impact_assessment:
+      changelog_reviewed: true
+      breaking_changes: false
+      direct_or_mediated: direct-service-instance
+      blast_radius: "Adds Standard ISO/PostgreSQL SQL, PostGIS/MobilityDB ST_* aliases, and single-character | Pipe syntax inside terzo-cli/terzo-server; zero Flight SQL wire protocol, CLI flag, or operator CRD compatibility changes."
+    auto_progression_decision:
+      eligible: false
+      rule_applied: "operand-minor-manual-review-under-assisted-mode"
+    cve_handling:
+      applicable: false
+      path: normal-cadence
+    disposition: no-release-recorded
+    evidence_ref: evidence/slice-32/bundle.yaml
+    rationale: "Backward-compatible query-engine enhancement with zero security advisories and zero operator contract changes; locally verified against terzo-operator in Slices 31 and 32 live Kind E2E (make test-e2e-dr, make test-e2e-clone) and queued for the next published operator release tag (v0.9.0-rc.1)."
+  - id: URR-2026-12-06-002
+    dependency_id: go-toolchain
+    event_kind: security-advisory
+    change_class: security
+    upstream_version: "go1.26.11-govulncheck-2026-12-06"
+    detected_at: "2026-12-06T00:30:00Z"
+    resolved_at: "2026-12-06T01:20:00Z"
+    lag_hours: 1
+    affected_product_lines:
+      - v0.8
+    impact_assessment:
+      changelog_reviewed: true
+      breaking_changes: false
+      direct_or_mediated: operator-binary-rebuild
+      blast_radius: "govulncheck symbol-level analysis confirms 0 vulnerabilities called by terzo-operator symbols; 1 indirect imported package vulnerability is unreachable (VEX status: not_affected)."
+    auto_progression_decision:
+      eligible: true
+      rule_applied: "security-advisory-fast-track-evaluation"
+    cve_handling:
+      applicable: true
+      sla_target_hours: 168
+      path: out-of-band-triage-not-affected
+    disposition: no-release-recorded
+    evidence_ref: evidence/slice-33/bundle.yaml
+    rationale: "Symbol-level govulncheck proves the single imported indirect advisory is not reachable from any terzo-operator code path (0 affected symbols); no emergency out-of-band release required."

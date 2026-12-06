@@ -18,20 +18,20 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
 
 | Decision ID | Date | Decided By | Canon Reference | Summary | Scope / Expiration |
 | --- | --- | --- | --- | --- | --- |
-| `DL-001` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 1 (Deletion protection) | Keep instance deletion unguarded by default (`ownerReferences` garbage collection on `Terzo`/`TerzoRestore`; `database.terzo.io/backup-cleanup` finalizer on `TerzoBackup` strictly for `DBK-2` active-restore safety and `DeletionPolicy=Delete` archive cleanup); waive exposing an operator-overridable `deletionProtection` spec/status field on `Terzo` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
-| `DL-002` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 2 (Data on instance deletion) | Retain `Retain` as the safe default for `Terzo.spec.storage.retentionPolicy` and `TerzoBackup.spec.deletionPolicy` (with consumer-overridable `Delete` opt-in recorded on the CR spec) and preserve `Terzo.spec.storage` immutability (`// IRREVERSIBLE:` + CEL `XValidation`) in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
-| `DL-003` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 3 (Retained data and a new same-name instance) | Enforce active-restore dependency refusal on `TerzoBackup` (`DBK-2`, `Reason=BackupInUseByRestore`) and terminating-backup refusal on `TerzoRestore`; waive an explicit pre-existing PVC refusal check and `adoptExistingPVC` field when a new same-name `Terzo` instance re-binds retained `data-<name>-0` via StatefulSet `volumeClaimTemplates` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
-| `DL-004` | `2026-11-15` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 8 (Stuck cleanup warning) | Emit immediate transition-only Warning events (`BackupInUseByRestore`, `BackupCleanupFailed`) and status conditions with bounded requeue (`requeuePrerequisiteDelay`) on `TerzoBackup` without ever dropping `database.terzo.io/backup-cleanup` early; waive an operator-overridable 10-minute stuck-cleanup timer recorded on `Terzo` in `v1alpha1`. | `v1alpha1` (`v0.6.x`); target resolution in `v1beta1`. |
-| `DL-005` | `2026-12-03` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `reference-model/data-service-test-standard.md` (Test venues `T0` local vs. `T1` hosted) | Execute all build, lint, security, unit, envtest, lifecycle, release-verification, Multi-AZ HA/Chaos/PITR (`make test-e2e-ha`), and Two-Cluster `DS-33` Recovery Drill (`make test-e2e-cluster-loss`) gates strictly locally (`T0` venue). Do not create, re-enable, or propose `.github/workflows/` GitHub Actions workflows before 2027. | Standing policy through at least `2026-12-31`; earliest reconsideration in `2027`. |
+| `DL-001` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 1 (Deletion protection) | **Resolved in `slice-31`:** Implemented operator-overridable `Terzo.spec.deletionProtection` (default `false`) and `status.deletionProtection`, backed by `database.terzo.io/deletion-protection` finalizer and `Degraded(Reason=DeletionProtected)` gate; live-verified in `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
+| `DL-002` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 2 (Data on instance deletion) | **Resolved in `slice-31`:** Separated mutable `Terzo.spec.storage.retentionPolicy` (`Retain` safe default, mutable `Retain <-> Delete` at any time and recorded in `status.effectiveRetentionPolicy`) from immutable `size` and `storageClassName` via updated CEL `XValidation`; live-verified against kube-apiserver in `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
+| `DL-003` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 3 (Retained data and a new same-name instance) | **Resolved in `slice-31`:** `checkRetainedPVCGuard` visibly refuses creating a new same-name `Terzo` instance while a retained `data-<name>-0` PVC exists (`Degraded`, `Reason=RetainedPVCExists`) unless `spec.storage.adoptExistingPVC: true` is declared; live-verified with Flight SQL data preservation in `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
+| `DL-004` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 8 (Stuck cleanup warning) | **Resolved in `slice-31`:** Implemented operator-overridable `stuckCleanupWarningSeconds` (default `600` = 10m), `status.effectiveStuckCleanupWarningSeconds`, and `CleanupStuck` condition + Warning event on both `Terzo` and `TerzoBackup` without ever dropping finalizers because time elapsed; verified in `dr_ds24_unit_test.go` and `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
+| `DL-005` | `2026-12-03` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `reference-model/data-service-test-standard.md` (Test venues `T0` local vs. `T1` hosted) | Execute all build, lint, security, unit, envtest, lifecycle, upstream-watch, SPDX SBOM, release-verification, live DR (`make test-e2e-dr`), live Fork/Clone/Migration (`make test-e2e-clone`), Multi-AZ HA/Chaos/PITR (`make test-e2e-ha`), and Two-Cluster `DS-33` Recovery Drill (`make test-e2e-cluster-loss`) gates strictly locally (`T0` venue). Do not create, re-enable, or propose `.github/workflows/` GitHub Actions workflows before 2027. | Standing policy through at least `2026-12-31`; earliest reconsideration in `2027`. |
 
 ---
 
 ## Detailed Decisions
 
-### `DL-001` — Entry 1 (`DS-24`): Deletion Protection Spec/Status Field Waived in `v1alpha1`
+### `DL-001` — Entry 1 (`DS-24`): Deletion Protection Spec/Status Field (Resolved in `slice-31`)
 
-- **Date:** `2026-11-15`
-- **Status:** Approved `v1alpha1` waiver (ratified on `main` after reviewing `v0.6.4` commit `6958aeb`)
+- **Date:** `2026-11-15` (Resolved `2026-12-06`, `slice-31`)
+- **Status:** **Resolved in `slice-31` (`2026-12-06`)** — implemented `Terzo.spec.deletionProtection` (default `false`), `Terzo.status.deletionProtection`, and `database.terzo.io/deletion-protection` finalizer in `internal/controller/lifecycle_policy.go`; live-verified in `make test-e2e-dr`.
 - **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`; `handoffs/slice-21__po-to-devctl.yaml`, `handoffs/slice-22__po-to-devctl.yaml`)
 - **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 1 (*Deletion protection: Protection exists; off by default; operator-overridable; record on instance: yes*)
 - **Context & Rationale:**
@@ -41,10 +41,10 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
   - Approve keeping deletion unguarded by default in `v1alpha1` without adding a `deletionProtection` spec/status field on `Terzo`.
   - Defer introducing an operator-overridable `spec.deletionProtection` / `status.deletionProtection` field and accompanying admission/finalizer gate to `v1beta1`.
 
-### `DL-002` — Entry 2 (`DS-24`): `Retain` Default and Immutable `spec.storage` in `v1alpha1`
+### `DL-002` — Entry 2 (`DS-24`): Mutable `storage.retentionPolicy` with Immutable `size`/`storageClassName` (Resolved in `slice-31`)
 
-- **Date:** `2026-11-15`
-- **Status:** Approved `v1alpha1` waiver (ratified on `main` after reviewing `v0.6.4` commit `6958aeb`)
+- **Date:** `2026-11-15` (Resolved `2026-12-06`, `slice-31`)
+- **Status:** **Resolved in `slice-31` (`2026-12-06`)** — updated CEL `XValidation` on `Terzo.spec.storage` keeps `size` and `storageClassName` immutable while permitting `retentionPolicy` (`Retain <-> Delete`) and `adoptExistingPVC` mutation at any time, surfaced in `status.effectiveRetentionPolicy`; live-verified in `make test-e2e-dr`.
 - **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`; `handoffs/slice-21__po-to-devctl.yaml`, `handoffs/slice-22__po-to-devctl.yaml`)
 - **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 2 (*Data on instance deletion: Delete by default, consumer-overridable to Retain or back at any time; record on instance: yes*)
 - **Context & Rationale:**
@@ -55,10 +55,10 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
   - Approve `Retain` as the default for `Terzo.spec.storage.retentionPolicy` and `TerzoBackup.spec.deletionPolicy` (with consumer-overridable `Delete` opt-in recorded on the CR spec) and approve keeping `Terzo.spec.storage` immutable in `v1alpha1`.
   - Defer separating mutable `retentionPolicy` from immutable PVC size/storageClass and re-evaluating the `Delete` default once `UC-SBK` is realized in `v1beta1`.
 
-### `DL-003` — Entry 3 (`DS-24`): Same-Name Retained PVC Re-Binding in `v1alpha1`
+### `DL-003` — Entry 3 (`DS-24`): Retained PVC Refusal and Explicit Adoption (Resolved in `slice-31`)
 
-- **Date:** `2026-11-15`
-- **Status:** Approved `v1alpha1` waiver (ratified on `main` after reviewing `v0.6.4` commit `6958aeb`)
+- **Date:** `2026-11-15` (Resolved `2026-12-06`, `slice-31`)
+- **Status:** **Resolved in `slice-31` (`2026-12-06`)** — implemented `checkRetainedPVCGuard` (`Phase=Degraded`, `Reason=RetainedPVCExists`) and `Terzo.spec.storage.adoptExistingPVC` in `internal/controller/lifecycle_policy.go`; live-verified with Flight SQL data preservation (`GuardSentinel == 4242`) in `make test-e2e-dr`.
 - **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`; `handoffs/slice-21__po-to-devctl.yaml`, `handoffs/slice-22__po-to-devctl.yaml`)
 - **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 3 (*Retained data and a new same-name instance: Refuse visibly unless the user declares adoption on the new instance; fixed; record on instance: no*)
 - **Context & Rationale:**
@@ -68,10 +68,10 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
   - Approve standard Kubernetes `StatefulSet` `volumeClaimTemplates` re-binding of retained `data-<name>-0` PVCs for same-name `Terzo` instances in `v1alpha1` alongside the enforced `DBK-2` active-restore guard on `TerzoBackup`/`TerzoRestore`.
   - Defer an explicit pre-existing `data-<name>-0` PVC refusal check and declarative `adoptExistingPVC` opt-in field on `Terzo` to `v1beta1`.
 
-### `DL-004` — Entry 8 (`DS-24`): Immediate Cleanup Failure Surfacing in Place of 10-Minute Instance Timer in `v1alpha1`
+### `DL-004` — Entry 8 (`DS-24`): Operator-Overridable Stuck Cleanup Warning Threshold (Resolved in `slice-31`)
 
-- **Date:** `2026-11-15`
-- **Status:** Approved `v1alpha1` waiver (ratified on `main` after reviewing `v0.6.4` commit `6958aeb`)
+- **Date:** `2026-11-15` (Resolved `2026-12-06`, `slice-31`)
+- **Status:** **Resolved in `slice-31` (`2026-12-06`)** — implemented `spec.stuckCleanupWarningSeconds` (default `600` = 10m), `status.effectiveStuckCleanupWarningSeconds`, and `CleanupStuck` condition + Warning event on both `Terzo` and `TerzoBackup` without ever dropping finalizers because time elapsed; verified in `dr_ds24_unit_test.go` and live in `make test-e2e-dr`.
 - **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`; `handoffs/slice-21__po-to-devctl.yaml`, `handoffs/slice-22__po-to-devctl.yaml`)
 - **Canon Reference:** `.datasmithos/reference-model/lifecycle-policy-defaults.md` Entry 8 (*Stuck cleanup warning: Ten minutes after deletion begins, if cleanup is incomplete. Warn and continue retrying; never drop finalizers or claim success because time elapsed; operator-overridable; record on instance: yes*)
 - **Context & Rationale:**

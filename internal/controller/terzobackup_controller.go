@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -62,6 +63,15 @@ type TerzoBackupReconciler struct {
 	client.Client
 	Scheme   *runtime.Scheme
 	Recorder events.EventRecorder
+	// Now returns the current wall-clock time; injectable for deterministic stuck-cleanup tests.
+	Now func() time.Time
+}
+
+func (r *TerzoBackupReconciler) currentTime() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
 }
 
 // +kubebuilder:rbac:groups=database.terzo.io,resources=terzobackups,verbs=get;list;watch;create;update;patch;delete
@@ -206,6 +216,9 @@ func (r *TerzoBackupReconciler) reconcileBackupDeletion(
 		return ctrl.Result{}, nil
 	}
 
+	threshold := effectiveStuckCleanupSeconds(backup.Spec.StuckCleanupWarningSeconds)
+	stuck, elapsed := evaluateStuckCleanup(backup.DeletionTimestamp, threshold, r.currentTime().UTC())
+
 	activeRestore, err := r.findActiveRestoreForBackup(ctx, backup)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -216,14 +229,17 @@ func (r *TerzoBackupReconciler) reconcileBackupDeletion(
 		if !hasDegradedReasonAndMessage(backup.Status.Conditions, reasonBackupInUseByRestore, msg) {
 			r.event(backup, corev1.EventTypeWarning, reasonBackupInUseByRestore, msg)
 		}
-		if statusErr := r.setBackupDeletionBlockedStatus(ctx, key, backup.Generation, msg); statusErr != nil {
+		if stuck {
+			r.emitBackupCleanupStuck(backup, elapsed, threshold)
+		}
+		if statusErr := r.setBackupDeletionBlockedStatus(ctx, key, backup.Generation, msg, stuck, elapsed, threshold); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
 		return ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
 	}
 
 	if !isDRBackup(backup) && backup.Spec.StorageClaimName != "" && backupDeletionPolicy(backup) == databasev1alpha1.TerzoBackupDeletionPolicyDelete {
-		done, res, err := r.reconcileBackupCleanupJob(ctx, key, backup)
+		done, res, err := r.reconcileBackupCleanupJob(ctx, key, backup, stuck, elapsed, threshold)
 		if err != nil || !done {
 			return res, err
 		}
@@ -257,10 +273,22 @@ func (r *TerzoBackupReconciler) findActiveRestoreForBackup(
 	return nil, nil
 }
 
+func (r *TerzoBackupReconciler) emitBackupCleanupStuck(backup *databasev1alpha1.TerzoBackup, elapsed time.Duration, threshold int32) {
+	prevStuck := apimeta.FindStatusCondition(backup.Status.Conditions, databasev1alpha1.ConditionCleanupStuck)
+	if prevStuck == nil || prevStuck.Status != metav1.ConditionTrue {
+		r.event(backup, corev1.EventTypeWarning, reasonCleanupStuck,
+			fmt.Sprintf("Deletion cleanup for TerzoBackup %s has remained incomplete for %s (>= %ds); continuing retries without dropping finalizer (DS-24 Entry 8)",
+				backup.Name, elapsed.Truncate(time.Second), threshold))
+	}
+}
+
 func (r *TerzoBackupReconciler) reconcileBackupCleanupJob(
 	ctx context.Context,
 	key types.NamespacedName,
 	backup *databasev1alpha1.TerzoBackup,
+	stuck bool,
+	elapsed time.Duration,
+	threshold int32,
 ) (bool, ctrl.Result, error) {
 	cleanupKey := types.NamespacedName{Namespace: backup.Namespace, Name: backupCleanupJobName(backup.Name)}
 	cleanupJob := &batchv1.Job{}
@@ -287,13 +315,43 @@ func (r *TerzoBackupReconciler) reconcileBackupCleanupJob(
 		msg := fmt.Sprintf("backup cleanup Job %s failed; delete the failed Job to retry cleanup or patch spec.deletionPolicy to Retain to release finalizer", cleanupJob.Name)
 		wasCleanupFailed := backup.Status.Phase == databasev1alpha1.TerzoBackupPhaseFailed &&
 			hasDegradedReasonAndMessage(backup.Status.Conditions, reasonJobFailed, msg)
-		if err := r.setBackupFailedStatus(ctx, key, backup.Generation, reasonJobFailed, msg); err != nil {
+		if stuck {
+			r.emitBackupCleanupStuck(backup, elapsed, threshold)
+		}
+		if err := r.updateBackupStatus(ctx, key, func(status *databasev1alpha1.TerzoBackupStatus) {
+			status.ObservedGeneration = backup.Generation
+			status.Phase = databasev1alpha1.TerzoBackupPhaseFailed
+			status.EffectiveStuckCleanupWarningSeconds = threshold
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+				Type: databasev1alpha1.ConditionAvailable, Status: metav1.ConditionFalse,
+				Reason: reasonJobFailed, Message: msg, ObservedGeneration: backup.Generation,
+			})
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+				Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse,
+				Reason: reasonJobFailed, Message: msg, ObservedGeneration: backup.Generation,
+			})
+			apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
+				Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionTrue,
+				Reason: reasonJobFailed, Message: msg, ObservedGeneration: backup.Generation,
+			})
+			setCleanupStuckCondition(&status.Conditions, stuck, elapsed, threshold, backup.Generation)
+		}); err != nil {
 			return false, ctrl.Result{}, err
 		}
 		if !wasCleanupFailed {
 			r.event(backup, corev1.EventTypeWarning, "BackupCleanupFailed", msg)
 		}
 		return false, ctrl.Result{RequeueAfter: requeuePrerequisiteDelay}, nil
+	}
+	if stuck {
+		r.emitBackupCleanupStuck(backup, elapsed, threshold)
+		if err := r.updateBackupStatus(ctx, key, func(status *databasev1alpha1.TerzoBackupStatus) {
+			status.ObservedGeneration = backup.Generation
+			status.EffectiveStuckCleanupWarningSeconds = threshold
+			setCleanupStuckCondition(&status.Conditions, true, elapsed, threshold, backup.Generation)
+		}); err != nil {
+			return false, ctrl.Result{}, err
+		}
 	}
 	return false, ctrl.Result{RequeueAfter: requeueProgressDelay}, nil
 }
@@ -430,9 +488,10 @@ func (r *TerzoBackupReconciler) setBackupFailedStatus(ctx context.Context, key t
 	})
 }
 
-func (r *TerzoBackupReconciler) setBackupDeletionBlockedStatus(ctx context.Context, key types.NamespacedName, generation int64, message string) error {
+func (r *TerzoBackupReconciler) setBackupDeletionBlockedStatus(ctx context.Context, key types.NamespacedName, generation int64, message string, stuck bool, elapsed time.Duration, threshold int32) error {
 	return r.updateBackupStatus(ctx, key, func(status *databasev1alpha1.TerzoBackupStatus) {
 		status.ObservedGeneration = generation
+		status.EffectiveStuckCleanupWarningSeconds = threshold
 		apimeta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: databasev1alpha1.ConditionProgressing, Status: metav1.ConditionFalse,
 			Reason: reasonBackupInUseByRestore, Message: message, ObservedGeneration: generation,
@@ -441,6 +500,7 @@ func (r *TerzoBackupReconciler) setBackupDeletionBlockedStatus(ctx context.Conte
 			Type: databasev1alpha1.ConditionDegraded, Status: metav1.ConditionTrue,
 			Reason: reasonBackupInUseByRestore, Message: message, ObservedGeneration: generation,
 		})
+		setCleanupStuckCondition(&status.Conditions, stuck, elapsed, threshold, generation)
 	})
 }
 
@@ -583,7 +643,7 @@ func buildRestrictedDataJob(
 	)
 
 	return &batchv1.Job{
-		TypeMeta:   metav1.TypeMeta{APIVersion: "batch/v1", Kind: "Job"},
+		TypeMeta:   metav1.TypeMeta{APIVersion: apiVersionBatchV1, Kind: kindJob},
 		ObjectMeta: metav1.ObjectMeta{Name: jobName, Namespace: namespace, Labels: labels},
 		Spec: batchv1.JobSpec{
 			BackoffLimit: &backoffLimit,

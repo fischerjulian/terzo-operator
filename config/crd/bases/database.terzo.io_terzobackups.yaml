@@ -125,6 +125,15 @@ spec:
                   Required unless spec.objectStore is configured for off-cluster DR backups.
                   IRREVERSIBLE: the target backup PVC cannot be changed after creation.
                 type: string
+              stuckCleanupWarningSeconds:
+                default: 600
+                description: |-
+                  StuckCleanupWarningSeconds overrides the elapsed deletion duration in seconds
+                  after which an incomplete backup cleanup emits a CleanupStuck Warning event
+                  and condition without ever dropping finalizers early (DS-24 Entry 8; default 600s = 10m).
+                format: int32
+                minimum: 1
+                type: integer
             required:
             - instanceName
             type: object
@@ -210,6 +219,12 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              effectiveStuckCleanupWarningSeconds:
+                description: |-
+                  EffectiveStuckCleanupWarningSeconds records the active stuck-cleanup warning
+                  threshold in seconds (DS-24 Entry 8; default 600).
+                format: int32
+                type: integer
               observedGeneration:
                 description: ObservedGeneration is the latest generation reconciled
                   by the controller.

@@ -35,20 +35,31 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-The local `v0.8.0-rc.1` release candidate covers single-instance lifecycle,
-first-class Service Binding (`TerzoBinding`, `UC-CSB` & `UC-DSB`, with live
-`make test-e2e-binding` and 6/6 live `service-round-trip` including
-`binding-use`), recurring Scheduled Backups (`TerzoBackupSchedule`, `UC-SBK`
-`SBK-1`..`SBK-9`, with live `make test-e2e-scheduled-backup`), stateless read
-replicas, PVC backup/restore, Shared-Nothing Raft HA (`UC-CHA`, 3-Data & 2-Data
-+ 1-Witness with hard Multi-AZ anti-affinity and zero-downtime Switchover
-rolling upgrades), elastic `darray` workers (`spec.workers`), optional Terzo
-Studio (`spec.studio`), and Standby-only off-cluster DR archiving &
-Point-in-Time Recovery (`UC-PITR`, including `DS-33` cluster-loss recovery
-verified across two disposable Kind clusters via `make test-e2e-cluster-loss`
-and 4-node Multi-AZ chaos E2E via `make test-e2e-ha`). External CA certificate
-issuance, multi-site DR orchestration (`UC-DR`), fork/clone/migration
-(`UC-FCM`), and maintenance windows (`UC-MWM`) remain out of scope. See
+The current `v1alpha1` tree (`v0.8.0-rc.1` + Slices 31–33) covers all **21
+applicable DataSmithOS `v0.123.0` standard use cases**: single-instance
+lifecycle with all eight `DS-24` lifecycle policy defaults implemented
+(`spec.deletionProtection`, mutable `spec.storage.retentionPolicy`,
+`RetainedPVCExists` refusal & `spec.storage.adoptExistingPVC`, and
+`CleanupStuck` warning thresholds), first-class Service Binding (`TerzoBinding`,
+`UC-CSB` & `UC-DSB`, `make test-e2e-binding`, 6/6 live `service-round-trip`),
+recurring Scheduled Backups (`TerzoBackupSchedule`, `UC-SBK`,
+`make test-e2e-scheduled-backup`), declarative Maintenance Window Management
+(`spec.maintenanceWindow`, `UC-MWM`, `make test-e2e-maintenance`), declarative
+Disaster Recovery (`spec.disasterRecovery`, `UC-DR` `DR-1`..`DR-9` with
+non-disruptive rehearsal & suspended cutover Jobs, `make test-e2e-dr`),
+first-class Fork / Clone / Migration (`spec.bootstrapFrom`, `UC-FCM`
+`FCM-1`..`FCM-9` with compatibility gates, side-by-side `backup-pvc` forks, and
+`object-store-pitr` cutover migrations, `make test-e2e-clone`), Upstream Release
+Response (`UC-URR` `.datasmith/dependency-inventory.yaml`,
+`.datasmith/upstream-events.yaml`, `make upstream-check`, and deterministic
+pure-Go SPDX 2.3 SBOM `make sbom` → `dist/sbom.spdx.json`), Shared-Nothing Raft
+HA (`UC-CHA`, 3-Data & 2-Data + 1-Witness, `make test-e2e-ha`), elastic `darray`
+workers (`spec.workers`), real-time streaming budgets (`spec.streaming`),
+optional Terzo Studio (`spec.studio`), and Standby-only off-cluster DR archiving
+& Point-in-Time Recovery (`UC-PITR`, including `DS-33` two-cluster recovery
+drill via `make test-e2e-cluster-loss`). External CA certificate issuance, live
+zero-downtime streaming/CDC migration, cross-region DNS/bucket replication, and
+hosted Cosign/SLSA sealing remain out of scope / platform-managed. See
 [the HA contract](docs/ha-contract.md) and
 [the use-case tree](.datasmith/use-case-tree.yaml) for the precise 22-node
 DataSmithOS capability boundary.

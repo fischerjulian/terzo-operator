@@ -41,6 +41,10 @@ const (
 	ConditionDegraded              = "Degraded"
 	ConditionMaintenanceWindowOpen = "MaintenanceWindowOpen"
 	ConditionMaintenanceDeferred   = "MaintenanceDeferred"
+	ConditionDisasterRecoveryReady = "DisasterRecoveryReady"
+	ConditionRPOHealthy            = "RPOHealthy"
+	ConditionCleanupStuck          = "CleanupStuck"
+	ConditionBootstrapReady        = "BootstrapReady"
 )
 
 // TerzoMaintenanceOverrideClass classifies an explicit out-of-window override (MWM-4).
@@ -209,9 +213,19 @@ type TerzoStorageSpec struct {
 
 	// RetentionPolicy controls whether the StatefulSet's dynamically provisioned
 	// PersistentVolumeClaim is retained or deleted when the Terzo instance is deleted.
+	// Mutable at any time per DS-24 Entry 2 (reflected in status.effectiveRetentionPolicy).
 	// +kubebuilder:validation:Enum=Retain;Delete
 	// +kubebuilder:default:=Retain
 	RetentionPolicy appsv1.PersistentVolumeClaimRetentionPolicyType `json:"retentionPolicy,omitempty"`
+
+	// AdoptExistingPVC explicitly permits a newly created Terzo instance to bind
+	// a pre-existing retained data-<name>-0 PersistentVolumeClaim in the same
+	// namespace (DS-24 Entry 3). When false (default), creating a new instance
+	// while a retained PVC of the same name exists is visibly refused with
+	// Reason=RetainedPVCExists.
+	// +kubebuilder:default:=false
+	// +optional
+	AdoptExistingPVC bool `json:"adoptExistingPVC,omitempty"`
 }
 
 // TerzoServiceSpec configures the client-facing Service.
@@ -494,6 +508,495 @@ type TerzoStreamingSpec struct {
 	CompactInterval string `json:"compactInterval,omitempty"`
 }
 
+// TerzoDRPosture classifies the declared Disaster Recovery tier (UC-DR / DR-1, DR-2).
+// +kubebuilder:validation:Enum=backup-and-restore;pilot-light;warm-standby;hot-standby
+type TerzoDRPosture string
+
+const (
+	TerzoDRPostureBackupAndRestore TerzoDRPosture = "backup-and-restore"
+	TerzoDRPosturePilotLight       TerzoDRPosture = "pilot-light"
+	TerzoDRPostureWarmStandby      TerzoDRPosture = "warm-standby"
+	TerzoDRPostureHotStandby       TerzoDRPosture = "hot-standby"
+)
+
+// TerzoDRScope classifies the catastrophe assumption covered by DR (DR-1).
+// +kubebuilder:validation:Enum=cluster-loss;site-loss;region-loss
+type TerzoDRScope string
+
+const (
+	TerzoDRScopeClusterLoss TerzoDRScope = "cluster-loss"
+	TerzoDRScopeSiteLoss    TerzoDRScope = "site-loss"
+	TerzoDRScopeRegionLoss  TerzoDRScope = "region-loss"
+)
+
+// TerzoDRDrillCadence declares the expected DR rehearsal cadence (DR-8).
+// +kubebuilder:validation:Enum=none;monthly;quarterly;annually
+type TerzoDRDrillCadence string
+
+const (
+	TerzoDRDrillCadenceNone      TerzoDRDrillCadence = "none"
+	TerzoDRDrillCadenceMonthly   TerzoDRDrillCadence = "monthly"
+	TerzoDRDrillCadenceQuarterly TerzoDRDrillCadence = "quarterly"
+	TerzoDRDrillCadenceAnnually  TerzoDRDrillCadence = "annually"
+)
+
+// TerzoDRDrillScope describes the granularity of a recorded DR rehearsal (DR-8).
+// +kubebuilder:validation:Enum=tabletop;simulated-cutover;live-cutover;full-dr-exercise
+type TerzoDRDrillScope string
+
+const (
+	TerzoDRDrillScopeTabletop         TerzoDRDrillScope = "tabletop"
+	TerzoDRDrillScopeSimulatedCutover TerzoDRDrillScope = "simulated-cutover"
+	TerzoDRDrillScopeLiveCutover      TerzoDRDrillScope = "live-cutover"
+	TerzoDRDrillScopeFullExercise     TerzoDRDrillScope = "full-dr-exercise"
+)
+
+// TerzoDRFailoverMode selects declarative DR rehearsal or cutover execution (DR-4..DR-6).
+// +kubebuilder:validation:Enum=none;rehearsal;cutover
+type TerzoDRFailoverMode string
+
+const (
+	TerzoDRFailoverModeNone      TerzoDRFailoverMode = "none"
+	TerzoDRFailoverModeRehearsal TerzoDRFailoverMode = "rehearsal"
+	TerzoDRFailoverModeCutover   TerzoDRFailoverMode = "cutover"
+)
+
+// TerzoDRFailoverPhase summarizes declarative DR execution progress (DR-5..DR-9).
+// +kubebuilder:validation:Enum=Idle;Validating;Executing;Verified;CutoverReady;Failed
+type TerzoDRFailoverPhase string
+
+const (
+	TerzoDRFailoverPhaseIdle         TerzoDRFailoverPhase = "Idle"
+	TerzoDRFailoverPhaseValidating   TerzoDRFailoverPhase = "Validating"
+	TerzoDRFailoverPhaseExecuting    TerzoDRFailoverPhase = "Executing"
+	TerzoDRFailoverPhaseVerified     TerzoDRFailoverPhase = "Verified"
+	TerzoDRFailoverPhaseCutoverReady TerzoDRFailoverPhase = "CutoverReady"
+	TerzoDRFailoverPhaseFailed       TerzoDRFailoverPhase = "Failed"
+)
+
+// TerzoDRDrillRecordSpec records an executed DR rehearsal or full exercise (DR-8).
+type TerzoDRDrillRecordSpec struct {
+	// DrilledAt is the RFC 3339 timestamp when the drill completed.
+	// +kubebuilder:validation:MinLength=1
+	DrilledAt string `json:"drilledAt"`
+
+	// Scope records the rehearsal granularity (tabletop, simulated-cutover, live-cutover, full-dr-exercise).
+	// +kubebuilder:validation:Enum=tabletop;simulated-cutover;live-cutover;full-dr-exercise
+	Scope TerzoDRDrillScope `json:"scope"`
+
+	// Outcome records whether the drill passed, failed, or completed with degraded findings.
+	// +kubebuilder:validation:Enum=passed;failed;degraded
+	Outcome string `json:"outcome"`
+
+	// MeasuredRPOSeconds records the observed data loss window in seconds during the drill.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MeasuredRPOSeconds *int64 `json:"measuredRPOSeconds,omitempty"`
+
+	// MeasuredRTOSeconds records the observed recovery duration in seconds during the drill.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MeasuredRTOSeconds *int64 `json:"measuredRTOSeconds,omitempty"`
+
+	// EvidenceRef points to the retained drill log or evidence artifact.
+	// +optional
+	EvidenceRef string `json:"evidenceRef,omitempty"`
+
+	// IssuesFound lists any unresolved issues discovered during the drill.
+	// +optional
+	IssuesFound []string `json:"issuesFound,omitempty"`
+}
+
+// TerzoDRFailoverSpec configures declarative DR rehearsal or cutover recovery (DR-4..DR-9).
+type TerzoDRFailoverSpec struct {
+	// Mode selects whether to stay idle (none), run a non-disruptive recovery
+	// verification Job into ephemeral storage (rehearsal), or reconstruct the
+	// suspended target instance's data PVC from the surviving DR archive (cutover).
+	// +kubebuilder:validation:Enum=none;rehearsal;cutover
+	// +kubebuilder:default:=none
+	Mode TerzoDRFailoverMode `json:"mode"`
+
+	// SourceSite identifies the site or cluster assumed lost/replaced.
+	// +optional
+	SourceSite string `json:"sourceSite,omitempty"`
+
+	// TargetDatabase names the Terzo database to verify or recover from the DR archive.
+	// +kubebuilder:validation:Pattern="^[A-Za-z][A-Za-z0-9_]*$"
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	TargetDatabase string `json:"targetDatabase,omitempty"`
+
+	// TargetTime recovers strictly up to this RFC 3339 timestamp (mutually exclusive with targetLsn/targetLatest).
+	// +optional
+	TargetTime string `json:"targetTime,omitempty"`
+
+	// TargetLSN recovers strictly up to this exact WAL LSN (mutually exclusive with targetTime/targetLatest).
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	TargetLSN *int64 `json:"targetLsn,omitempty"`
+
+	// TargetLatest recovers through the latest contiguous archived WAL LSN.
+	// +optional
+	TargetLatest bool `json:"targetLatest,omitempty"`
+
+	// ArchiveStore overrides the surviving off-cluster DR archive store used for recovery.
+	// When omitted, uses spec.backup.archiveStore.
+	// +optional
+	ArchiveStore *TerzoObjectStoreSpec `json:"archiveStore,omitempty"`
+
+	// InitiatedBy records the operator or automation authorizing the DR drill or cutover.
+	// +optional
+	InitiatedBy string `json:"initiatedBy,omitempty"`
+
+	// Reason records the incident ticket, site-loss declaration, or rehearsal purpose.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+}
+
+// TerzoDisasterRecoverySpec declares catastrophe-scale Disaster Recovery posture,
+// surviving-store assumptions, emergency secret prerequisites, RPO/RTO targets,
+// drillability cadence, and declarative rehearsal/cutover orchestration (UC-DR / DR-1..DR-9).
+type TerzoDisasterRecoverySpec struct {
+	// Enabled activates DR posture validation, RPO/RTO monitoring, and drill tracking.
+	// +kubebuilder:default:=false
+	Enabled bool `json:"enabled"`
+
+	// Posture declares the target DR tier: backup-and-restore, pilot-light,
+	// warm-standby, or hot-standby (DR-2).
+	// +kubebuilder:validation:Enum=backup-and-restore;pilot-light;warm-standby;hot-standby
+	// +kubebuilder:default:=backup-and-restore
+	// +optional
+	Posture TerzoDRPosture `json:"posture,omitempty"`
+
+	// DisasterScope declares the catastrophe assumption covered: cluster-loss,
+	// site-loss, or region-loss (DR-1).
+	// +kubebuilder:validation:Enum=cluster-loss;site-loss;region-loss
+	// +kubebuilder:default:=cluster-loss
+	// +optional
+	DisasterScope TerzoDRScope `json:"disasterScope,omitempty"`
+
+	// SiteName identifies the primary site or availability region hosting this instance (DR-2).
+	// +optional
+	SiteName string `json:"siteName,omitempty"`
+
+	// SecondarySiteName identifies the designated recovery site or region (DR-2).
+	// Required and distinct from siteName when disasterScope is site-loss or region-loss.
+	// +optional
+	SecondarySiteName string `json:"secondarySiteName,omitempty"`
+
+	// TargetRPOSeconds declares the maximum acceptable recovery point objective in seconds (DR-7).
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	TargetRPOSeconds *int64 `json:"targetRPOSeconds,omitempty"`
+
+	// TargetRTOSeconds declares the maximum acceptable recovery time objective in seconds (DR-7).
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	TargetRTOSeconds *int64 `json:"targetRTOSeconds,omitempty"`
+
+	// DrillCadence sets the expected DR rehearsal cadence (DR-8).
+	// +kubebuilder:validation:Enum=none;monthly;quarterly;annually
+	// +kubebuilder:default:=quarterly
+	// +optional
+	DrillCadence TerzoDRDrillCadence `json:"drillCadence,omitempty"`
+
+	// EmergencySecretNames lists Secrets in this namespace that must exist with
+	// non-empty data for catastrophe recovery (e.g. off-cluster archive credentials,
+	// TLS/CA bundles, KMS/recovery key material; DR-3).
+	// +optional
+	EmergencySecretNames []string `json:"emergencySecretNames,omitempty"`
+
+	// LastDrill records the most recent externally executed DR rehearsal or exercise (DR-8).
+	// +optional
+	LastDrill *TerzoDRDrillRecordSpec `json:"lastDrill,omitempty"`
+
+	// Failover configures declarative non-disruptive DR rehearsal or suspended
+	// target cutover reconstruction from the surviving DR archive (DR-4..DR-9).
+	// +optional
+	Failover *TerzoDRFailoverSpec `json:"failover,omitempty"`
+}
+
+// TerzoDisasterRecoveryStatus surfaces truthful DR posture, RPO/RTO observations,
+// emergency input verification, drill freshness, failover progress, and residual risks (DR-1..DR-9).
+type TerzoDisasterRecoveryStatus struct {
+	// Enabled is true when spec.disasterRecovery.enabled is true.
+	Enabled bool `json:"enabled"`
+
+	// EffectivePosture reports the active DR posture tier.
+	EffectivePosture string `json:"effectivePosture,omitempty"`
+
+	// DisasterScope reports the declared catastrophe assumption.
+	DisasterScope string `json:"disasterScope,omitempty"`
+
+	// SiteName reports the declared primary site/region.
+	SiteName string `json:"siteName,omitempty"`
+
+	// SecondarySiteName reports the declared secondary recovery site/region.
+	SecondarySiteName string `json:"secondarySiteName,omitempty"`
+
+	// ArchiveStoreURL reports the resolved surviving off-cluster archive URI.
+	ArchiveStoreURL string `json:"archiveStoreURL,omitempty"`
+
+	// EmergencyInputsVerified is true when all required archive credentials and
+	// emergencySecretNames exist in the namespace with non-empty data (DR-3).
+	EmergencyInputsVerified bool `json:"emergencyInputsVerified"`
+
+	// MissingEmergencyInputs names any missing or empty emergency recovery Secrets (DR-3).
+	MissingEmergencyInputs []string `json:"missingEmergencyInputs,omitempty"`
+
+	// TargetRPOSeconds reports the effective RPO objective in seconds (DR-7).
+	TargetRPOSeconds int64 `json:"targetRPOSeconds,omitempty"`
+
+	// ObservedRPOSeconds reports the live archive lag in seconds (now - latestRecoverableTime),
+	// when a recoverable archive timestamp is observed (DR-7).
+	ObservedRPOSeconds *int64 `json:"observedRPOSeconds,omitempty"`
+
+	// TargetRTOSeconds reports the effective RTO objective in seconds (DR-7).
+	TargetRTOSeconds int64 `json:"targetRTOSeconds,omitempty"`
+
+	// ObservedRTOSeconds reports the measured recovery Job duration in seconds from
+	// the latest rehearsal/cutover Job or recorded drill (DR-7 / DR-8).
+	ObservedRTOSeconds *int64 `json:"observedRTOSeconds,omitempty"`
+
+	// DrillStatus summarizes rehearsal currency: not-drilled, current, overdue, or failed (DR-8).
+	DrillStatus string `json:"drillStatus,omitempty"`
+
+	// LastDrillAt reports the RFC 3339 timestamp of the latest passed drill or rehearsal.
+	LastDrillAt string `json:"lastDrillAt,omitempty"`
+
+	// NextDrillDueAt reports when the next DR rehearsal is due per drillCadence (DR-8).
+	NextDrillDueAt string `json:"nextDrillDueAt,omitempty"`
+
+	// FailoverPhase reports the current state of declarative DR rehearsal or cutover (DR-5..DR-9).
+	FailoverPhase TerzoDRFailoverPhase `json:"failoverPhase,omitempty"`
+
+	// FailoverJobName names the owned batch/v1 Job executing the latest rehearsal or cutover.
+	FailoverJobName string `json:"failoverJobName,omitempty"`
+
+	// LastFailoverMessage surfaces completion details or failure escalation guidance (DR-9).
+	LastFailoverMessage string `json:"lastFailoverMessage,omitempty"`
+
+	// ResidualRisks explicitly discloses unautomated or unmet DR assumptions (DR-7 / DR-9).
+	ResidualRisks []string `json:"residualRisks,omitempty"`
+}
+
+// TerzoBootstrapMode classifies the operator intent of a fork, clone, or migration (UC-FCM / FCM-1).
+// +kubebuilder:validation:Enum=branch-fork;test-clone;migration
+type TerzoBootstrapMode string
+
+const (
+	TerzoBootstrapModeBranchFork TerzoBootstrapMode = "branch-fork"
+	TerzoBootstrapModeTestClone  TerzoBootstrapMode = "test-clone"
+	TerzoBootstrapModeMigration  TerzoBootstrapMode = "migration"
+)
+
+// TerzoBootstrapPosture declares whether source and target coexist side-by-side or aim at cutover (FCM-2).
+// +kubebuilder:validation:Enum=side-by-side;cutover
+type TerzoBootstrapPosture string
+
+const (
+	TerzoBootstrapPostureSideBySide TerzoBootstrapPosture = "side-by-side"
+	TerzoBootstrapPostureCutover    TerzoBootstrapPosture = "cutover"
+)
+
+// TerzoBootstrapTransferPath selects how target data is populated from source (FCM-4).
+// +kubebuilder:validation:Enum=backup-pvc;object-store-pitr
+type TerzoBootstrapTransferPath string
+
+const (
+	TerzoBootstrapTransferBackupPVC       TerzoBootstrapTransferPath = "backup-pvc"
+	TerzoBootstrapTransferObjectStorePITR TerzoBootstrapTransferPath = "object-store-pitr"
+)
+
+// TerzoBootstrapSourceRetention declares what happens to the source instance upon migration cutover (FCM-8).
+// +kubebuilder:validation:Enum=retain;suspend-on-cutover
+type TerzoBootstrapSourceRetention string
+
+const (
+	TerzoBootstrapSourceRetain           TerzoBootstrapSourceRetention = "retain"
+	TerzoBootstrapSourceSuspendOnCutover TerzoBootstrapSourceRetention = "suspend-on-cutover"
+)
+
+// TerzoBootstrapPhase reports progress of fork, clone, or migration materialization (FCM-5..FCM-9).
+// +kubebuilder:validation:Enum=Pending;Validating;Transferring;Verifying;Ready;CutoverComplete;Failed
+type TerzoBootstrapPhase string
+
+const (
+	TerzoBootstrapPhasePending         TerzoBootstrapPhase = "Pending"
+	TerzoBootstrapPhaseValidating      TerzoBootstrapPhase = "Validating"
+	TerzoBootstrapPhaseTransferring    TerzoBootstrapPhase = "Transferring"
+	TerzoBootstrapPhaseVerifying       TerzoBootstrapPhase = "Verifying"
+	TerzoBootstrapPhaseReady           TerzoBootstrapPhase = "Ready"
+	TerzoBootstrapPhaseCutoverComplete TerzoBootstrapPhase = "CutoverComplete"
+	TerzoBootstrapPhaseFailed          TerzoBootstrapPhase = "Failed"
+)
+
+// TerzoBootstrapPITRSpec selects the database and recovery point for object-store-pitr cloning/migration (FCM-4).
+type TerzoBootstrapPITRSpec struct {
+	// DatabaseName names the Terzo database to materialize from the off-cluster archive.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern="^[A-Za-z][A-Za-z0-9_]*$"
+	DatabaseName string `json:"databaseName"`
+
+	// TargetTime materializes strictly up to this RFC 3339 timestamp (mutually exclusive with targetLsn/targetLatest).
+	// +optional
+	TargetTime string `json:"targetTime,omitempty"`
+
+	// TargetLSN materializes strictly up to this exact WAL LSN (mutually exclusive with targetTime/targetLatest).
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	TargetLSN *int64 `json:"targetLsn,omitempty"`
+
+	// TargetLatest materializes through the latest contiguous archived WAL LSN.
+	// +optional
+	TargetLatest bool `json:"targetLatest,omitempty"`
+}
+
+// TerzoBootstrapFromSpec declares first-class fork, clone, or migration intent
+// when creating a new Terzo instance from an existing source or archive (UC-FCM / FCM-1..FCM-9).
+type TerzoBootstrapFromSpec struct {
+	// Mode distinguishes branch-fork, test-clone, and migration intent (FCM-1).
+	// +kubebuilder:validation:Enum=branch-fork;test-clone;migration
+	Mode TerzoBootstrapMode `json:"mode"`
+
+	// Posture selects side-by-side coexistence (default) or migration cutover (FCM-2).
+	// Cutover posture is only valid when mode is migration.
+	// +kubebuilder:validation:Enum=side-by-side;cutover
+	// +kubebuilder:default:=side-by-side
+	// +optional
+	Posture TerzoBootstrapPosture `json:"posture,omitempty"`
+
+	// TransferPath selects backup-pvc (tar extraction from a succeeded PVC-backed
+	// TerzoBackup) or object-store-pitr (point-in-time archive materialization; FCM-4).
+	// +kubebuilder:validation:Enum=backup-pvc;object-store-pitr
+	TransferPath TerzoBootstrapTransferPath `json:"transferPath"`
+
+	// SourceInstanceName names the source Terzo instance in the same namespace
+	// for compatibility checks, coexistence tracking, and optional cutover quiesce (FCM-2/FCM-3).
+	// +optional
+	SourceInstanceName string `json:"sourceInstanceName,omitempty"`
+
+	// BackupName names a succeeded PVC-backed TerzoBackup in the same namespace
+	// when transferPath is backup-pvc (FCM-4).
+	// +optional
+	BackupName string `json:"backupName,omitempty"`
+
+	// ArchiveStore overrides the off-cluster object store used when transferPath
+	// is object-store-pitr. Falls back to sourceInstanceName's spec.backup.archiveStore.
+	// +optional
+	ArchiveStore *TerzoObjectStoreSpec `json:"archiveStore,omitempty"`
+
+	// PointInTime selects the database and point-in-time target when transferPath
+	// is object-store-pitr (FCM-4).
+	// +optional
+	PointInTime *TerzoBootstrapPITRSpec `json:"pointInTime,omitempty"`
+
+	// SourceRetentionPolicy controls whether the source instance remains active
+	// (retain, default) or is suspended (with PVC intact for rollback) when
+	// migration cutover is approved (suspend-on-cutover; FCM-8).
+	// +kubebuilder:validation:Enum=retain;suspend-on-cutover
+	// +kubebuilder:default:=retain
+	// +optional
+	SourceRetentionPolicy TerzoBootstrapSourceRetention `json:"sourceRetentionPolicy,omitempty"`
+
+	// AllowCrossVersion explicitly authorizes cloning or migrating across differing
+	// source and target container images (FCM-3).
+	// +kubebuilder:default:=false
+	// +optional
+	AllowCrossVersion bool `json:"allowCrossVersion,omitempty"`
+
+	// AllowTopologyChange explicitly authorizes moving between standalone and HA
+	// topologies (FCM-3).
+	// +kubebuilder:default:=false
+	// +optional
+	AllowTopologyChange bool `json:"allowTopologyChange,omitempty"`
+
+	// AllowSecurityDowngrade explicitly authorizes omitting TLS or authentication
+	// Secrets that were active on the source instance (FCM-3).
+	// +kubebuilder:default:=false
+	// +optional
+	AllowSecurityDowngrade bool `json:"allowSecurityDowngrade,omitempty"`
+
+	// CutoverApproved authorizes executing final migration cutover once the target
+	// has materialized and passed readiness verification (FCM-7). Mutable after creation.
+	// +kubebuilder:default:=false
+	// +optional
+	CutoverApproved bool `json:"cutoverApproved,omitempty"`
+
+	// InitiatedBy records the operator or automation initiating the fork/clone/migration.
+	// +optional
+	InitiatedBy string `json:"initiatedBy,omitempty"`
+
+	// Reason records the ticket, experiment, or migration rationale.
+	// +optional
+	Reason string `json:"reason,omitempty"`
+}
+
+// TerzoBootstrapStatus surfaces fork, clone, or migration lineage, compatibility
+// checks, materialization state, cutover/rollback posture, and explicit limits (FCM-1..FCM-9).
+type TerzoBootstrapStatus struct {
+	// Phase summarizes the fork/clone/migration lifecycle state.
+	Phase TerzoBootstrapPhase `json:"phase,omitempty"`
+
+	// Mode echoes the resolved intent (branch-fork, test-clone, or migration).
+	Mode string `json:"mode,omitempty"`
+
+	// Posture echoes the coexistence or cutover posture.
+	Posture string `json:"posture,omitempty"`
+
+	// TransferPath echoes the selected transfer mechanism (backup-pvc or object-store-pitr).
+	TransferPath string `json:"transferPath,omitempty"`
+
+	// SourceRef identifies the resolved source instance, backup, or archive URI.
+	SourceRef string `json:"sourceRef,omitempty"`
+
+	// SourceImage records the source instance image observed during compatibility validation.
+	SourceImage string `json:"sourceImage,omitempty"`
+
+	// TargetImage records the target instance image at bootstrap validation time.
+	TargetImage string `json:"targetImage,omitempty"`
+
+	// TopologyTransition summarizes the source-to-target topology relationship.
+	TopologyTransition string `json:"topologyTransition,omitempty"`
+
+	// CompatibilityChecked is true once FCM-3 compatibility checks passed.
+	CompatibilityChecked bool `json:"compatibilityChecked"`
+
+	// CompatibilityWarnings lists explicit opt-in transitions (e.g. cross-version or topology change).
+	CompatibilityWarnings []string `json:"compatibilityWarnings,omitempty"`
+
+	// MaterializedBackupPVC latches the backup PVC name once data materialization succeeds.
+	MaterializedBackupPVC string `json:"materializedBackupPVC,omitempty"`
+
+	// MaterializedArtifactPath latches the backup artifact path once data materialization succeeds.
+	MaterializedArtifactPath string `json:"materializedArtifactPath,omitempty"`
+
+	// DataMaterialized is true once the initContainer seeded and verified data on the target PVC.
+	DataMaterialized bool `json:"dataMaterialized"`
+
+	// Verified is true once target data materialized AND the Terzo workload reached Ready (FCM-6).
+	Verified bool `json:"verified"`
+
+	// CutoverState reports not-applicable, side-by-side-ready, awaiting-approval, or completed (FCM-7).
+	CutoverState string `json:"cutoverState,omitempty"`
+
+	// SourcePosture reports coexisting-active, retained-active, suspended-on-cutover, or external-archive (FCM-8).
+	SourcePosture string `json:"sourcePosture,omitempty"`
+
+	// RollbackPosture states how operators revert if the target is rejected (FCM-8).
+	RollbackPosture string `json:"rollbackPosture,omitempty"`
+
+	// Limitations honestly discloses unsupported transfer classes such as live CDC migration (FCM-9).
+	Limitations []string `json:"limitations,omitempty"`
+
+	// CompletedAt records the RFC 3339 timestamp when target verification completed.
+	CompletedAt string `json:"completedAt,omitempty"`
+
+	// Message provides human-readable bootstrap progress, cutover guidance, or failure details.
+	Message string `json:"message,omitempty"`
+}
+
 // TerzoSpec defines the desired state of Terzo.
 type TerzoSpec struct {
 	// Image is a Terzo server container image. Pin a digest for production.
@@ -506,10 +1009,26 @@ type TerzoSpec struct {
 	ImagePullPolicy corev1.PullPolicy `json:"imagePullPolicy,omitempty"`
 
 	// Storage configures the durable database volume.
-	// IRREVERSIBLE: storage size and class cannot be mutated in place in v1alpha1.
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="storage is immutable in v1alpha1; create a new Terzo instance to change it"
+	// IRREVERSIBLE: storage size and storageClassName cannot be mutated in place in v1alpha1;
+	// retentionPolicy and adoptExistingPVC remain mutable at any time per DS-24 Entries 2 & 3.
+	// +kubebuilder:validation:XValidation:rule="self.size == oldSelf.size && (!has(self.storageClassName) ? !has(oldSelf.storageClassName) : (has(oldSelf.storageClassName) && self.storageClassName == oldSelf.storageClassName))",message="storage.size and storage.storageClassName are immutable in v1alpha1; create a new Terzo instance to change them"
 	// +optional
 	Storage TerzoStorageSpec `json:"storage,omitempty"`
+
+	// DeletionProtection prevents accidental deletion of this Terzo instance when
+	// true by holding finalizer database.terzo.io/deletion-protection until set
+	// back to false (DS-24 Entry 1; off by default, recorded in status.deletionProtection).
+	// +kubebuilder:default:=false
+	// +optional
+	DeletionProtection *bool `json:"deletionProtection,omitempty"`
+
+	// StuckCleanupWarningSeconds overrides the elapsed deletion duration in seconds
+	// after which an incomplete finalizer cleanup emits a CleanupStuck Warning event
+	// and condition without ever dropping finalizers early (DS-24 Entry 8; default 600s = 10m).
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:default:=600
+	// +optional
+	StuckCleanupWarningSeconds *int32 `json:"stuckCleanupWarningSeconds,omitempty"`
 
 	// Suspended pauses the Terzo server workload by scaling its StatefulSet to zero
 	// replicas while preserving the durable data PersistentVolumeClaim and Services.
@@ -582,6 +1101,20 @@ type TerzoSpec struct {
 	// backups (UC-MWM).
 	// +optional
 	MaintenanceWindow *TerzoMaintenanceWindowSpec `json:"maintenanceWindow,omitempty"`
+
+	// DisasterRecovery declares catastrophe-scale Disaster Recovery posture,
+	// RPO/RTO targets, emergency recovery Secret checks, drill cadence, and
+	// declarative rehearsal/cutover orchestration (UC-DR / DR-1..DR-9).
+	// +optional
+	DisasterRecovery *TerzoDisasterRecoverySpec `json:"disasterRecovery,omitempty"`
+
+	// BootstrapFrom declares first-class fork, clone, or migration materialization
+	// when provisioning this Terzo instance from an existing source or archive (UC-FCM).
+	// Core source identity fields (mode, transferPath, sourceInstanceName, backupName)
+	// are immutable after creation; cutoverApproved and compatibility opt-ins remain mutable.
+	// +kubebuilder:validation:XValidation:rule="self.mode == oldSelf.mode && self.transferPath == oldSelf.transferPath && (!has(self.sourceInstanceName) ? !has(oldSelf.sourceInstanceName) : (has(oldSelf.sourceInstanceName) && self.sourceInstanceName == oldSelf.sourceInstanceName)) && (!has(self.backupName) ? !has(oldSelf.backupName) : (has(oldSelf.backupName) && self.backupName == oldSelf.backupName))",message="bootstrapFrom.mode, transferPath, sourceInstanceName, and backupName are immutable after creation"
+	// +optional
+	BootstrapFrom *TerzoBootstrapFromSpec `json:"bootstrapFrom,omitempty"`
 }
 
 // TerzoStatus defines the observed state of Terzo.
@@ -647,6 +1180,28 @@ type TerzoStatus struct {
 	// operations, and audited security/emergency overrides (UC-MWM).
 	// +optional
 	MaintenanceWindow *TerzoMaintenanceWindowStatus `json:"maintenanceWindow,omitempty"`
+
+	// DeletionProtection records the effective deletion protection state on this
+	// instance (DS-24 Entry 1).
+	DeletionProtection bool `json:"deletionProtection,omitempty"`
+
+	// EffectiveRetentionPolicy records the active PVC deletion retention policy
+	// reconciled onto the owned StatefulSet (DS-24 Entry 2).
+	EffectiveRetentionPolicy appsv1.PersistentVolumeClaimRetentionPolicyType `json:"effectiveRetentionPolicy,omitempty"`
+
+	// EffectiveStuckCleanupWarningSeconds records the active stuck-cleanup warning
+	// threshold in seconds (DS-24 Entry 8; default 600).
+	EffectiveStuckCleanupWarningSeconds int32 `json:"effectiveStuckCleanupWarningSeconds,omitempty"`
+
+	// DisasterRecovery surfaces live DR posture, RPO/RTO lag, emergency secret
+	// verification, drill status, failover state, and residual risks (UC-DR).
+	// +optional
+	DisasterRecovery *TerzoDisasterRecoveryStatus `json:"disasterRecovery,omitempty"`
+
+	// Bootstrap surfaces fork, clone, or migration lineage, compatibility checks,
+	// materialization progress, cutover/rollback posture, and explicit limits (UC-FCM).
+	// +optional
+	Bootstrap *TerzoBootstrapStatus `json:"bootstrap,omitempty"`
 }
 
 // +kubebuilder:object:root=true

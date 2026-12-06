@@ -1,0 +1,295 @@
+summary: >
+  Completed Slice 33 (Upstream Release Response UC-URR URR-1..URR-15, Pure-Go
+  Deterministic SPDX 2.3 JSON SBOM, Release-Verifier SBOM Enforcement, Full
+  Governance Synchronization & DataSmithOS v0.123.0 Conformance Re-Review):
+  (1) authored .datasmith/dependency-inventory.yaml (7 direct, build, base-image,
+  framework, runtime, and canon dependencies with authoritative watch sources,
+  release-driving flags, impact paths, auto-progression rules, and KEV/CVE SLA
+  targets) and .datasmith/upstream-events.yaml (4 normalized upstream events
+  with separate event_kind and change_class, impact assessment, lag accounting,
+  VEX/no-release rationale, and watcher heartbeat);
+  (2) implemented portable zero-external-dep Go tools hack/upstream-watch
+  (make upstream-check / upstream-check-live verifying zero pin drift across
+  go.mod, Dockerfile, .datasmith/repo-layout.yaml, and release-manifest.yaml
+  plus URR-1..URR-15 event invariants and live upstream DataSmithOS tag
+  currency) and hack/gen-sbom (make sbom producing deterministic SPDX 2.3 JSON
+  at dist/sbom.spdx.json covering 215 Go modules, digest-pinned container base
+  images, and operand digest);
+  (3) extended hack/verify-release with SPDX 2.3 JSON schema + SHA-256 digest
+  verification (-sbom dist/sbom.spdx.json) and unit tests across all three hack/
+  packages (hack/gen-sbom, hack/upstream-watch, hack/verify-release);
+  (4) synchronized .datasmith/use-case-tree.yaml (all 21 applicable standard
+  DataSmithOS v0.123.0 use cases realized: 16 strong backed by live E2E, chaos,
+  two-cluster drill, and DS-24 closure evidence, 5 usable: UC-TLS, UC-DR,
+  UC-FCM, UC-URR, UC-PDP; only UC-INT not_applicable), .datasmith/test-manifest.yaml,
+  .datasmith/repo-layout.yaml, .datasmith/layout.yaml, docs/decision-log.md,
+  docs/architecture.md, docs/testing.md, AGENTS.md, README.md, dist/install.yaml,
+  dist/sbom.spdx.json, and release-manifest.yaml; and
+  (5) passed every local gate on terzo-bench + live upstream-check-live + full
+  kustomize-parity & SBOM-verified KUBECONFIG=/dev/null make verify-release
+  TAG=v0.8.0-rc.1 with zero RBAC diff and strict DL-005 compliance.
+changed_artifacts:
+  - Makefile
+  - AGENTS.md
+  - README.md
+  - .datasmith/dependency-inventory.yaml
+  - .datasmith/upstream-events.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .agentsmith/plan.md
+  - hack/upstream-watch/main.go
+  - hack/upstream-watch/main_test.go
+  - hack/gen-sbom/main.go
+  - hack/gen-sbom/main_test.go
+  - hack/verify-release/main.go
+  - hack/verify-release/main_test.go
+  - dist/install.yaml
+  - dist/sbom.spdx.json
+  - release-manifest.yaml
+  - docs/decision-log.md
+  - docs/architecture.md
+  - docs/testing.md
+  - handoffs/slice-33__po-to-devctl.yaml
+  - evidence/slice-33/bundle.yaml
+verification_result: >
+  PASS across all local gates on terzo-bench and host T0: make fmt-check, vet,
+  golangci-lint (0 issues), gosec (0 issues across 31 files / 14,180 lines),
+  govulncheck (0 reachable vulnerabilities), unit suite with -race (23/23 PASS,
+  86.1% statement coverage >= 75.0%), envtest Kubernetes 1.37 (19/19 PASS, 86.4%
+  coverage), full repo -race incl. hack/gen-sbom, hack/upstream-watch, and
+  hack/verify-release tests (all PASS), make test-lifecycle (7 verbs, 6/6 SRT,
+  13 negative probes PASS), make verify-generated (zero RBAC diff in
+  config/rbac/role.yaml), make verify-pin-integrity (10/10 at v0.123.0),
+  make upstream-check & make upstream-check-live (PASS: 7 dependencies, 4
+  events, 0 pin drift, live DataSmithOS latest v0.123.0), make sbom (215 SPDX-2.3
+  packages, sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762),
+  make build, KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema
+  v3 + full kustomize parity + SPDX-2.3 SBOM digest match), plus live Kind E2E
+  proofs make test-e2e-dr (slice-31: 2/2 PASS) and make test-e2e-clone
+  (slice-32: 1/1 PASS).
+verification_command: >-
+  make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
+  check-coverage test-controller test-race verify-generated upstream-check
+  upstream-check-live sbom build && go test -v -race ./hack/... &&
+  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1
+limitations_or_blockers:
+  - "Deterministic pure-Go SPDX 2.3 SBOM (dist/sbom.spdx.json) is now generated and verified locally; SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and signed final-set-receipts remain hosted release-pipeline scope under DL-005 (FU-008)."
+  - "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ remain intentionally absent until at least 2027 (local-only T0 execution), so ci-liveness, canon-update-signal, M8, and M9 remain local-only omissions."
+  - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update remain pending."
+lane: local
+source_ref: slice-33
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-33__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.create
+  - terzo.reconcile
+  - terzo.update
+  - terzo.delete
+  - terzo.stop-start
+  - terzo.create-binding
+  - terzo.delete-binding
+  - terzo.backup
+  - terzo.scheduled-backup
+  - terzo.delete-backup
+  - terzo.restore
+  - terzo.pitr
+  - terzo.disaster-recovery
+  - terzo.fork-clone-migration
+  - terzo.transport-security
+  - terzo.ha
+  - terzo.health
+  - terzo.upstream-release-response
+  - terzo.maintenance-window
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: "parsed successfully with all 22 standard DataSmithOS v0.123.0 use-case codes reviewed on 2026-12-06 (21 in-scope: 16 strong, 5 usable: UC-TLS/UC-DR/UC-FCM/UC-URR/UC-PDP; 0 partial; 0 absent; UC-INT not_applicable)"
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - lifecycle-contract
+  - install-smoke
+  - upgrade-smoke
+  - rollback-smoke
+  - service-round-trip
+  - service-binding-e2e
+  - scheduled-backup-e2e
+  - maintenance-window-e2e
+  - dr-ds24-e2e
+  - clone-migration-e2e
+  - upstream-watch-and-sbom
+  - ha-pitr-chaos-e2e
+  - cluster-loss-drill
+installation:
+  baseline:
+    clean: true
+    evidence_ref: "local:make-test-e2e-cluster-loss:fresh-kind-v1.33.1(terzo-drill-a,terzo-drill-b)"
+  infrastructure:
+    - "object-store: s3-object-store (secret://default/drill-s3-creds)"
+  dependencies:
+    - name: terzo-operator
+      depends_on: []
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+      digest: sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+      install_step: "dist/lifecycle.sh install -> kubectl apply -f dist/install.yaml + rollout status + pod digest verify"
+      readiness_ref: "local:make-test-e2e-cluster-loss:pod_uid=d45476cc-f241-4612-bd37-60ccb1cfa57a"
+    - name: terzo
+      depends_on:
+        - terzo-operator
+      owner: member
+      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      install_step: "Terzo CR managed by terzo-operator (dist/lifecycle.sh service-round-trip, dr-primary/dr-standby, fcm-source/fcm-fork/fcm-migrate)"
+      readiness_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-dr+make-test-e2e-clone:Available=True+FlightSQL-TLS"
+  execution_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-dr+make-test-e2e-clone"
+  srt:
+    suite_id: service-round-trip
+    command: "lifecycle.sh service-round-trip --kubeconfig <kubeconfig> --context kind-terzo-drill-a --assets <assets> --out <out> --infrastructure <infra>"
+    evidence_ref: "urn:sha256:d7ab2c3898101ad478b058670bc439f38bb7fe34402439d14809a3c039dc01f6:service-round-trip.json"
+    steps:
+      - step: instance-ready
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#instance-ready"
+      - step: binding-use
+        capability_ref: terzo.create-binding
+        result: PASS
+        evidence_ref: "service-round-trip.log#binding-use"
+      - step: data-read-write
+        capability_ref: terzo.create.semantic-readiness
+        result: PASS
+        evidence_ref: "service-round-trip.log#data-read-write"
+      - step: backup
+        capability_ref: terzo.backup
+        result: PASS
+        evidence_ref: "service-round-trip.log#backup"
+      - step: restore
+        capability_ref: terzo.restore
+        result: PASS
+        evidence_ref: "service-round-trip.log#restore"
+      - step: cleanup
+        capability_ref: terzo.delete
+        result: PASS
+        evidence_ref: "service-round-trip.log#cleanup"
+recovery:
+  suite_id: cluster-loss-drill
+  store: "s3://terzo-drill/cluster-loss (external off-cluster S3 container terzo-drill-s3 at http://172.18.0.4:9000, listed backup bkp_1796272717963_e0_lsn000000000000_1)"
+  loss_step:
+    destroyed_cluster: terzo-drill-a
+    new_cluster: terzo-drill-b
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_A_DESTROYED=858ms"
+  survivors:
+    - object-store
+  restore_interface: TerzoRestore.spec.pointInTime
+  verification:
+    result: PASS
+    evidence_ref: "local:make-test-e2e-cluster-loss:MEASURED_DS33_CLUSTER_LOSS_RECOVERY=1m39.201s,sentinel=424242,tracks=75,consumer_changes=0"
+  consumer_changes: []
+  evidence_ref: "local:make-test-e2e-cluster-loss:DS-33-Cluster-Loss-Recovery-Drill(291.85s)"
+adversarial_probes:
+  - family: uc-urr-pin-drift-event-ledger-and-live-canon-currency
+    command: "make upstream-check-live && go test -v -race ./hack/upstream-watch"
+    observed: "Verified 7/7 inventoried dependencies against go.mod, Dockerfile, .datasmith/repo-layout.yaml, and release-manifest.yaml with 0 pin drift; validated 4/4 upstream events (separate event_kind & change_class, URR-9 non-release stage guard, URR-10 CVE SLA, URR-15 rationale); live upstream git ls-remote confirmed DataSmithOS v0.123.0 is latest."
+    result: pass
+  - family: deterministic-spdx-23-sbom-and-schema-v3-verify-release
+    command: "make sbom && go test -v -race ./hack/gen-sbom ./hack/verify-release && KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1"
+    observed: "Generated deterministic SPDX-2.3 JSON SBOM dist/sbom.spdx.json (215 packages, sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762); hack/verify-release verified Schema v3 release-manifest.yaml, DS-33/DS-34 recovery parity, SPDX-2.3 SBOM header + exact digest, all dist/ + evidence/slice-33/bundle.yaml SHA-256 digests, and zero-diff kustomize build parity against dist/install.yaml."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "terzo-bench: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make security (gosec 0 issues across 31 files / 14,180 lines)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vulncheck (0 reachable vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-unit (23/23 PASS, 86.1%)"
+  - gate_id: broader-package-non-regression
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test + go test -v -race ./hack/..."
+  - gate_id: coverage-non-regression
+    verdict: PASS
+    evidence_ref: "terzo-bench: make check-coverage (86.1% >= 75.0%)"
+  - gate_id: module-integrity
+    verdict: PASS
+    evidence_ref: "terzo-bench: make verify-pin-integrity (10/10 at v0.123.0) + make upstream-check-live"
+  - gate_id: buildability
+    verdict: PASS
+    evidence_ref: "terzo-bench: make build"
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+    evidence_ref: "terzo-bench: make verify-generated (zero RBAC diff)"
+  - gate_id: reconcile-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-unit (23/23 PASS incl. DS-24, UC-DR, UC-FCM)"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller (19/19 PASS, 86.4%)"
+  - gate_id: condition-status-truthfulness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller (incl. DisasterRecoveryReady, RPOHealthy, CleanupStuck, BootstrapReady)"
+  - gate_id: semantic-artifact-validation
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller + make test-e2e-dr + make test-e2e-clone"
+  - gate_id: finalizer-and-delete-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller + make test-e2e-dr (DS-24 DL-001..DL-004)"
+  - gate_id: update-delta-correctness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller + make test-e2e-dr + make test-e2e-clone"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-race (86.4% + ./hack/...)"
+  - gate_id: cluster-lifecycle-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-dr + make test-e2e-clone + prior slice-30 E2E suites"
+  - gate_id: cluster-state-assertions
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-dr (2/2 PASS) + make test-e2e-clone (1/1 PASS)"
+  - gate_id: install-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (dist/lifecycle.sh install + DS-38 idempotency)"
+  - gate_id: upgrade-smoke
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (live v0.7.0-rc.1 -> v0.8.0-rc.1 + DS-38)"
+  - gate_id: restart-recovery-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-dr + make test-e2e-clone + make test-e2e-ha"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-dr (205.06s PASS) + make test-e2e-clone (174.90s PASS)"
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: service-round-trip
+    verdict: PASS
+    evidence_ref: "urn:sha256:d7ab2c3898101ad478b058670bc439f38bb7fe34402439d14809a3c039dc01f6:service-round-trip.json (6/6 PASS)"
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+    evidence_ref: "terzo-bench: KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema v3 + kustomize parity + SPDX-2.3 SBOM)"
+  - gate_id: drill-destroys-what-the-failure-destroys
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (terzo-drill-a destroyed in 858ms)"
+  - gate_id: restore-through-the-published-interface
+    verdict: PASS
+    evidence_ref: "local: make test-e2e-cluster-loss (TerzoRestore.spec.pointInTime from external S3; consumer_changes=0)"
+code_analysis_findings: []

@@ -183,7 +183,7 @@ func testUnitMaintenanceWindowDeferralAndOverrides(t *testing.T) {
 
 	// MWM-3 / MWM-6: disruptive image + resource update outside window is DEFERRED (StatefulSet untouched).
 	inst.Generation = 2
-	inst.Spec.Image = "ghcr.io/fischerjulian/terzo:v2"
+	inst.Spec.Image = unitTerzoImageV2
 	inst.Spec.Resources = corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{
 			corev1.ResourceCPU:    resource.MustParse("500m"),

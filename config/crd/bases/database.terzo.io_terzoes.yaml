@@ -118,6 +118,388 @@ spec:
                 required:
                 - archiveStore
                 type: object
+              bootstrapFrom:
+                description: |-
+                  BootstrapFrom declares first-class fork, clone, or migration materialization
+                  when provisioning this Terzo instance from an existing source or archive (UC-FCM).
+                  Core source identity fields (mode, transferPath, sourceInstanceName, backupName)
+                  are immutable after creation; cutoverApproved and compatibility opt-ins remain mutable.
+                properties:
+                  allowCrossVersion:
+                    default: false
+                    description: |-
+                      AllowCrossVersion explicitly authorizes cloning or migrating across differing
+                      source and target container images (FCM-3).
+                    type: boolean
+                  allowSecurityDowngrade:
+                    default: false
+                    description: |-
+                      AllowSecurityDowngrade explicitly authorizes omitting TLS or authentication
+                      Secrets that were active on the source instance (FCM-3).
+                    type: boolean
+                  allowTopologyChange:
+                    default: false
+                    description: |-
+                      AllowTopologyChange explicitly authorizes moving between standalone and HA
+                      topologies (FCM-3).
+                    type: boolean
+                  archiveStore:
+                    description: |-
+                      ArchiveStore overrides the off-cluster object store used when transferPath
+                      is object-store-pitr. Falls back to sourceInstanceName's spec.backup.archiveStore.
+                    properties:
+                      allowHTTP:
+                        description: AllowHTTP permits plain HTTP connections (for
+                          in-cluster MinIO / development).
+                        type: boolean
+                      credentialsSecretName:
+                        description: |-
+                          CredentialsSecretName references a Secret containing cloud credentials
+                          (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                        type: string
+                      endpoint:
+                        description: Endpoint overrides the S3-compatible endpoint
+                          (e.g. http://minio:9000).
+                        type: string
+                      region:
+                        description: Region sets the cloud region (e.g. us-east-1).
+                        type: string
+                      replicaSyncMs:
+                        description: ReplicaSyncMs sets the catalog polling interval
+                          in milliseconds on read replicas.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      url:
+                        description: |-
+                          URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                          az://container/prefix, or file:///mnt/shared).
+                        minLength: 1
+                        type: string
+                    required:
+                    - url
+                    type: object
+                  backupName:
+                    description: |-
+                      BackupName names a succeeded PVC-backed TerzoBackup in the same namespace
+                      when transferPath is backup-pvc (FCM-4).
+                    type: string
+                  cutoverApproved:
+                    default: false
+                    description: |-
+                      CutoverApproved authorizes executing final migration cutover once the target
+                      has materialized and passed readiness verification (FCM-7). Mutable after creation.
+                    type: boolean
+                  initiatedBy:
+                    description: InitiatedBy records the operator or automation initiating
+                      the fork/clone/migration.
+                    type: string
+                  mode:
+                    description: Mode distinguishes branch-fork, test-clone, and migration
+                      intent (FCM-1).
+                    enum:
+                    - branch-fork
+                    - test-clone
+                    - migration
+                    type: string
+                  pointInTime:
+                    description: |-
+                      PointInTime selects the database and point-in-time target when transferPath
+                      is object-store-pitr (FCM-4).
+                    properties:
+                      databaseName:
+                        description: DatabaseName names the Terzo database to materialize
+                          from the off-cluster archive.
+                        maxLength: 64
+                        minLength: 1
+                        pattern: ^[A-Za-z][A-Za-z0-9_]*$
+                        type: string
+                      targetLatest:
+                        description: TargetLatest materializes through the latest
+                          contiguous archived WAL LSN.
+                        type: boolean
+                      targetLsn:
+                        description: TargetLSN materializes strictly up to this exact
+                          WAL LSN (mutually exclusive with targetTime/targetLatest).
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      targetTime:
+                        description: TargetTime materializes strictly up to this RFC
+                          3339 timestamp (mutually exclusive with targetLsn/targetLatest).
+                        type: string
+                    required:
+                    - databaseName
+                    type: object
+                  posture:
+                    default: side-by-side
+                    description: |-
+                      Posture selects side-by-side coexistence (default) or migration cutover (FCM-2).
+                      Cutover posture is only valid when mode is migration.
+                    enum:
+                    - side-by-side
+                    - cutover
+                    type: string
+                  reason:
+                    description: Reason records the ticket, experiment, or migration
+                      rationale.
+                    type: string
+                  sourceInstanceName:
+                    description: |-
+                      SourceInstanceName names the source Terzo instance in the same namespace
+                      for compatibility checks, coexistence tracking, and optional cutover quiesce (FCM-2/FCM-3).
+                    type: string
+                  sourceRetentionPolicy:
+                    default: retain
+                    description: |-
+                      SourceRetentionPolicy controls whether the source instance remains active
+                      (retain, default) or is suspended (with PVC intact for rollback) when
+                      migration cutover is approved (suspend-on-cutover; FCM-8).
+                    enum:
+                    - retain
+                    - suspend-on-cutover
+                    type: string
+                  transferPath:
+                    description: |-
+                      TransferPath selects backup-pvc (tar extraction from a succeeded PVC-backed
+                      TerzoBackup) or object-store-pitr (point-in-time archive materialization; FCM-4).
+                    enum:
+                    - backup-pvc
+                    - object-store-pitr
+                    type: string
+                required:
+                - mode
+                - transferPath
+                type: object
+                x-kubernetes-validations:
+                - message: bootstrapFrom.mode, transferPath, sourceInstanceName, and
+                    backupName are immutable after creation
+                  rule: 'self.mode == oldSelf.mode && self.transferPath == oldSelf.transferPath
+                    && (!has(self.sourceInstanceName) ? !has(oldSelf.sourceInstanceName)
+                    : (has(oldSelf.sourceInstanceName) && self.sourceInstanceName
+                    == oldSelf.sourceInstanceName)) && (!has(self.backupName) ? !has(oldSelf.backupName)
+                    : (has(oldSelf.backupName) && self.backupName == oldSelf.backupName))'
+              deletionProtection:
+                default: false
+                description: |-
+                  DeletionProtection prevents accidental deletion of this Terzo instance when
+                  true by holding finalizer database.terzo.io/deletion-protection until set
+                  back to false (DS-24 Entry 1; off by default, recorded in status.deletionProtection).
+                type: boolean
+              disasterRecovery:
+                description: |-
+                  DisasterRecovery declares catastrophe-scale Disaster Recovery posture,
+                  RPO/RTO targets, emergency recovery Secret checks, drill cadence, and
+                  declarative rehearsal/cutover orchestration (UC-DR / DR-1..DR-9).
+                properties:
+                  disasterScope:
+                    default: cluster-loss
+                    description: |-
+                      DisasterScope declares the catastrophe assumption covered: cluster-loss,
+                      site-loss, or region-loss (DR-1).
+                    enum:
+                    - cluster-loss
+                    - site-loss
+                    - region-loss
+                    type: string
+                  drillCadence:
+                    default: quarterly
+                    description: DrillCadence sets the expected DR rehearsal cadence
+                      (DR-8).
+                    enum:
+                    - none
+                    - monthly
+                    - quarterly
+                    - annually
+                    type: string
+                  emergencySecretNames:
+                    description: |-
+                      EmergencySecretNames lists Secrets in this namespace that must exist with
+                      non-empty data for catastrophe recovery (e.g. off-cluster archive credentials,
+                      TLS/CA bundles, KMS/recovery key material; DR-3).
+                    items:
+                      type: string
+                    type: array
+                  enabled:
+                    default: false
+                    description: Enabled activates DR posture validation, RPO/RTO
+                      monitoring, and drill tracking.
+                    type: boolean
+                  failover:
+                    description: |-
+                      Failover configures declarative non-disruptive DR rehearsal or suspended
+                      target cutover reconstruction from the surviving DR archive (DR-4..DR-9).
+                    properties:
+                      archiveStore:
+                        description: |-
+                          ArchiveStore overrides the surviving off-cluster DR archive store used for recovery.
+                          When omitted, uses spec.backup.archiveStore.
+                        properties:
+                          allowHTTP:
+                            description: AllowHTTP permits plain HTTP connections
+                              (for in-cluster MinIO / development).
+                            type: boolean
+                          credentialsSecretName:
+                            description: |-
+                              CredentialsSecretName references a Secret containing cloud credentials
+                              (e.g. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY) injected via envFrom.
+                            type: string
+                          endpoint:
+                            description: Endpoint overrides the S3-compatible endpoint
+                              (e.g. http://minio:9000).
+                            type: string
+                          region:
+                            description: Region sets the cloud region (e.g. us-east-1).
+                            type: string
+                          replicaSyncMs:
+                            description: ReplicaSyncMs sets the catalog polling interval
+                              in milliseconds on read replicas.
+                            format: int64
+                            minimum: 0
+                            type: integer
+                          url:
+                            description: |-
+                              URL is the object_store URI (e.g. s3://bucket/prefix, gs://bucket/prefix,
+                              az://container/prefix, or file:///mnt/shared).
+                            minLength: 1
+                            type: string
+                        required:
+                        - url
+                        type: object
+                      initiatedBy:
+                        description: InitiatedBy records the operator or automation
+                          authorizing the DR drill or cutover.
+                        type: string
+                      mode:
+                        default: none
+                        description: |-
+                          Mode selects whether to stay idle (none), run a non-disruptive recovery
+                          verification Job into ephemeral storage (rehearsal), or reconstruct the
+                          suspended target instance's data PVC from the surviving DR archive (cutover).
+                        enum:
+                        - none
+                        - rehearsal
+                        - cutover
+                        type: string
+                      reason:
+                        description: Reason records the incident ticket, site-loss
+                          declaration, or rehearsal purpose.
+                        type: string
+                      sourceSite:
+                        description: SourceSite identifies the site or cluster assumed
+                          lost/replaced.
+                        type: string
+                      targetDatabase:
+                        description: TargetDatabase names the Terzo database to verify
+                          or recover from the DR archive.
+                        maxLength: 64
+                        pattern: ^[A-Za-z][A-Za-z0-9_]*$
+                        type: string
+                      targetLatest:
+                        description: TargetLatest recovers through the latest contiguous
+                          archived WAL LSN.
+                        type: boolean
+                      targetLsn:
+                        description: TargetLSN recovers strictly up to this exact
+                          WAL LSN (mutually exclusive with targetTime/targetLatest).
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      targetTime:
+                        description: TargetTime recovers strictly up to this RFC 3339
+                          timestamp (mutually exclusive with targetLsn/targetLatest).
+                        type: string
+                    required:
+                    - mode
+                    type: object
+                  lastDrill:
+                    description: LastDrill records the most recent externally executed
+                      DR rehearsal or exercise (DR-8).
+                    properties:
+                      drilledAt:
+                        description: DrilledAt is the RFC 3339 timestamp when the
+                          drill completed.
+                        minLength: 1
+                        type: string
+                      evidenceRef:
+                        description: EvidenceRef points to the retained drill log
+                          or evidence artifact.
+                        type: string
+                      issuesFound:
+                        description: IssuesFound lists any unresolved issues discovered
+                          during the drill.
+                        items:
+                          type: string
+                        type: array
+                      measuredRPOSeconds:
+                        description: MeasuredRPOSeconds records the observed data
+                          loss window in seconds during the drill.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      measuredRTOSeconds:
+                        description: MeasuredRTOSeconds records the observed recovery
+                          duration in seconds during the drill.
+                        format: int64
+                        minimum: 0
+                        type: integer
+                      outcome:
+                        description: Outcome records whether the drill passed, failed,
+                          or completed with degraded findings.
+                        enum:
+                        - passed
+                        - failed
+                        - degraded
+                        type: string
+                      scope:
+                        description: Scope records the rehearsal granularity (tabletop,
+                          simulated-cutover, live-cutover, full-dr-exercise).
+                        enum:
+                        - tabletop
+                        - simulated-cutover
+                        - live-cutover
+                        - full-dr-exercise
+                        type: string
+                    required:
+                    - drilledAt
+                    - outcome
+                    - scope
+                    type: object
+                  posture:
+                    default: backup-and-restore
+                    description: |-
+                      Posture declares the target DR tier: backup-and-restore, pilot-light,
+                      warm-standby, or hot-standby (DR-2).
+                    enum:
+                    - backup-and-restore
+                    - pilot-light
+                    - warm-standby
+                    - hot-standby
+                    type: string
+                  secondarySiteName:
+                    description: |-
+                      SecondarySiteName identifies the designated recovery site or region (DR-2).
+                      Required and distinct from siteName when disasterScope is site-loss or region-loss.
+                    type: string
+                  siteName:
+                    description: SiteName identifies the primary site or availability
+                      region hosting this instance (DR-2).
+                    type: string
+                  targetRPOSeconds:
+                    description: TargetRPOSeconds declares the maximum acceptable
+                      recovery point objective in seconds (DR-7).
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  targetRTOSeconds:
+                    description: TargetRTOSeconds declares the maximum acceptable
+                      recovery time objective in seconds (DR-7).
+                    format: int64
+                    minimum: 1
+                    type: integer
+                required:
+                - enabled
+                type: object
               flightPort:
                 default: 50051
                 description: FlightPort is the Arrow Flight SQL port.
@@ -523,13 +905,24 @@ spec:
               storage:
                 description: |-
                   Storage configures the durable database volume.
-                  IRREVERSIBLE: storage size and class cannot be mutated in place in v1alpha1.
+                  IRREVERSIBLE: storage size and storageClassName cannot be mutated in place in v1alpha1;
+                  retentionPolicy and adoptExistingPVC remain mutable at any time per DS-24 Entries 2 & 3.
                 properties:
+                  adoptExistingPVC:
+                    default: false
+                    description: |-
+                      AdoptExistingPVC explicitly permits a newly created Terzo instance to bind
+                      a pre-existing retained data-<name>-0 PersistentVolumeClaim in the same
+                      namespace (DS-24 Entry 3). When false (default), creating a new instance
+                      while a retained PVC of the same name exists is visibly refused with
+                      Reason=RetainedPVCExists.
+                    type: boolean
                   retentionPolicy:
                     default: Retain
                     description: |-
                       RetentionPolicy controls whether the StatefulSet's dynamically provisioned
                       PersistentVolumeClaim is retained or deleted when the Terzo instance is deleted.
+                      Mutable at any time per DS-24 Entry 2 (reflected in status.effectiveRetentionPolicy).
                     enum:
                     - Retain
                     - Delete
@@ -549,9 +942,11 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-validations:
-                - message: storage is immutable in v1alpha1; create a new Terzo instance
-                    to change it
-                  rule: self == oldSelf
+                - message: storage.size and storage.storageClassName are immutable
+                    in v1alpha1; create a new Terzo instance to change them
+                  rule: 'self.size == oldSelf.size && (!has(self.storageClassName)
+                    ? !has(oldSelf.storageClassName) : (has(oldSelf.storageClassName)
+                    && self.storageClassName == oldSelf.storageClassName))'
               streaming:
                 description: |-
                   Streaming configures optional real-time spatio-temporal streaming resource
@@ -572,6 +967,15 @@ spec:
                     minimum: 0
                     type: integer
                 type: object
+              stuckCleanupWarningSeconds:
+                default: 600
+                description: |-
+                  StuckCleanupWarningSeconds overrides the elapsed deletion duration in seconds
+                  after which an incomplete finalizer cleanup emits a CleanupStuck Warning event
+                  and condition without ever dropping finalizers early (DS-24 Entry 8; default 600s = 10m).
+                format: int32
+                minimum: 1
+                type: integer
               studio:
                 description: |-
                   Studio configures an optional standalone Terzo Studio browser workbench
@@ -846,6 +1250,107 @@ spec:
                 required:
                 - enabled
                 type: object
+              bootstrap:
+                description: |-
+                  Bootstrap surfaces fork, clone, or migration lineage, compatibility checks,
+                  materialization progress, cutover/rollback posture, and explicit limits (UC-FCM).
+                properties:
+                  compatibilityChecked:
+                    description: CompatibilityChecked is true once FCM-3 compatibility
+                      checks passed.
+                    type: boolean
+                  compatibilityWarnings:
+                    description: CompatibilityWarnings lists explicit opt-in transitions
+                      (e.g. cross-version or topology change).
+                    items:
+                      type: string
+                    type: array
+                  completedAt:
+                    description: CompletedAt records the RFC 3339 timestamp when target
+                      verification completed.
+                    type: string
+                  cutoverState:
+                    description: CutoverState reports not-applicable, side-by-side-ready,
+                      awaiting-approval, or completed (FCM-7).
+                    type: string
+                  dataMaterialized:
+                    description: DataMaterialized is true once the initContainer seeded
+                      and verified data on the target PVC.
+                    type: boolean
+                  limitations:
+                    description: Limitations honestly discloses unsupported transfer
+                      classes such as live CDC migration (FCM-9).
+                    items:
+                      type: string
+                    type: array
+                  materializedArtifactPath:
+                    description: MaterializedArtifactPath latches the backup artifact
+                      path once data materialization succeeds.
+                    type: string
+                  materializedBackupPVC:
+                    description: MaterializedBackupPVC latches the backup PVC name
+                      once data materialization succeeds.
+                    type: string
+                  message:
+                    description: Message provides human-readable bootstrap progress,
+                      cutover guidance, or failure details.
+                    type: string
+                  mode:
+                    description: Mode echoes the resolved intent (branch-fork, test-clone,
+                      or migration).
+                    type: string
+                  phase:
+                    description: Phase summarizes the fork/clone/migration lifecycle
+                      state.
+                    enum:
+                    - Pending
+                    - Validating
+                    - Transferring
+                    - Verifying
+                    - Ready
+                    - CutoverComplete
+                    - Failed
+                    type: string
+                  posture:
+                    description: Posture echoes the coexistence or cutover posture.
+                    type: string
+                  rollbackPosture:
+                    description: RollbackPosture states how operators revert if the
+                      target is rejected (FCM-8).
+                    type: string
+                  sourceImage:
+                    description: SourceImage records the source instance image observed
+                      during compatibility validation.
+                    type: string
+                  sourcePosture:
+                    description: SourcePosture reports coexisting-active, retained-active,
+                      suspended-on-cutover, or external-archive (FCM-8).
+                    type: string
+                  sourceRef:
+                    description: SourceRef identifies the resolved source instance,
+                      backup, or archive URI.
+                    type: string
+                  targetImage:
+                    description: TargetImage records the target instance image at
+                      bootstrap validation time.
+                    type: string
+                  topologyTransition:
+                    description: TopologyTransition summarizes the source-to-target
+                      topology relationship.
+                    type: string
+                  transferPath:
+                    description: TransferPath echoes the selected transfer mechanism
+                      (backup-pvc or object-store-pitr).
+                    type: string
+                  verified:
+                    description: Verified is true once target data materialized AND
+                      the Terzo workload reached Ready (FCM-6).
+                    type: boolean
+                required:
+                - compatibilityChecked
+                - dataMaterialized
+                - verified
+                type: object
               conditions:
                 description: Conditions report progress, availability, and actionable
                   failure reasons.
@@ -907,11 +1412,127 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              deletionProtection:
+                description: |-
+                  DeletionProtection records the effective deletion protection state on this
+                  instance (DS-24 Entry 1).
+                type: boolean
+              disasterRecovery:
+                description: |-
+                  DisasterRecovery surfaces live DR posture, RPO/RTO lag, emergency secret
+                  verification, drill status, failover state, and residual risks (UC-DR).
+                properties:
+                  archiveStoreURL:
+                    description: ArchiveStoreURL reports the resolved surviving off-cluster
+                      archive URI.
+                    type: string
+                  disasterScope:
+                    description: DisasterScope reports the declared catastrophe assumption.
+                    type: string
+                  drillStatus:
+                    description: 'DrillStatus summarizes rehearsal currency: not-drilled,
+                      current, overdue, or failed (DR-8).'
+                    type: string
+                  effectivePosture:
+                    description: EffectivePosture reports the active DR posture tier.
+                    type: string
+                  emergencyInputsVerified:
+                    description: |-
+                      EmergencyInputsVerified is true when all required archive credentials and
+                      emergencySecretNames exist in the namespace with non-empty data (DR-3).
+                    type: boolean
+                  enabled:
+                    description: Enabled is true when spec.disasterRecovery.enabled
+                      is true.
+                    type: boolean
+                  failoverJobName:
+                    description: FailoverJobName names the owned batch/v1 Job executing
+                      the latest rehearsal or cutover.
+                    type: string
+                  failoverPhase:
+                    description: FailoverPhase reports the current state of declarative
+                      DR rehearsal or cutover (DR-5..DR-9).
+                    enum:
+                    - Idle
+                    - Validating
+                    - Executing
+                    - Verified
+                    - CutoverReady
+                    - Failed
+                    type: string
+                  lastDrillAt:
+                    description: LastDrillAt reports the RFC 3339 timestamp of the
+                      latest passed drill or rehearsal.
+                    type: string
+                  lastFailoverMessage:
+                    description: LastFailoverMessage surfaces completion details or
+                      failure escalation guidance (DR-9).
+                    type: string
+                  missingEmergencyInputs:
+                    description: MissingEmergencyInputs names any missing or empty
+                      emergency recovery Secrets (DR-3).
+                    items:
+                      type: string
+                    type: array
+                  nextDrillDueAt:
+                    description: NextDrillDueAt reports when the next DR rehearsal
+                      is due per drillCadence (DR-8).
+                    type: string
+                  observedRPOSeconds:
+                    description: |-
+                      ObservedRPOSeconds reports the live archive lag in seconds (now - latestRecoverableTime),
+                      when a recoverable archive timestamp is observed (DR-7).
+                    format: int64
+                    type: integer
+                  observedRTOSeconds:
+                    description: |-
+                      ObservedRTOSeconds reports the measured recovery Job duration in seconds from
+                      the latest rehearsal/cutover Job or recorded drill (DR-7 / DR-8).
+                    format: int64
+                    type: integer
+                  residualRisks:
+                    description: ResidualRisks explicitly discloses unautomated or
+                      unmet DR assumptions (DR-7 / DR-9).
+                    items:
+                      type: string
+                    type: array
+                  secondarySiteName:
+                    description: SecondarySiteName reports the declared secondary
+                      recovery site/region.
+                    type: string
+                  siteName:
+                    description: SiteName reports the declared primary site/region.
+                    type: string
+                  targetRPOSeconds:
+                    description: TargetRPOSeconds reports the effective RPO objective
+                      in seconds (DR-7).
+                    format: int64
+                    type: integer
+                  targetRTOSeconds:
+                    description: TargetRTOSeconds reports the effective RTO objective
+                      in seconds (DR-7).
+                    format: int64
+                    type: integer
+                required:
+                - emergencyInputsVerified
+                - enabled
+                type: object
               effectiveImage:
                 description: |-
                   EffectiveImage reports the converged StatefulSet workload image (or the
                   initial requested image before first readiness).
                 type: string
+              effectiveRetentionPolicy:
+                description: |-
+                  EffectiveRetentionPolicy records the active PVC deletion retention policy
+                  reconciled onto the owned StatefulSet (DS-24 Entry 2).
+                type: string
+              effectiveStuckCleanupWarningSeconds:
+                description: |-
+                  EffectiveStuckCleanupWarningSeconds records the active stuck-cleanup warning
+                  threshold in seconds (DS-24 Entry 8; default 600).
+                format: int32
+                type: integer
               epoch:
                 description: Epoch reports the current monotonic HA fencing epoch
                   observed from the cluster.

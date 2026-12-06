@@ -1,0 +1,73 @@
+problem_statement: >
+  Under DataSmithOS v0.123.0, Upstream Release Response (UC-URR: URR-1..URR-15)
+  remained partial without a machine-verified dependency inventory, structured
+  upstream-event ledger separating event_kind from change_class, automated pin
+  drift verification, or deterministic SPDX-2.3 SBOM generation and verification
+  (FU-008 local supply-chain transparency). In addition, following Slices 31
+  and 32, governance surfaces, dist/ artifacts, release-manifest.yaml, and the
+  DataSmithOS compliance record required synchronization and honest re-scoring
+  against the committed tree.
+execution_goal: >
+  Author .datasmith/dependency-inventory.yaml (7 direct/build/runtime/canon
+  dependencies with watch sources, release-driving flags, impact paths,
+  auto-progression rules, and KEV/CVE SLAs) and .datasmith/upstream-events.yaml
+  (normalized event ledger with separate event_kind and change_class, lag
+  accounting, no-release/VEX rationale, and watcher heartbeat); implement
+  portable zero-dep Go tools hack/upstream-watch (make upstream-check /
+  upstream-check-live) and hack/gen-sbom (make sbom -> dist/sbom.spdx.json);
+  extend hack/verify-release to validate SPDX-2.3 JSON headers and exact SBOM
+  SHA-256 digests; refresh dist/install.yaml, dist/sbom.spdx.json,
+  release-manifest.yaml, .datasmith/use-case-tree.yaml (all 21 applicable
+  standard use cases realized: 16 strong backed by live chaos/drill/E2E proof
+  and DS-24 waiver closure, 5 usable with honest boundaries),
+  .datasmith/test-manifest.yaml, docs/, and AGENTS.md; close Slices 31–33 with
+  evidence bundles and commit cleanly before computing and committing the fresh
+  DataSmithOS v0.123.0 conformance record strictly against the committed tree.
+value_or_priority_signal: >
+  Promotes UC-URR from partial to usable, delivers deterministic pure-Go
+  SPDX-2.3 SBOM generation and release verification locally, and raises
+  DataSmithOS v0.123.0 D3 use-case maturity from 0.7895 to 0.9524 (overall
+  Compliance Index 81.1 -> 86.0 / 100 under DL-005 local-only T0 execution).
+acceptance_intent: >
+  All 11 active PIN_SURFACES agree on exact DataSmithOS v0.123.0 via
+  make verify-pin-integrity; make fmt-check vet lint security vulncheck
+  test-lifecycle check-coverage test-controller test-race verify-generated
+  upstream-check upstream-check-live sbom build pass with zero issues and zero
+  RBAC diff; KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 passes
+  with full kustomize parity and SPDX-2.3 SBOM digest verification; Slices
+  31–33 are closed in .agentsmith/plan.md and evidence/slice-3{1,2,3}/bundle.yaml
+  with verdict: PASS; and docs/compliance/records/2026-12-06-<short-sha>.yaml
+  measures strictly the committed tree.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create, re-enable, or propose .github/workflows/ before 2027.
+  - Zero new CRDs, zero RBAC widening, zero new external Go dependencies.
+  - Do not push commits/images, create git tags, or publish GitHub Releases without explicit user approval.
+sequencing_constraints:
+  - Commit Slices 31–33 (code, CRDs, dist/, release-manifest.yaml, docs, governance surfaces, handoffs, and evidence/slice-3{1,2,3}/bundle.yaml) BEFORE measuring and committing docs/compliance/records/2026-12-06-<short-sha>.yaml.
+use_case_tree_node_refs:
+  - terzo.upstream-release-response
+  - terzo.disaster-recovery
+  - terzo.fork-clone-migration
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - Makefile
+  - release-manifest.yaml
+  - .datasmith/dependency-inventory.yaml
+  - .datasmith/upstream-events.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - hack/upstream-watch/main.go
+  - hack/gen-sbom/main.go
+  - hack/verify-release/main.go
+  - docs/decision-log.md
+  - docs/architecture.md
+  - docs/testing.md
+escalation_triggers:
+  - Ask the user before pushing commits or images, creating any new git tag (e.g. v0.9.0-rc.1), or publishing a GitHub Release.
+autonomy_mode: assisted
+engagement_mode: brownfield

@@ -1599,6 +1599,207 @@ var _ = Describe("Terzo Controller", func() {
 
 		Expect(k8sClient.Delete(ctx, instance)).To(Succeed())
 	})
+
+	It("enforces DS-24 lifecycle policy defaults (mutable retentionPolicy, immutable size, deletionProtection, retained PVC guard)", func() {
+		ctx := context.Background()
+		key := types.NamespacedName{Name: "envtest-ds24", Namespace: testNamespace}
+
+		// Pre-create retained PVC to prove DS-24 Entry 3 refusal before explicit adoption.
+		retained := &corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: "data-envtest-ds24-0", Namespace: testNamespace},
+			Spec: corev1.PersistentVolumeClaimSpec{
+				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+				Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, retained)).To(Succeed())
+		defer func() { _ = k8sClient.Delete(ctx, retained) }()
+
+		delProt := true
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image:              testTerzoImage,
+				DeletionProtection: &delProt,
+				Storage: databasev1alpha1.TerzoStorageSpec{
+					Size:            resource.MustParse("1Gi"),
+					RetentionPolicy: appsv1.RetainPersistentVolumeClaimRetentionPolicyType,
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+
+		rec := &TerzoReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Recorder: events.NewFakeRecorder(20)}
+		_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(apimeta.FindStatusCondition(inst.Status.Conditions, databasev1alpha1.ConditionDegraded).Reason).To(Equal(reasonRetainedPVCExists))
+
+		// CEL allows mutating retentionPolicy & adoptExistingPVC, but rejects mutating size (DS-24 Entry 2).
+		inst.Spec.Storage.Size = resource.MustParse("2Gi")
+		Expect(k8sClient.Update(ctx, inst)).NotTo(Succeed())
+
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		inst.Spec.Storage.AdoptExistingPVC = true
+		inst.Spec.Storage.RetentionPolicy = appsv1.DeletePersistentVolumeClaimRetentionPolicyType
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.PersistentVolumeClaimRetentionPolicy.WhenDeleted).To(Equal(appsv1.DeletePersistentVolumeClaimRetentionPolicyType))
+
+		// DS-24 Entry 1: deletionProtection blocks delete until disabled.
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.DeletionTimestamp.IsZero()).To(BeFalse())
+
+		delOff := false
+		inst.Spec.DeletionProtection = &delOff
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, inst))).To(BeTrue())
+	})
+
+	It("reconciles declarative Disaster Recovery posture and rehearsal Job (UC-DR)", func() {
+		ctx := context.Background()
+		const envtestDRS3Secret = "envtest-dr-s3"
+		key := types.NamespacedName{Name: "envtest-dr", Namespace: testNamespace}
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: envtestDRS3Secret, Namespace: testNamespace},
+			Data:       map[string][]byte{"AWS_ACCESS_KEY_ID": []byte("a"), "AWS_SECRET_ACCESS_KEY": []byte("b")},
+		}
+		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
+		defer func() { _ = k8sClient.Delete(ctx, sec) }()
+
+		targetRPO := int64(300)
+		targetRTO := int64(600)
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				Backup: &databasev1alpha1.TerzoBackupArchiveSpec{
+					ArchiveStore: &databasev1alpha1.TerzoObjectStoreSpec{
+						URL:                   "s3://dr-bucket/envtest",
+						Endpoint:              "http://minio.default.svc:9000",
+						CredentialsSecretName: envtestDRS3Secret,
+						AllowHTTP:             true,
+					},
+				},
+				DisasterRecovery: &databasev1alpha1.TerzoDisasterRecoverySpec{
+					Enabled:              true,
+					Posture:              databasev1alpha1.TerzoDRPosturePilotLight,
+					DisasterScope:        databasev1alpha1.TerzoDRScopeSiteLoss,
+					SiteName:             "site-a",
+					SecondarySiteName:    "site-b",
+					TargetRPOSeconds:     &targetRPO,
+					TargetRTOSeconds:     &targetRTO,
+					DrillCadence:         databasev1alpha1.TerzoDRDrillCadenceQuarterly,
+					EmergencySecretNames: []string{envtestDRS3Secret},
+					Failover: &databasev1alpha1.TerzoDRFailoverSpec{
+						Mode:           databasev1alpha1.TerzoDRFailoverModeRehearsal,
+						SourceSite:     "site-a",
+						TargetDatabase: "drdb",
+						TargetLatest:   true,
+						InitiatedBy:    "envtest",
+						Reason:         "smoke-rehearsal",
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+
+		rec := &TerzoReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Recorder: events.NewFakeRecorder(20)}
+		_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.Status.DisasterRecovery).NotTo(BeNil())
+		Expect(inst.Status.DisasterRecovery.EmergencyInputsVerified).To(BeTrue())
+		Expect(inst.Status.DisasterRecovery.FailoverPhase).To(Equal(databasev1alpha1.TerzoDRFailoverPhaseExecuting))
+
+		job := &batchv1.Job{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: inst.Status.DisasterRecovery.FailoverJobName}, job)).To(Succeed())
+		job.Status.Succeeded = 1
+		now := metav1.Now()
+		job.Status.StartTime = &now
+		job.Status.CompletionTime = &now
+		job.Status.Conditions = []batchv1.JobCondition{
+			{Type: batchv1.JobSuccessCriteriaMet, Status: corev1.ConditionTrue},
+			{Type: batchv1.JobComplete, Status: corev1.ConditionTrue},
+		}
+		Expect(k8sClient.Status().Update(ctx, job)).To(Succeed())
+
+		_, err = rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		Expect(inst.Status.DisasterRecovery.FailoverPhase).To(Equal(databasev1alpha1.TerzoDRFailoverPhaseVerified))
+		Expect(inst.Status.DisasterRecovery.DrillStatus).To(Equal(drDrillCurrent))
+		Expect(apimeta.FindStatusCondition(inst.Status.Conditions, databasev1alpha1.ConditionDisasterRecoveryReady).Status).To(Equal(metav1.ConditionTrue))
+
+		Expect(k8sClient.Delete(ctx, inst)).To(Succeed())
+	})
+
+	It("enforces CEL immutability on bootstrapFrom identity while permitting cutoverApproved (UC-FCM)", func() {
+		ctx := context.Background()
+		const envtestFCMKeyName = "envtest-fcm-mig"
+		const envtestFCMS3Sec = "envtest-fcm-s3"
+
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: envtestFCMS3Sec, Namespace: testNamespace},
+			Data:       map[string][]byte{"AWS_ACCESS_KEY_ID": []byte("a"), "AWS_SECRET_ACCESS_KEY": []byte("b")},
+		}
+		Expect(k8sClient.Create(ctx, sec)).To(Succeed())
+		defer func() { _ = k8sClient.Delete(ctx, sec) }()
+
+		key := types.NamespacedName{Name: envtestFCMKeyName, Namespace: testNamespace}
+		inst := &databasev1alpha1.Terzo{
+			ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: testNamespace},
+			Spec: databasev1alpha1.TerzoSpec{
+				Image: testTerzoImage,
+				BootstrapFrom: &databasev1alpha1.TerzoBootstrapFromSpec{
+					Mode:         databasev1alpha1.TerzoBootstrapModeMigration,
+					Posture:      databasev1alpha1.TerzoBootstrapPostureCutover,
+					TransferPath: databasev1alpha1.TerzoBootstrapTransferObjectStorePITR,
+					ArchiveStore: &databasev1alpha1.TerzoObjectStoreSpec{
+						URL:                   "s3://fcm-envtest/archive",
+						Endpoint:              "http://minio.default.svc:9000",
+						CredentialsSecretName: envtestFCMS3Sec,
+						AllowHTTP:             true,
+					},
+					PointInTime: &databasev1alpha1.TerzoBootstrapPITRSpec{
+						DatabaseName: "FCMDB",
+						TargetLatest: true,
+					},
+				},
+			},
+		}
+		Expect(k8sClient.Create(ctx, inst)).To(Succeed())
+		defer func() { _ = k8sClient.Delete(ctx, inst) }()
+
+		// Real kube-apiserver CEL rejects mutating bootstrapFrom.mode.
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		inst.Spec.BootstrapFrom.Mode = databasev1alpha1.TerzoBootstrapModeBranchFork
+		Expect(k8sClient.Update(ctx, inst)).To(HaveOccurred())
+
+		// Real kube-apiserver CEL allows mutating cutoverApproved=true.
+		Expect(k8sClient.Get(ctx, key, inst)).To(Succeed())
+		inst.Spec.BootstrapFrom.CutoverApproved = true
+		Expect(k8sClient.Update(ctx, inst)).To(Succeed())
+
+		rec := &TerzoReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), Recorder: events.NewFakeRecorder(20)}
+		_, err := rec.Reconcile(ctx, reconcile.Request{NamespacedName: key})
+		Expect(err).NotTo(HaveOccurred())
+
+		sts := &appsv1.StatefulSet{}
+		Expect(k8sClient.Get(ctx, key, sts)).To(Succeed())
+		Expect(sts.Spec.Template.Spec.InitContainers).To(HaveLen(1))
+		Expect(sts.Spec.Template.Spec.InitContainers[0].Name).To(Equal(bootstrapInitContainerName))
+	})
 })
 
 func findVolumeMount(mounts []corev1.VolumeMount, name string) *corev1.VolumeMount {

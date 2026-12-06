@@ -1,0 +1,171 @@
+kind: data_service_dependency_inventory
+version: 1
+datasmithos:
+  release_ref: v0.123.0
+  use_case_ref: use-cases/standard/upstream-release-response.md
+product:
+  name: terzo-operator
+  repository: "https://github.com/fischerjulian/terzo-operator"
+  service_class: development
+  supported_product_lines:
+    - id: v0.8
+      status: active
+      kubernetes_support: ">=1.31.0, <1.34.0"
+      operand_minor: "0.1"
+watcher_policy:
+  execution_venue: T0-local
+  heartbeat_command: "make upstream-check"
+  max_detection_latency_hours: 168
+  kev_fast_track_hours: 24
+  waiting_period_hours:
+    patch: 0
+    minor: 0
+    major: 0
+    security: 0
+  dl005_note: >
+    Per docs/decision-log.md (DL-005), unattended GitHub Actions cron watchers
+    under .github/workflows/ remain intentionally absent until at least 2027.
+    Authoritative source polling and pin-drift reconciliation run locally via
+    make upstream-check (hack/upstream-watch) and make vulncheck.
+dependencies:
+  - id: terzo
+    name: Terzo Spatio-Temporal Database Operand
+    category: managed-software
+    release_driving: true
+    current_version: "0.1.0"
+    pinned_ref: 8a5f7ee2f481e12dc670bee66714e5b03dbe2225
+    pinned_digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+    authoritative_source: "https://github.com/fischerjulian/terzo.git"
+    watch_mechanism: git-tags-and-commit
+    pin_surface: release-manifest.yaml
+    impact_path: direct-service-instance
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: go-toolchain
+    name: Go Compiler and Standard Library Toolchain
+    category: build-tool
+    release_driving: true
+    current_version: "1.26.11"
+    pinned_digest: sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93
+    authoritative_source: "https://go.dev/dl/"
+    watch_mechanism: govulncheck-and-dockerfile-pin
+    pin_surface: Dockerfile
+    impact_path: operator-binary-rebuild
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: distroless-static-debian13
+    name: Distroless Static Nonroot Base Image
+    category: base-image
+    release_driving: true
+    current_version: "nonroot"
+    pinned_digest: sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
+    authoritative_source: "gcr.io/distroless/static-debian13"
+    watch_mechanism: oci-digest-pin
+    pin_surface: Dockerfile
+    impact_path: operator-container-rebuild
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: controller-runtime
+    name: sigs.k8s.io/controller-runtime
+    category: operator-framework
+    release_driving: false
+    current_version: "v0.25.2"
+    go_module: sigs.k8s.io/controller-runtime
+    authoritative_source: "https://github.com/kubernetes-sigs/controller-runtime.git"
+    watch_mechanism: gomod-and-govulncheck
+    pin_surface: go.mod
+    impact_path: operator-reconcile-mediated
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: kubernetes-client-go
+    name: k8s.io/client-go and API libraries
+    category: environment-contract
+    release_driving: false
+    current_version: "v0.37.0"
+    go_module: k8s.io/client-go
+    authoritative_source: "https://github.com/kubernetes/kubernetes.git"
+    watch_mechanism: gomod-and-envtest
+    pin_surface: go.mod
+    impact_path: operator-reconcile-mediated
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: grpc-go
+    name: google.golang.org/grpc
+    category: runtime-library
+    release_driving: false
+    current_version: "v1.83.2"
+    go_module: google.golang.org/grpc
+    authoritative_source: "https://github.com/grpc/grpc-go.git"
+    watch_mechanism: gomod-and-govulncheck
+    pin_surface: go.mod
+    impact_path: operator-binding-verifier
+    auto_progression:
+      patch: eligible-after-gates
+      minor: manual-review
+      major: milestone-required
+      security: fast-track
+    cve_sla_hours:
+      kev: 24
+      critical: 72
+      high: 168
+      medium: 720
+  - id: datasmithos-canon
+    name: DataSmithOS Operating Canon
+    category: governance-canon
+    release_driving: false
+    current_version: "v0.123.0"
+    pinned_ref: c8790f4725b6b70a0102614071b304eb070f3d4b
+    authoritative_source: "https://github.com/anynines/DataSmithOS.git"
+    watch_mechanism: git-submodule-tag
+    pin_surface: .datasmith/repo-layout.yaml
+    impact_path: governance-and-delivery-contract
+    auto_progression:
+      patch: manual-review
+      minor: manual-review
+      major: milestone-required
+      security: manual-review
+    cve_sla_hours:
+      kev: 72
+      critical: 168
+      high: 336
+      medium: 720

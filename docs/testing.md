@@ -66,19 +66,29 @@ make verify-pin-integrity
 make verify-generated
 make security
 make vulncheck
+make upstream-check
+make sbom
 make verify-release TAG=v0.8.0-rc.1
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
 pinned `v0.123.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
 exists, explicitly declares `submodule..datasmithos.path = .datasmithos` and a
-non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
+non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 10
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
-`.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-30__po-to-devctl.yaml`) are non-empty and agree on the exact
+`.datasmith/test-manifest.yaml`, `.datasmith/upstream-events.yaml`,
+`docs/testing.md`, `docs/decision-log.md`, and
+`handoffs/slice-33__po-to-devctl.yaml`) are non-empty and agree on the exact
 token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
 suffixed, or missing canon pin references.
+`upstream-check` runs portable Go `hack/upstream-watch` (`make upstream-check-live`
+for live upstream DataSmithOS tag polling) to verify `.datasmith/dependency-inventory.yaml`
+pin alignment against `go.mod`, `Dockerfile`, `.datasmith/repo-layout.yaml`, and
+`release-manifest.yaml`, plus `URR-1`..`URR-15` invariants on
+`.datasmith/upstream-events.yaml`. `sbom` runs pure-Go `hack/gen-sbom` to emit a
+deterministic SPDX 2.3 JSON SBOM at `dist/sbom.spdx.json` validated by
+`hack/verify-release`.
 `test-lifecycle` executes `scripts/test-lifecycle.sh` to verify the POSIX
 `#!/bin/sh` shebang and syntax of `scripts/lifecycle.sh`, exact staged parity
 with `dist/lifecycle.sh`, all seven `DS-31`/`DS-32`/`DS-35`/`DS-38` lifecycle
@@ -93,7 +103,7 @@ the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
 version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
 parity) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
-`dist/image-pin.terzo-operator.txt`, and `evidence/slice-30/bundle.yaml`,
+`dist/image-pin.terzo-operator.txt`, `dist/sbom.spdx.json`, and `evidence/slice-33/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks
 exact SHA-256 digests, verifies `dist/install.yaml` against a fresh
 `kustomize build` of `config/default` with that pinned image, and runs
@@ -203,6 +213,37 @@ window, and exercises the live `UC-MWM` (`MWM-1`..`MWM-10`) contract
    is open with `blockScheduledBackups: true` (`MWM-7`) defers scheduled backup
    launch with `Degraded(Reason=MaintenanceWindowActive)` and zero launched
    `TerzoBackup` objects.
+
+`make test-e2e-dr` creates a fresh disposable Kind cluster, builds and loads the
+current working-tree controller image and `terzo:latest`, deploys the hermetic
+in-cluster S3 archive endpoint, and proves live (`test/e2e/dr_e2e_test.go`):
+1. All four closed `DS-24` lifecycle policy defaults (`DL-001`..`DL-004`):
+   `deletionProtection: true` blocking deletion until cleared, live kube-apiserver
+   CEL allowing mutable `storage.retentionPolicy` (`Retain <-> Delete`) while
+   rejecting `storage.size` mutation, `RetainedPVCExists` refusal on same-name
+   recreation followed by explicit `adoptExistingPVC: true` preserving
+   `GuardSentinel == 4242` over Arrow Flight SQL TLS, and `effectiveStuckCleanupWarningSeconds: 600`;
+2. Live `UC-DR` (`DR-1`..`DR-9`): off-cluster S3 DR backup of `DRDB`
+   (`DRMarker == 9001`), non-disruptive declarative `failover.mode: rehearsal`
+   Job (`FailoverPhase=Verified`, `DrillStatus=current`, `observedRTOSeconds`,
+   unchanged primary Pod UID), and suspend-gated `failover.mode: cutover` into
+   `dr-standby` followed by unsuspend and Flight SQL TLS read of `DRMarker == 9001`.
+
+`make test-e2e-clone` creates a fresh disposable Kind cluster, builds and loads
+the current working-tree controller image and `terzo:latest`, deploys the
+hermetic in-cluster S3 archive endpoint, and proves live `UC-FCM` (`FCM-1`..`FCM-9`,
+`test/e2e/clone_e2e_test.go`):
+1. Compatibility refusal (`BootstrapCompatibilityBlocked`, `FCM-3`) when an
+   insecure `branch-fork` omits TLS/auth active on `fcm-source`;
+2. Live `branch-fork` (`posture: side-by-side`, `transferPath: backup-pvc`)
+   verifying `BranchMarker == 7001`, independent mutation `ForkOnly == 9999`,
+   and full source isolation over Arrow Flight SQL TLS;
+3. Live `migration` (`posture: cutover`, `transferPath: object-store-pitr`,
+   `sourceRetentionPolicy: suspend-on-cutover`) proving live CEL immutability of
+   `bootstrapFrom.mode`, mutable `cutoverApproved: true`, transition to
+   `CutoverComplete` with automatic source suspension (`fcm-source` `Phase=Suspended`,
+   PVC retained for rollback), and post-cutover Flight SQL TLS verification of
+   `MigrateMarker == 8002`.
 
 `make test-e2e-cluster-loss` runs the self-managed **Two-Cluster Kind `DS-33`
 Cluster-Loss Recovery Drill** (`test/e2e/cluster_loss_drill_test.go`,

@@ -21,6 +21,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -123,11 +124,12 @@ func main() {
 	lifecyclePath := flag.String("lifecycle", "", "path to dist/lifecycle.sh")
 	imagePinPath := flag.String("image-pin", "", "path to dist/image-pin.terzo-operator.txt")
 	evidencePath := flag.String("evidence", "", "path to evidence bundle YAML")
+	sbomPath := flag.String("sbom", "", "optional path to SPDX 2.3 JSON SBOM")
 	pinnedImage := flag.String("pinned-image", "", "digest-pinned manager image from install.yaml")
 	flag.Parse()
 
 	err := verify(
-		*manifestPath, *tag, *installPath, *lifecyclePath, *imagePinPath, *evidencePath, *pinnedImage,
+		*manifestPath, *tag, *installPath, *lifecyclePath, *imagePinPath, *evidencePath, *sbomPath, *pinnedImage,
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "verify-release error: %v\n", err)
@@ -135,7 +137,9 @@ func main() {
 	}
 }
 
-func verify(manifestPath, tag, installPath, lifecyclePath, imagePinPath, evidencePath, pinnedImage string) error {
+func verify(
+	manifestPath, tag, installPath, lifecyclePath, imagePinPath, evidencePath, sbomPath, pinnedImage string,
+) error {
 	raw, err := os.ReadFile(manifestPath) // #nosec G304 -- CLI verifier path from Makefile
 	if err != nil {
 		return fmt.Errorf("read manifest %s: %w", manifestPath, err)
@@ -147,7 +151,7 @@ func verify(manifestPath, tag, installPath, lifecyclePath, imagePinPath, evidenc
 	if err := validateHeader(&rm, tag); err != nil {
 		return err
 	}
-	byKind, err := validateArtifacts(&rm, pinnedImage, imagePinPath, installPath, lifecyclePath, evidencePath)
+	byKind, err := validateArtifacts(&rm, pinnedImage, imagePinPath, installPath, lifecyclePath, evidencePath, sbomPath)
 	if err != nil {
 		return err
 	}
@@ -192,7 +196,7 @@ func validateHeader(rm *releaseManifest, tag string) error {
 
 func validateArtifacts(
 	rm *releaseManifest,
-	pinnedImage, imagePinPath, installPath, lifecyclePath, evidencePath string,
+	pinnedImage, imagePinPath, installPath, lifecyclePath, evidencePath, sbomPath string,
 ) (map[string]artifactEntry, error) {
 	byKind := make(map[string]artifactEntry, len(rm.Artifacts))
 	for _, a := range rm.Artifacts {
@@ -239,7 +243,59 @@ func validateArtifacts(
 	if rm.EvidenceRef != byKind["evidence"].Ref {
 		return nil, fmt.Errorf("evidence_ref %q != evidence artifact ref %q", rm.EvidenceRef, byKind["evidence"].Ref)
 	}
+	if sbomEntry, hasSBOM := byKind["sbom"]; hasSBOM {
+		if sbomPath == "" {
+			return nil, fmt.Errorf(
+				"release manifest declares artifacts[kind=sbom] (%s) without -sbom flag",
+				sbomEntry.Ref,
+			)
+		}
+		if err := validateSBOMFile(sbomPath, sbomEntry.Digest); err != nil {
+			return nil, err
+		}
+	} else if sbomPath != "" {
+		if _, statErr := os.Stat(sbomPath); statErr == nil {
+			if err := validateSBOMFile(sbomPath, ""); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return byKind, nil
+}
+
+type spdxHeader struct {
+	SPDXVersion string            `json:"spdxVersion"`
+	DataLicense string            `json:"dataLicense"`
+	SPDXID      string            `json:"SPDXID"`
+	Packages    []json.RawMessage `json:"packages"`
+}
+
+func validateSBOMFile(sbomPath, expectedDigest string) error {
+	raw, err := os.ReadFile(sbomPath) // #nosec G304 -- CLI verifier path from Makefile
+	if err != nil {
+		return fmt.Errorf("read sbom %s: %w", sbomPath, err)
+	}
+	var hdr spdxHeader
+	if err := json.Unmarshal(raw, &hdr); err != nil {
+		return fmt.Errorf("parse sbom %s as JSON: %w", sbomPath, err)
+	}
+	if hdr.SPDXVersion != "SPDX-2.3" || hdr.DataLicense != "CC0-1.0" || hdr.SPDXID != "SPDXRef-DOCUMENT" {
+		return fmt.Errorf(
+			"sbom %s invalid SPDX-2.3 header: version=%q license=%q id=%q",
+			sbomPath, hdr.SPDXVersion, hdr.DataLicense, hdr.SPDXID,
+		)
+	}
+	if len(hdr.Packages) < 2 {
+		return fmt.Errorf("sbom %s must list at least 2 packages, got %d", sbomPath, len(hdr.Packages))
+	}
+	if expectedDigest != "" {
+		sum := sha256.Sum256(raw)
+		got := "sha256:" + hex.EncodeToString(sum[:])
+		if got != expectedDigest {
+			return fmt.Errorf("artifact %q digest mismatch: manifest=%s actual=%s", "sbom", expectedDigest, got)
+		}
+	}
+	return nil
 }
 
 func validateImagePinFile(imagePinPath, pinnedImage string, platformDigests map[string]string) error {

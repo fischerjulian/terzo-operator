@@ -1,0 +1,115 @@
+summary: >
+  Completed Slice 32 (First-Class Fork, Clone & Migration — Terzo.spec.bootstrapFrom
+  for UC-FCM FCM-1..FCM-9):
+  (1) added Terzo.spec.bootstrapFrom and Terzo.status.bootstrap with CEL
+  XValidation immutability on core identity fields (mode, transferPath,
+  sourceInstanceName, backupName) while keeping cutoverApproved and
+  compatibility opt-ins mutable, with zero new CRDs, zero RBAC widening (zero
+  diff in config/rbac/role.yaml), zero external Go dependencies, and sample
+  config/samples/database_v1alpha1_terzo_clone.yaml;
+  (2) implemented internal/controller/bootstrap_reconcile.go covering FCM-1..FCM-9:
+  mode/posture validation (branch-fork, test-clone, migration; cutover restricted
+  to migration), FCM-3 compatibility guards blocking silent cross-version,
+  topology, or TLS/auth downgrades unless explicitly authorized, both backup-pvc
+  and object-store-pitr transfer paths materialized via an idempotent
+  Restricted-PSA initContainer (terzo-bootstrap with .terzo-bootstrap-done
+  sentinel, WaitForFirstConsumer-safe and zero extra RBAC), post-materialization
+  state latching immune to subsequent backup deletion, FCM-6 readiness
+  verification, FCM-7/FCM-8 approved migration cutover with retain or
+  suspend-on-cutover source retention (preserving source PVC for instant
+  rollback), and FCM-9 honest disclosure of absent live CDC streaming migration;
+  (3) caught and fixed a real mount-path bug during live Kind E2E where
+  terzo-bootstrap originally mounted the backup PVC at /var/backups/terzo rather
+  than /backup (backupMountPath matching TerzoBackup.Status.ArtifactPath); and
+  (4) proved UC-FCM live in a disposable Kind cluster on terzo-bench via
+  make test-e2e-clone (1/1 PASS in 174.90 s).
+changed_artifacts:
+  - Makefile
+  - api/v1alpha1/terzo_types.go
+  - api/v1alpha1/zz_generated.deepcopy.go
+  - config/crd/bases/database.terzo.io_terzoes.yaml
+  - config/samples/database_v1alpha1_terzo_clone.yaml
+  - config/samples/kustomization.yaml
+  - internal/controller/bootstrap_reconcile.go
+  - internal/controller/terzo_controller.go
+  - internal/controller/controller_unit_test.go
+  - internal/controller/bootstrap_unit_test.go
+  - internal/controller/terzo_controller_test.go
+  - test/e2e/clone_e2e_test.go
+  - test/e2e/ha_pitr_e2e_test.go
+  - handoffs/slice-32__po-to-devctl.yaml
+  - evidence/slice-32/bundle.yaml
+verification_result: >
+  PASS on terzo-bench (Go 1.26.11, Kind v0.27.0, Kubernetes v1.33.1 / envtest
+  v1.37.0): fmt-check, vet, golangci-lint (0 issues), gosec (0 issues across 29
+  files / 13,317 lines), govulncheck (0 reachable vulnerabilities), unit suite
+  with -race (23/23 PASS, 86.1% statement coverage), envtest Kubernetes 1.37
+  suite (19/19 PASS, 86.4% coverage), full repo -race, verify-generated (zero
+  RBAC diff), build, and live Kind E2E make test-e2e-clone (1/1 PASS in 174.90 s:
+  MEASURED_UC_FCM_LIVE=PASS fork_marker=7001 fork_only=9999 source_isolated=true
+  migrate_marker=8002 cutover=completed source_suspended=true; zero lingering
+  Kind clusters).
+verification_command: >-
+  make fmt-check vet lint security vulncheck check-coverage test-controller
+  test-race verify-generated build && make test-e2e-clone
+limitations_or_blockers:
+  - "Live zero-downtime streaming/CDC migration is not supported; materialization uses backup-pvc or object-store-pitr and is explicitly disclosed in status.bootstrap.limitations."
+  - "DNS/ingress and consumer Secret/endpoint cutover remains platform-managed."
+lane: local
+source_ref: slice-32
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-32__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.fork-clone-migration
+  - terzo.stop-start
+  - terzo.health
+use_case_tree_freshness: "UC-FCM promoted to in_scope/usable on 2026-12-06"
+test_manifest_suite_refs:
+  - controller-unit
+  - controller-envtest
+  - static-and-generated
+  - clone-migration-e2e
+adversarial_probes:
+  - family: uc-fcm-compatibility-fork-isolation-and-cutover-migration
+    command: "make test-e2e-clone"
+    observed: "Live Kind E2E proved: (1) insecure branch-fork omitting source TLS/auth was visibly blocked with BootstrapReady=False (Reason=BootstrapCompatibilityBlocked); (2) matching TLS/auth materialized fcm-fork from fcm-pvc-bkp via Restricted-PSA initContainer, read BranchMarker==7001, wrote ForkOnly==9999, and proved fcm-source remained isolated (ForkOnly absent); (3) kube-apiserver CEL rejected mutating bootstrapFrom.mode while permitting cutoverApproved=true; (4) fcm-migrate materialized FCMDB from S3 archive (MigrateMarker==8002), waited in awaiting-approval, and upon cutoverApproved=true transitioned to CutoverComplete while suspending fcm-source (Phase=Suspended, PVC retained for rollback) and serving MigrateMarker==8002 over Flight SQL TLS."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "terzo-bench: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make security (gosec 0 issues, 29 files)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vulncheck (0 vulnerabilities)"
+  - gate_id: touched-package-functional-tests
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-unit (23/23 PASS, 86.1%)"
+  - gate_id: envtest-controller-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-controller (19/19 PASS, 86.4%)"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-race"
+  - gate_id: end-to-end-behavior
+    verdict: PASS
+    evidence_ref: "terzo-bench: make test-e2e-clone (1/1 PASS in 174.90s)"
+code_analysis_findings:
+  - location: internal/controller/bootstrap_reconcile.go:431
+    category: correctness
+    description: "terzo-bootstrap initContainer originally mounted the backup-pvc volume at /var/backups/terzo while TerzoBackup.Status.ArtifactPath records /backup/<name>.tar.gz (caught live during first make test-e2e-clone run, which also confirmed BootstrapFailed detection). Fixed by mounting at backupMountPath (/backup)."
+    disposition: fixed

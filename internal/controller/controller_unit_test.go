@@ -46,6 +46,7 @@ import (
 const (
 	unitNamespace           = "default"
 	unitTerzoImage          = "ghcr.io/fischerjulian/terzo:v1"
+	unitTerzoImageV2        = "ghcr.io/fischerjulian/terzo:v2"
 	unitRev1                = "rev-1"
 	unitRev2                = "rev-2"
 	unitBackupInstanceName  = "bkp-instance"
@@ -139,6 +140,9 @@ func TestControllerUnitSuite(t *testing.T) {
 	t.Run("TerzoBackupScheduleFreshnessAndPause_UC_SBK", testUnitTerzoBackupScheduleFreshnessAndPause)
 	t.Run("MaintenanceWindowEvalAndValidation_UC_MWM", testUnitMaintenanceWindowEvalAndValidation)
 	t.Run("MaintenanceWindowDeferralOverridesAndCoord_UC_MWM", testUnitMaintenanceWindowDeferralAndOverrides)
+	t.Run("TerzoLifecyclePolicyDefaults_DS24", testUnitTerzoLifecyclePolicyDefaultsDS24)
+	t.Run("TerzoDisasterRecovery_UC_DR", testUnitTerzoDisasterRecoveryUCDR)
+	t.Run("TerzoForkCloneMigration_UC_FCM", testUnitTerzoForkCloneMigrationUCFCM)
 }
 
 func testUnitTerzoCreateAndSecretRotation(t *testing.T) {

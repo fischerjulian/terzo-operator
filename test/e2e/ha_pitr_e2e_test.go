@@ -43,19 +43,26 @@ import (
 )
 
 const (
-	kubectlGetVerb  = "get"
-	terzoResource   = "terzo"
-	haClusterName   = "ha-e2e"
-	haFlightUser    = "alice"
-	haFlightPass    = "e2e-pass-75"
-	haDBName        = "HAE2E"
-	haTLSSecret     = "ha-e2e-tls"
-	haMTLSSecret    = "ha-e2e-mtls"
-	haUsersSecret   = "ha-e2e-users"
-	haS3CredsSecret = "ha-e2e-s3-creds"
-	haArchiveURL    = "s3://terzo-pitr/e2e"
-	pitrTargetName  = "pitr-rec"
-	witnessCluster  = "wit-e2e"
+	kubectlGetVerb          = "get"
+	kubectlDeleteVerb       = "delete"
+	kubectlEventsResource   = "events"
+	kubectlSecretResource   = "secret"
+	kubectlOutputWide       = "wide"
+	kubectlSortByLastTS     = "--sort-by=.lastTimestamp"
+	kubectlTail120          = "--tail=120"
+	controllerManagerDeploy = "deployment/terzo-operator-controller-manager"
+	terzoResource           = "terzo"
+	haClusterName           = "ha-e2e"
+	haFlightUser            = "alice"
+	haFlightPass            = "e2e-pass-75"
+	haDBName                = "HAE2E"
+	haTLSSecret             = "ha-e2e-tls"
+	haMTLSSecret            = "ha-e2e-mtls"
+	haUsersSecret           = "ha-e2e-users"
+	haS3CredsSecret         = "ha-e2e-s3-creds"
+	haArchiveURL            = "s3://terzo-pitr/e2e"
+	pitrTargetName          = "pitr-rec"
+	witnessCluster          = "wit-e2e"
 )
 
 var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, func() {
@@ -133,9 +140,9 @@ var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, f
 			{terzoResource, pitrTargetName},
 			{terzoResource, witnessCluster},
 			{terzoResource, haClusterName},
-			{"secret", haTLSSecret, haMTLSSecret, haUsersSecret, haS3CredsSecret},
+			{kubectlSecretResource, haTLSSecret, haMTLSSecret, haUsersSecret, haS3CredsSecret},
 		} {
-			args := append([]string{"delete"}, res...)
+			args := append([]string{kubectlDeleteVerb}, res...)
 			args = append(args, "--ignore-not-found=true")
 			_, _ = utils.Run(exec.Command("kubectl", args...)) // #nosec G204 -- fixed resource cleanup constants
 		}
@@ -149,11 +156,11 @@ var _ = Describe("HA, Fault-Injection & PITR E2E (UC-CHA / UC-PITR)", Ordered, f
 		}
 		for _, args := range [][]string{
 			{kubectlGetVerb, "nodes", "--show-labels"},
-			{kubectlGetVerb, "terzo,terzobackup,terzorestore,pods,svc,jobs", "-A", "-o", "wide"},
-			{kubectlGetVerb, "events", "-A", "--sort-by=.lastTimestamp"},
+			{kubectlGetVerb, "terzo,terzobackup,terzorestore,pods,svc,jobs", "-A", "-o", kubectlOutputWide},
+			{kubectlGetVerb, kubectlEventsResource, "-A", kubectlSortByLastTS},
 			{kubectlLogsVerb, haClusterName + "-0", "--tail=80"},
 			{kubectlLogsVerb, haClusterName + "-1", "--tail=80"},
-			{kubectlLogsVerb, "-n", namespace, "deployment/terzo-operator-controller-manager", "--tail=120"},
+			{kubectlLogsVerb, "-n", namespace, controllerManagerDeploy, kubectlTail120},
 		} {
 			out, _ := utils.Run(exec.Command("kubectl", args...)) // #nosec G204 -- fixed diagnostic commands
 			_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %v:\n%s\n", args, out)
@@ -921,6 +928,10 @@ func writeClusterMTLSBundle(dir string) (string, string, string, []byte) {
 			schedInstanceName + ".default.svc",
 			mwmInstanceName,
 			mwmInstanceName + ".default.svc",
+			"*.default.svc",
+			drPrimaryName,
+			drStandbyName,
+			ds24GuardName,
 		},
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}
@@ -940,4 +951,52 @@ func writeClusterMTLSBundle(dir string) (string, string, string, []byte) {
 	Expect(os.WriteFile(certPath, fullChainPEM, 0o600)).To(Succeed())
 	Expect(os.WriteFile(keyPath, keyPEM, 0o600)).To(Succeed())
 	return caPath, certPath, keyPath, caPEM
+}
+
+func deployOperatorS3AndSecrets(
+	tempDir, tlsSecret, usersSecret, s3Secret, flightUser, flightPass string,
+) []byte {
+	By("deploying the current working-tree controller manager from config/default")
+	_, err := utils.Run(exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", projectImage)))
+	Expect(err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command(
+		"kubectl", "-n", namespace,
+		"rollout", "status", controllerManagerDeploy, "--timeout=180s",
+	))
+	Expect(err).NotTo(HaveOccurred())
+
+	By("building and deploying the hermetic in-cluster S3 archive endpoint")
+	Expect(buildAndDeployHermeticS3(tempDir)).To(Succeed())
+	Eventually(func(g Gomega) {
+		out, runErr := utils.Run(exec.Command(
+			"kubectl", kubectlGetVerb, "deployment", e2eS3ServiceName,
+			"-o", "jsonpath={.status.readyReplicas}",
+		))
+		g.Expect(runErr).NotTo(HaveOccurred())
+		g.Expect(strings.TrimSpace(out)).To(Equal("1"))
+	}, 2*time.Minute, time.Second).Should(Succeed())
+
+	By("creating real TLS certificates, Argon2id users.txt, and S3 credentials")
+	_, certPath, keyPath, caPEM := writeClusterMTLSBundle(tempDir)
+	usersPath := generateUsersFileWithOperand(tempDir, operandImage, flightUser, flightPass)
+
+	// #nosec G204 -- generated paths inside Ginkgo TempDir.
+	_, err = utils.Run(exec.Command(
+		"kubectl", "create", kubectlSecretResource, "tls", tlsSecret,
+		"--cert="+certPath, "--key="+keyPath,
+	))
+	Expect(err).NotTo(HaveOccurred())
+	// #nosec G204 -- generated path inside Ginkgo TempDir.
+	_, err = utils.Run(exec.Command(
+		"kubectl", "create", kubectlSecretResource, "generic", usersSecret,
+		"--from-file=users.txt="+usersPath,
+	))
+	Expect(err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command(
+		"kubectl", "create", kubectlSecretResource, "generic", s3Secret,
+		"--from-literal=AWS_ACCESS_KEY_ID=e2e-ak",
+		"--from-literal=AWS_SECRET_ACCESS_KEY=e2e-sk",
+	))
+	Expect(err).NotTo(HaveOccurred())
+	return caPEM
 }

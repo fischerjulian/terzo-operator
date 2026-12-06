@@ -149,6 +149,8 @@ test-all: test test-e2e test-e2e-ha ## Run default and disposable-cluster suites
 # The e2e setup assumes Kind is installed and builds and loads the manager image locally.
 KIND_CLUSTER ?= terzo-operator-test-e2e
 KIND_HA_CLUSTER ?= terzo-operator-ha-e2e
+KIND_DR_CLUSTER ?= terzo-operator-dr-e2e
+KIND_CLONE_CLUSTER ?= terzo-operator-clone-e2e
 KIND_HA_CONFIG ?= test/e2e/kind-ha-multinode.yaml
 KIND_NODE_IMAGE ?= kindest/node:v1.33.1@sha256:050072256b9a903bd914c0b2866828150cb229cea0efe5892e2b644d5dd3b34f
 
@@ -208,6 +210,18 @@ test-e2e-scheduled-backup: manifests generate fmt vet ## Run the live UC-SBK Sch
 .PHONY: test-e2e-maintenance
 test-e2e-maintenance: manifests generate fmt vet ## Run the live UC-MWM Maintenance Window E2E suite in a disposable Kind cluster.
 	TERZO_E2E_SELF_MANAGED_CLUSTERS=1 go test ./test/e2e/ -v -timeout 15m -ginkgo.v -ginkgo.focus="UC-MWM Live Maintenance Window"
+
+.PHONY: test-e2e-dr
+test-e2e-dr: manifests generate fmt vet ## Run the live UC-DR & DS-24 Disaster Recovery E2E suite in a disposable Kind cluster.
+	@set -e; trap '$(MAKE) KIND_CLUSTER=$(KIND_DR_CLUSTER) cleanup-test-e2e' EXIT; \
+	$(MAKE) KIND_CLUSTER=$(KIND_DR_CLUSTER) setup-test-e2e; \
+	KIND_CLUSTER=$(KIND_DR_CLUSTER) go test ./test/e2e/ -v -timeout 15m -ginkgo.v -ginkgo.focus="UC-DR & DS-24 Live Disaster Recovery"
+
+.PHONY: test-e2e-clone
+test-e2e-clone: manifests generate fmt vet ## Run the live UC-FCM Fork, Clone & Migration E2E suite in a disposable Kind cluster.
+	@set -e; trap '$(MAKE) KIND_CLUSTER=$(KIND_CLONE_CLUSTER) cleanup-test-e2e' EXIT; \
+	$(MAKE) KIND_CLUSTER=$(KIND_CLONE_CLUSTER) setup-test-e2e; \
+	KIND_CLUSTER=$(KIND_CLONE_CLUSTER) go test ./test/e2e/ -v -timeout 15m -ginkgo.v -ginkgo.focus="UC-FCM Live Fork, Clone & Migration"
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
@@ -287,7 +301,7 @@ build-installer: manifests generate kustomize ## Generate consolidated dist/inst
 PIN_REF_OVERRIDE ?=
 PIN_COMMIT_EXPECTED ?= c8790f4725b6b70a0102614071b304eb070f3d4b
 GITMODULES_FILE ?= .gitmodules
-PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-30__po-to-devctl.yaml
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml .datasmith/upstream-events.yaml docs/testing.md docs/decision-log.md handoffs/slice-33__po-to-devctl.yaml
 
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
@@ -334,6 +348,18 @@ security: gosec ## Run source-level security analysis.
 vulncheck: govulncheck ## Check dependencies for reachable known vulnerabilities.
 	GOTOOLCHAIN=go1.26.11 $(GOVULNCHECK) ./...
 
+.PHONY: upstream-check
+upstream-check: ## Validate UC-URR dependency inventory, pin alignment, and upstream event ledger.
+	go run ./hack/upstream-watch -repo .
+
+.PHONY: upstream-check-live
+upstream-check-live: ## Validate UC-URR inventory/ledger and poll live upstream DataSmithOS canon tags.
+	go run ./hack/upstream-watch -repo . -live
+
+.PHONY: sbom
+sbom: ## Generate deterministic pure-Go SPDX 2.3 JSON SBOM at dist/sbom.spdx.json.
+	go run ./hack/gen-sbom -repo . -out "$(SBOM_ASSET)"
+
 .PHONY: release-candidate
 release-candidate: ## Test and render dist/install.yaml using a digest-pinned IMG.
 	@case "$(IMG)" in *@sha256:????????????????????????????????????????????????????????????????) ;; *) echo "IMG must be pinned by sha256 digest"; exit 1 ;; esac
@@ -342,7 +368,8 @@ release-candidate: ## Test and render dist/install.yaml using a digest-pinned IM
 INSTALL_YAML ?= dist/install.yaml
 LIFECYCLE_ASSET ?= dist/lifecycle.sh
 IMAGE_PIN_ASSET ?= dist/image-pin.terzo-operator.txt
-EVIDENCE_BUNDLE ?= evidence/slice-30/bundle.yaml
+SBOM_ASSET ?= dist/sbom.spdx.json
+EVIDENCE_BUNDLE ?= evidence/slice-33/bundle.yaml
 RELEASE_MANIFEST ?= release-manifest.yaml
 
 .PHONY: verify-release
@@ -365,6 +392,7 @@ verify-release: kustomize ## Verify rendered DataSmithOS v0.123.0 release artifa
 		-lifecycle "$(LIFECYCLE_ASSET)" \
 		-image-pin "$(IMAGE_PIN_ASSET)" \
 		-evidence "$(EVIDENCE_BUNDLE)" \
+		-sbom "$(SBOM_ASSET)" \
 		-pinned-image "$$pinned_img"; \
 	if [ -z "$(SKIP_KUSTOMIZE_PARITY)" ]; then \
 		tmp_dir="$$(mktemp -d)"; \

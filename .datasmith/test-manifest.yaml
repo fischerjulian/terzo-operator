@@ -26,9 +26,9 @@ test_interface:
     operand provisioning suite prints an explicit SKIP when TERZO_IMAGE is
     unavailable. Neither suite is silently counted as passed by make test.
 review_state:
-  last_reviewed_at: "2026-12-03"
+  last_reviewed_at: "2026-12-06"
   last_reviewed_by: devctl
-  review_reason: slice-30-maintenance-window-uc-mwm
+  review_reason: slice-33-dr-fcm-urr-ds24-sbom
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.8.0-rc.1
@@ -121,6 +121,8 @@ suites:
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
+      - terzo.disaster-recovery
+      - terzo.fork-clone-migration
     included_in_primary_command: true
     evidence_output: cover.out and Go test -v -race output
     paths:
@@ -128,6 +130,8 @@ suites:
       - internal/controller/binding_unit_test.go
       - internal/controller/schedule_unit_test.go
       - internal/controller/maintenance_unit_test.go
+      - internal/controller/dr_ds24_unit_test.go
+      - internal/controller/bootstrap_unit_test.go
       - internal/controller/ha_unit_test.go
       - internal/controller/pitr_unit_test.go
       - internal/controller/studio_unit_test.go
@@ -149,6 +153,8 @@ suites:
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
+      - terzo.disaster-recovery
+      - terzo.fork-clone-migration
     quality_gate_refs:
       - touched-package-functional-tests
       - reconcile-safety
@@ -180,6 +186,8 @@ suites:
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
+      - terzo.disaster-recovery
+      - terzo.fork-clone-migration
     included_in_primary_command: true
     evidence_output: cover.out and Go test output
     paths:
@@ -202,6 +210,8 @@ suites:
       - terzo.delete-backup
       - terzo.restore
       - terzo.pitr
+      - terzo.disaster-recovery
+      - terzo.fork-clone-migration
     quality_gate_refs:
       - envtest-controller-behavior
       - condition-status-truthfulness
@@ -587,3 +597,95 @@ suites:
     evidence_output: Cargo test output across ha_chaos (6/6), phase7_5_pitr (2/2), ha_flight (1/1), phase7_4_scaling (3/3), binding_revocation (1/1), and pitr_cli (1/1)
     prerequisites:
       - Companion ../terzo workspace and Rust toolchain
+  - id: dr-ds24-e2e
+    title: Live Disaster Recovery & DS-24 Lifecycle Policy Defaults E2E (UC-DR / DS-24)
+    type: lifecycle_e2e
+    layer: L4_lifecycle_cluster
+    purpose: Prove all four resolved DS-24 waivers (DL-001 deletionProtection, DL-002 live CEL mutable retentionPolicy vs immutable size, DL-003 RetainedPVCExists refusal & adoptExistingPVC Flight SQL preservation, DL-004 effectiveStuckCleanupWarningSeconds) plus live UC-DR off-cluster S3 backup, non-disruptive rehearsal Job (zero primary Pod restart, measured RTO, drillStatus=current), and suspend-gated cutover into dr-standby verified over real Arrow Flight SQL TLS.
+    proves: Declarative DR rehearsal/cutover orchestration (DR-1..DR-9) and all DS-24 lifecycle policy defaults work end-to-end against real Kubernetes CEL admission, real S3 archives, and live Terzo binaries.
+    does_not_prove: Cross-region cloud DNS switchover or multi-region object-store bucket replication (explicitly disclosed in status.disasterRecovery.residualRisks).
+    command: make test-e2e-dr
+    cadence: local
+    required_for_claims:
+      - terzo.disaster-recovery
+      - terzo.delete
+      - terzo.update
+      - terzo.health
+    use_case_tree_node_refs:
+      - terzo.disaster-recovery
+      - terzo.delete
+      - terzo.update
+      - terzo.health
+    quality_gate_refs:
+      - cluster-lifecycle-behavior
+      - cluster-state-assertions
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo live DR & DS-24 E2E output with MEASURED_DS24_LIFECYCLE_POLICY and MEASURED_UC_DR_LIVE records
+    paths:
+      - test/e2e/dr_e2e_test.go
+      - internal/controller/dr_reconcile.go
+      - internal/controller/lifecycle_policy.go
+    prerequisites:
+      - Local terzo:latest image
+      - Docker
+      - Kind
+  - id: clone-migration-e2e
+    title: Live Fork, Clone & Migration E2E (UC-FCM)
+    type: lifecycle_e2e
+    layer: L4_lifecycle_cluster
+    purpose: Prove live UC-FCM (FCM-1..FCM-9) in a disposable Kind cluster: FCM-3 security-downgrade compatibility refusal (BootstrapCompatibilityBlocked), live branch-fork via backup-pvc with side-by-side Flight SQL TLS mutation isolation, live CEL immutability on bootstrapFrom.mode with mutable cutoverApproved, and live migration via object-store-pitr transitioning to CutoverComplete with automatic source suspension (PVC retained for rollback).
+    proves: First-class branch-fork coexistence, compatibility enforcement, idempotent Restricted-PSA initContainer materialization, and approved cutover migration work end-to-end against real Kubernetes and live Terzo Flight SQL TLS.
+    does_not_prove: Live zero-downtime streaming/CDC migration (explicitly disclosed in status.bootstrap.limitations).
+    command: make test-e2e-clone
+    cadence: local
+    required_for_claims:
+      - terzo.fork-clone-migration
+      - terzo.stop-start
+      - terzo.health
+    use_case_tree_node_refs:
+      - terzo.fork-clone-migration
+      - terzo.stop-start
+      - terzo.health
+    quality_gate_refs:
+      - cluster-lifecycle-behavior
+      - cluster-state-assertions
+      - end-to-end-behavior
+    included_in_primary_command: false
+    evidence_output: Ginkgo live FCM E2E output with MEASURED_UC_FCM_LIVE record
+    paths:
+      - test/e2e/clone_e2e_test.go
+      - internal/controller/bootstrap_reconcile.go
+    prerequisites:
+      - Local terzo:latest image
+      - Docker
+      - Kind
+  - id: upstream-watch-and-sbom
+    title: Upstream Release Response Inventory/Ledger & Pure-Go SPDX-2.3 SBOM (UC-URR)
+    type: static_analysis
+    layer: L0_static
+    purpose: Validate .datasmith/dependency-inventory.yaml pin alignment across go.mod, Dockerfile, repo-layout.yaml, and release-manifest.yaml, enforce URR-1..URR-15 invariants on .datasmith/upstream-events.yaml, and generate + verify deterministic SPDX 2.3 JSON SBOM at dist/sbom.spdx.json via pure-Go hack/upstream-watch, hack/gen-sbom, and hack/verify-release.
+    proves: Zero dependency pin drift, schema-valid upstream event accounting with separate event_kind/change_class and CVE SLAs, and reproducible SPDX-2.3 SBOM generation & digest verification without external Go dependencies.
+    does_not_prove: Hosted CI cron automation or keyless Cosign/SLSA Rekor publication (deferred under DL-005).
+    command: make upstream-check && make sbom
+    cadence: local
+    required_for_claims:
+      - terzo.upstream-release-response
+      - terzo.product-delivery
+    use_case_tree_node_refs:
+      - terzo.upstream-release-response
+      - terzo.product-delivery
+    quality_gate_refs:
+      - delivery-manifest-consistency
+      - module-integrity
+    included_in_primary_command: false
+    evidence_output: JSON check report from hack/upstream-watch and SPDX-2.3 SHA-256 digest from hack/gen-sbom
+    paths:
+      - .datasmith/dependency-inventory.yaml
+      - .datasmith/upstream-events.yaml
+      - hack/upstream-watch/main.go
+      - hack/upstream-watch/main_test.go
+      - hack/gen-sbom/main.go
+      - hack/gen-sbom/main_test.go
+      - hack/verify-release/main.go
+      - hack/verify-release/main_test.go

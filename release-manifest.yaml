@@ -29,7 +29,7 @@ artifacts:
       bundle_ref: image-pin.terzo-operator.txt.sigstore.json
   - kind: install-manifest
     ref: install.yaml
-    digest: sha256:c37ef7a344ae586f1e6ec6a990c9043ac72d08df7bca138b3b78d4a4664ab0a7
+    digest: sha256:3546e7aa4ffce719f72ad4782934cd332612ff91c45045d7cbd7c1d1dbba59bd
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
@@ -41,9 +41,16 @@ artifacts:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: lifecycle.sh.sigstore.json
+  - kind: sbom
+    ref: sbom.spdx.json
+    digest: sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762
+    signature:
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      issuer: "https://token.actions.githubusercontent.com"
+      bundle_ref: sbom.spdx.json.sigstore.json
   - kind: evidence
     ref: evidence-bundle.yaml
-    digest: sha256:931506043fefd3d66602fddc6159391d3ee1322459b82478e3be7b61cd05d4dc
+    digest: sha256:7c171af00f27dd74d4ab42720c0142bdaf580535db4187320e0b7098bb25a605
     signature:
       identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
@@ -150,20 +157,20 @@ recovery:
       note: DS-38 S3 Secret (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) referenced via secret://<ns>/<name> adopted unchanged.
   drill_evidence_ref: evidence-bundle.yaml
 pipeline_stages:
-  detect: manual
-  assess: manual
+  detect: automated-local
+  assess: assisted
   candidate-build: automated
   test-matrix: automated
-  supply-chain-seal: gap
+  supply-chain-seal: partial
   human-release-review: manual
   promote: manual
   disclose: manual
 known_limitations:
   - "host tool: openssl 1.1"
   - "Single-instance StatefulSet rolling updates and rollbacks briefly restart the standalone Terzo Pod while preserving data-<name>-0; HA clusters (spec.highAvailability.enabled=true) perform zero-downtime OnDelete Switchover rolling upgrades across Standbys before draining and switching the Primary."
-  - "Unsealed pre-release scope (DL-005 local-only T0 execution): multi-arch linux/amd64 + linux/arm64 artifacts[kind=image] and linux/arm64 components[name=terzo] are published to GHCR and GitHub Pre-Release v0.8.0-rc.1; SPDX SBOMs, SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and final-set-receipts-v0.8.0-rc.1.json remain hosted release-pipeline scope (supply-chain-seal: gap)."
-  - "External CA certificate issuance, multi-site DR orchestration (UC-DR), and fork/clone/migration (UC-FCM) remain out of scope for v0.8.0-rc.1."
+  - "Unsealed pre-release scope (DL-005 local-only T0 execution): deterministic pure-Go SPDX 2.3 SBOM (dist/sbom.spdx.json, 215 packages) is generated and verified locally; SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and signed final-set-receipts remain hosted release-pipeline scope (supply-chain-seal: partial)."
+  - "External CA certificate issuance, live zero-downtime streaming/CDC migration, and cross-region DNS/bucket replication remain platform-managed / out of scope."
 notes:
   - "Conforms to DataSmithOS v0.123.0 release-manifest schema version 3 (DS-29..DS-35, DS-37, DS-38). dist/lifecycle.sh uses POSIX sh, kubectl, and cosign plus declared host tool openssl 1.1+ for ephemeral service-round-trip TLS certificates."
-  - "make verify-release TAG=v0.8.0-rc.1 validates schema version 3 via portable Go hack/verify-release (zero PyYAML dependency), including DS-33 recovery.cluster_loss, DS-34 beyond_data/consumer_changes parity, all seven DS-31 lifecycle verbs, DS-35 candidate-marker absence, image-pin platform_digests parity, exact SHA-256 digests across dist/ and evidence/slice-30/bundle.yaml, and full kustomize build parity against dist/install.yaml."
+  - "make verify-release TAG=v0.8.0-rc.1 validates schema version 3 via portable Go hack/verify-release (zero PyYAML dependency), including DS-33 recovery.cluster_loss, DS-34 beyond_data/consumer_changes parity, all seven DS-31 lifecycle verbs, DS-35 candidate-marker absence, image-pin platform_digests parity, deterministic SPDX-2.3 SBOM schema + SHA-256 digest (dist/sbom.spdx.json), exact SHA-256 digests across dist/ and evidence/slice-33/bundle.yaml, and full kustomize build parity against dist/install.yaml. Slices 31-33 CRD/controller/SBOM additions are staged locally on main while keeping the published v0.8.0-rc.1 operator image digest pinned until the next approved release tag."
   - "configuration_points: [] (DS-27 / DS-35) declares that dist/install.yaml exposes no operator install-time scalar replacements; scripts/lifecycle.sh rejects any infrastructure.yaml configuration block."

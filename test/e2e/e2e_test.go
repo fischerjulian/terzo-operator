@@ -60,9 +60,9 @@ var _ = Describe("Primary kustomize install", Ordered, func() {
 			return
 		}
 		for _, args := range [][]string{
-			{kubectlGetVerb, "pods", "-A", "-o", "wide"},
-			{kubectlGetVerb, "events", "-A", "--sort-by=.lastTimestamp"},
-			{kubectlLogsVerb, "-n", namespace, "deployment/terzo-operator-controller-manager"},
+			{kubectlGetVerb, "pods", "-A", "-o", kubectlOutputWide},
+			{kubectlGetVerb, kubectlEventsResource, "-A", kubectlSortByLastTS},
+			{kubectlLogsVerb, "-n", namespace, controllerManagerDeploy},
 		} {
 			output, _ := utils.Run(exec.Command("kubectl", args...))
 			_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %v:\n%s\n", args, output)

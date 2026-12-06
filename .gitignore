@@ -9,6 +9,7 @@ bin/*
 !/dist/install.yaml
 !/dist/lifecycle.sh
 !/dist/image-pin.terzo-operator.txt
+!/dist/sbom.spdx.json
 Dockerfile.cross
 
 # Test binary, built with `go test -c`

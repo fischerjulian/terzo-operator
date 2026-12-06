@@ -68,7 +68,7 @@ make security
 make vulncheck
 make upstream-check
 make sbom
-make verify-release TAG=v0.8.0-rc.1
+make verify-release TAG=v0.9.0-rc.1
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the

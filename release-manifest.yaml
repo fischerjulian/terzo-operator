@@ -4,65 +4,65 @@ product:
   name: terzo-operator
   repository: "https://github.com/fischerjulian/terzo-operator"
 release:
-  tag: v0.8.0-rc.1
-  version: 0.8.0-rc.1
-  source_ref: 7fc9d5761cbce821f26c94cb9ba174609c168d2f
-  built_at: "2026-12-03T07:35:00Z"
+  tag: v0.9.0-rc.1
+  version: 0.9.0-rc.1
+  source_ref: 5307329bb43a40b0cd692bfc76fbb70a816113fb
+  built_at: "2026-12-06T02:31:00Z"
   stack: operator-sdk-go-v1
 artifacts:
   - kind: image
     ref: ghcr.io/fischerjulian/terzo-operator
-    digest: sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+    digest: sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt
     platform_digests:
-      linux/amd64: sha256:df13ec2b6883a8d146854be357c29aea28057a7bf21919b4918fdbedf0b01587
-      linux/arm64: sha256:1564b5f98d888b658ecf7e8202f8ddc7c26f006740df11b9d484a6a03bcaa8fc
+      linux/amd64: sha256:1e2f3c6f291bbaadcf70ce252f4c94c41c0c78d3d696f3b245dff1aa069b6aa3
+      linux/arm64: sha256:bb5287e80307bc1c33dca1933e8e1f5735a600e276253cadab7b3d3bf7b92d45
   - kind: image-pin
     ref: image-pin.terzo-operator.txt
-    digest: sha256:e186628fbf0643bb47060d3d2b0b4d46e4eef710c9ec98b8d28debb0d823258a
+    digest: sha256:e7e3cf10022a7becbeb183bd5a34da8109eacd65b249bf54257038766ca2c213
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: image-pin.terzo-operator.txt.sigstore.json
   - kind: install-manifest
     ref: install.yaml
-    digest: sha256:3546e7aa4ffce719f72ad4782934cd332612ff91c45045d7cbd7c1d1dbba59bd
+    digest: sha256:49c655dbce95cbc2ea2db6db96a992ffa08f470910182122d0ca7c36f3e81031
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: install.yaml.sigstore.json
   - kind: lifecycle
     ref: lifecycle.sh
     digest: sha256:b1db632f36de4ebafd5618e99386867d6d8004933450f14bdbdb8f598c96489a
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: lifecycle.sh.sigstore.json
   - kind: sbom
     ref: sbom.spdx.json
-    digest: sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762
+    digest: sha256:a83a2ba365b8e6995bc8721629d0542c8a56fef8c72100c15bd1be31afeb48fd
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: sbom.spdx.json.sigstore.json
   - kind: evidence
     ref: evidence-bundle.yaml
-    digest: sha256:7c171af00f27dd74d4ab42720c0142bdaf580535db4187320e0b7098bb25a605
+    digest: sha256:80d8d5e4934e186283547b5829b817d42254fc58e1c0b20e8f17ea95b85378fb
     signature:
-      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.8.0-rc.1"
+      identity: "https://github.com/fischerjulian/terzo-operator/.github/workflows/release.yml@refs/tags/v0.9.0-rc.1"
       issuer: "https://token.actions.githubusercontent.com"
       bundle_ref: evidence-bundle.yaml.sigstore.json
 components:
   - name: terzo
     version: "0.1.0"
-    digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+    digest: sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15
     role: operand
     upstream:
       repo: "https://github.com/fischerjulian/terzo"
-      ref: 8a5f7ee2f481e12dc670bee66714e5b03dbe2225
+      ref: 54136f1dffd8289e743771f0b243528b117c0e1b
       digest: sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
   - name: kubernetes
     version: ">=1.31.0, <1.34.0"
@@ -95,6 +95,7 @@ supported:
 upgrade:
   from:
     - v0.7.0-rc.1
+    - v0.8.0-rc.1
   tested_paths:
     - from: v0.7.0-rc.1
       to: v0.8.0-rc.1
@@ -132,7 +133,7 @@ lifecycle:
     entrypoint: lifecycle.sh service-round-trip
     documented_at: README.md#install
     tested_by: service-round-trip
-verify_command: make verify-release TAG=v0.8.0-rc.1
+verify_command: make verify-release TAG=v0.9.0-rc.1
 evidence_ref: evidence-bundle.yaml
 recovery:
   cluster_loss: claimed
@@ -172,5 +173,5 @@ known_limitations:
   - "External CA certificate issuance, live zero-downtime streaming/CDC migration, and cross-region DNS/bucket replication remain platform-managed / out of scope."
 notes:
   - "Conforms to DataSmithOS v0.123.0 release-manifest schema version 3 (DS-29..DS-35, DS-37, DS-38). dist/lifecycle.sh uses POSIX sh, kubectl, and cosign plus declared host tool openssl 1.1+ for ephemeral service-round-trip TLS certificates."
-  - "make verify-release TAG=v0.8.0-rc.1 validates schema version 3 via portable Go hack/verify-release (zero PyYAML dependency), including DS-33 recovery.cluster_loss, DS-34 beyond_data/consumer_changes parity, all seven DS-31 lifecycle verbs, DS-35 candidate-marker absence, image-pin platform_digests parity, deterministic SPDX-2.3 SBOM schema + SHA-256 digest (dist/sbom.spdx.json), exact SHA-256 digests across dist/ and evidence/slice-33/bundle.yaml, and full kustomize build parity against dist/install.yaml. Slices 31-33 CRD/controller/SBOM additions are staged locally on main while keeping the published v0.8.0-rc.1 operator image digest pinned until the next approved release tag."
+  - "make verify-release TAG=v0.9.0-rc.1 validates schema version 3 via portable Go hack/verify-release (zero PyYAML dependency), including DS-33 recovery.cluster_loss, DS-34 beyond_data/consumer_changes parity, all seven DS-31 lifecycle verbs, DS-35 candidate-marker absence, image-pin platform_digests parity, deterministic SPDX-2.3 SBOM schema + SHA-256 digest (dist/sbom.spdx.json), exact SHA-256 digests across dist/ and evidence/slice-33/bundle.yaml, and full kustomize build parity against dist/install.yaml. Multi-arch OCI images for terzo-operator:v0.9.0-rc.1 (Slices 31-33: UC-DR, DS-24 DL-001..DL-004 closure, UC-FCM, UC-URR, SPDX-2.3 SBOM) and terzo:v0.1.0 (terzo@54136f1: ISO/PostgreSQL SQL, PostGIS/MobilityDB ST_* aliases, | Pipe syntax) are published on GHCR and pinned by digest."
   - "configuration_points: [] (DS-27 / DS-35) declares that dist/install.yaml exposes no operator install-time scalar replacements; scripts/lifecycle.sh rejects any infrastructure.yaml configuration block."

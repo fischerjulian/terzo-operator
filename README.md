@@ -35,7 +35,7 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 - progress, availability, suspended, and degraded conditions with transition-only
   Kubernetes Events.
 
-The current `v1alpha1` tree (`v0.8.0-rc.1` + Slices 31–33) covers all **21
+The current `v1alpha1` release (`v0.9.0-rc.1`, Slices 31–33) covers all **21
 applicable DataSmithOS `v0.123.0` standard use cases**: single-instance
 lifecycle with all eight `DS-24` lifecycle policy defaults implemented
 (`spec.deletionProtection`, mutable `spec.storage.retentionPolicy`,
@@ -408,13 +408,13 @@ Render and verify a release candidate with a digest-pinned manager image:
 
 ```sh
 make release-candidate IMG=ghcr.io/fischerjulian/terzo-operator@sha256:<digest>
-make verify-release TAG=v0.8.0-rc.1
+make verify-release TAG=v0.9.0-rc.1
 ```
 
 These commands generate and validate `dist/install.yaml`, `dist/lifecycle.sh`,
-and `dist/image-pin.terzo-operator.txt` alongside schema-v3
-[release-manifest.yaml](release-manifest.yaml) and
-[evidence/slice-30/bundle.yaml](evidence/slice-30/bundle.yaml) (`make verify-release`
+`dist/image-pin.terzo-operator.txt`, and `dist/sbom.spdx.json` alongside
+schema-v3 [release-manifest.yaml](release-manifest.yaml) and
+[evidence/slice-33/bundle.yaml](evidence/slice-33/bundle.yaml) (`make verify-release`
 verifies schema version 3 via portable Go `hack/verify-release`, including
 `DS-33` `recovery.cluster_loss`, `DS-34` `beyond_data`/`consumer_changes` parity,
 all seven `DS-31` lifecycle verbs, `DS-35` candidate-marker absence, offline

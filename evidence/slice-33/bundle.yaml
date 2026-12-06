@@ -25,9 +25,14 @@ summary: >
   .datasmith/repo-layout.yaml, .datasmith/layout.yaml, docs/decision-log.md,
   docs/architecture.md, docs/testing.md, AGENTS.md, README.md, dist/install.yaml,
   dist/sbom.spdx.json, and release-manifest.yaml; and
-  (5) passed every local gate on terzo-bench + live upstream-check-live + full
+  (5) built and published multi-arch GHCR OCI images for
+  ghcr.io/fischerjulian/terzo (v0.1.0/latest from terzo@54136f1,
+  sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15) and
+  ghcr.io/fischerjulian/terzo-operator:v0.9.0-rc.1
+  (sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f), and
+  passed every local gate on terzo-bench + live upstream-check-live + full
   kustomize-parity & SBOM-verified KUBECONFIG=/dev/null make verify-release
-  TAG=v0.8.0-rc.1 with zero RBAC diff and strict DL-005 compliance.
+  TAG=v0.9.0-rc.1 with zero RBAC diff and strict DL-005 compliance.
 changed_artifacts:
   - Makefile
   - AGENTS.md
@@ -64,8 +69,8 @@ verification_result: >
   config/rbac/role.yaml), make verify-pin-integrity (10/10 at v0.123.0),
   make upstream-check & make upstream-check-live (PASS: 7 dependencies, 4
   events, 0 pin drift, live DataSmithOS latest v0.123.0), make sbom (215 SPDX-2.3
-  packages, sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762),
-  make build, KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema
+  packages, sha256:a83a2ba365b8e6995bc8721629d0542c8a56fef8c72100c15bd1be31afeb48fd),
+  make build, KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1 (Schema
   v3 + full kustomize parity + SPDX-2.3 SBOM digest match), plus live Kind E2E
   proofs make test-e2e-dr (slice-31: 2/2 PASS) and make test-e2e-clone
   (slice-32: 1/1 PASS).
@@ -73,14 +78,14 @@ verification_command: >-
   make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
   check-coverage test-controller test-race verify-generated upstream-check
   upstream-check-live sbom build && go test -v -race ./hack/... &&
-  KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1
+  KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1
 limitations_or_blockers:
   - "Deterministic pure-Go SPDX 2.3 SBOM (dist/sbom.spdx.json) is now generated and verified locally; SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and signed final-set-receipts remain hosted release-pipeline scope under DL-005 (FU-008)."
   - "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ remain intentionally absent until at least 2027 (local-only T0 execution), so ci-liveness, canon-update-signal, M8, and M9 remain local-only omissions."
   - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update remain pending."
 lane: local
 source_ref: slice-33
-artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f
 release_manifest_ref: release-manifest.yaml
 retention_class: release-lifetime
 promotion_relevance: promotion-relevant
@@ -138,16 +143,16 @@ installation:
     - name: terzo-operator
       depends_on: []
       owner: member
-      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
-      digest: sha256:892afe82a2daff395375db85633c7ee509f1094373be6c02c03888887077a9b4
+      artifact_ref: ghcr.io/fischerjulian/terzo-operator@sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f
+      digest: sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f
       install_step: "dist/lifecycle.sh install -> kubectl apply -f dist/install.yaml + rollout status + pod digest verify"
       readiness_ref: "local:make-test-e2e-cluster-loss:pod_uid=d45476cc-f241-4612-bd37-60ccb1cfa57a"
     - name: terzo
       depends_on:
         - terzo-operator
       owner: member
-      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
-      digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+      artifact_ref: ghcr.io/fischerjulian/terzo@sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15
+      digest: sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15
       install_step: "Terzo CR managed by terzo-operator (dist/lifecycle.sh service-round-trip, dr-primary/dr-standby, fcm-source/fcm-fork/fcm-migrate)"
       readiness_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-dr+make-test-e2e-clone:Available=True+FlightSQL-TLS"
   execution_ref: "local:make-test-e2e-cluster-loss+make-test-e2e-dr+make-test-e2e-clone"
@@ -201,8 +206,8 @@ adversarial_probes:
     observed: "Verified 7/7 inventoried dependencies against go.mod, Dockerfile, .datasmith/repo-layout.yaml, and release-manifest.yaml with 0 pin drift; validated 4/4 upstream events (separate event_kind & change_class, URR-9 non-release stage guard, URR-10 CVE SLA, URR-15 rationale); live upstream git ls-remote confirmed DataSmithOS v0.123.0 is latest."
     result: pass
   - family: deterministic-spdx-23-sbom-and-schema-v3-verify-release
-    command: "make sbom && go test -v -race ./hack/gen-sbom ./hack/verify-release && KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1"
-    observed: "Generated deterministic SPDX-2.3 JSON SBOM dist/sbom.spdx.json (215 packages, sha256:e3b1b615cd14e0ca621b190a39b8b38713a9b85cd906bd369a88e254736b8762); hack/verify-release verified Schema v3 release-manifest.yaml, DS-33/DS-34 recovery parity, SPDX-2.3 SBOM header + exact digest, all dist/ + evidence/slice-33/bundle.yaml SHA-256 digests, and zero-diff kustomize build parity against dist/install.yaml."
+    command: "make sbom && go test -v -race ./hack/gen-sbom ./hack/verify-release && KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1"
+    observed: "Generated deterministic SPDX-2.3 JSON SBOM dist/sbom.spdx.json (215 packages, sha256:a83a2ba365b8e6995bc8721629d0542c8a56fef8c72100c15bd1be31afeb48fd); hack/verify-release verified Schema v3 release-manifest.yaml, DS-33/DS-34 recovery parity, SPDX-2.3 SBOM header + exact digest, all dist/ + evidence/slice-33/bundle.yaml SHA-256 digests, and zero-diff kustomize build parity against dist/install.yaml."
     result: pass
 quality_gate_results:
   - gate_id: formatting
@@ -285,7 +290,7 @@ quality_gate_results:
     evidence_ref: "urn:sha256:d7ab2c3898101ad478b058670bc439f38bb7fe34402439d14809a3c039dc01f6:service-round-trip.json (6/6 PASS)"
   - gate_id: delivery-manifest-consistency
     verdict: PASS
-    evidence_ref: "terzo-bench: KUBECONFIG=/dev/null make verify-release TAG=v0.8.0-rc.1 (Schema v3 + kustomize parity + SPDX-2.3 SBOM)"
+    evidence_ref: "terzo-bench: KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1 (Schema v3 + kustomize parity + SPDX-2.3 SBOM)"
   - gate_id: drill-destroys-what-the-failure-destroys
     verdict: PASS
     evidence_ref: "local: make test-e2e-cluster-loss (terzo-drill-a destroyed in 858ms)"

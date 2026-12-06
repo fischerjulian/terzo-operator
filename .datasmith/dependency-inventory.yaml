@@ -8,8 +8,12 @@ product:
   repository: "https://github.com/fischerjulian/terzo-operator"
   service_class: development
   supported_product_lines:
-    - id: v0.8
+    - id: v0.9
       status: active
+      kubernetes_support: ">=1.31.0, <1.34.0"
+      operand_minor: "0.1"
+    - id: v0.8
+      status: maintenance
       kubernetes_support: ">=1.31.0, <1.34.0"
       operand_minor: "0.1"
 watcher_policy:
@@ -33,8 +37,8 @@ dependencies:
     category: managed-software
     release_driving: true
     current_version: "0.1.0"
-    pinned_ref: 8a5f7ee2f481e12dc670bee66714e5b03dbe2225
-    pinned_digest: sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d
+    pinned_ref: 54136f1dffd8289e743771f0b243528b117c0e1b
+    pinned_digest: sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15
     authoritative_source: "https://github.com/fischerjulian/terzo.git"
     watch_mechanism: git-tags-and-commit
     pin_surface: release-manifest.yaml

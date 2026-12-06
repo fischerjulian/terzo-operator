@@ -2,10 +2,10 @@
   "spdxVersion": "SPDX-2.3",
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
-  "name": "terzo-operator-0.8.0-rc.1",
-  "documentNamespace": "https://github.com/fischerjulian/terzo-operator/spdx/0.8.0-rc.1",
+  "name": "terzo-operator-0.9.0-rc.1",
+  "documentNamespace": "https://github.com/fischerjulian/terzo-operator/spdx/0.9.0-rc.1",
   "creationInfo": {
-    "created": "2026-12-03T07:35:00Z",
+    "created": "2026-12-06T02:31:00Z",
     "creators": [
       "Tool: terzo-operator-hack-gen-sbom-1.0"
     ]
@@ -14,7 +14,7 @@
     {
       "name": "github.com/fischerjulian/terzo-operator",
       "SPDXID": "SPDXRef-Package-terzo-operator",
-      "versionInfo": "0.8.0-rc.1",
+      "versionInfo": "0.9.0-rc.1",
       "downloadLocation": "https://github.com/fischerjulian/terzo-operator",
       "filesAnalyzed": false,
       "licenseConcluded": "Apache-2.0",
@@ -24,7 +24,7 @@
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:golang/github.com/fischerjulian/terzo-operator@v0.8.0-rc.1"
+          "referenceLocator": "pkg:golang/github.com/fischerjulian/terzo-operator@v0.9.0-rc.1"
         }
       ]
     },
@@ -3659,14 +3659,14 @@
       "checksums": [
         {
           "algorithm": "SHA256",
-          "checksumValue": "b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d"
+          "checksumValue": "900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15"
         }
       ],
       "externalRefs": [
         {
           "referenceCategory": "PACKAGE-MANAGER",
           "referenceType": "purl",
-          "referenceLocator": "pkg:oci/terzo@sha256:b5b12cc6617a9b4f6ceefb29096496d53da30a4c48216201fa9ac145b550802d?repository_url=ghcr.io/fischerjulian"
+          "referenceLocator": "pkg:oci/terzo@sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15?repository_url=ghcr.io/fischerjulian"
         }
       ]
     }

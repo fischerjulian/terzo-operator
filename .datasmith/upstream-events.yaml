@@ -4,7 +4,7 @@ datasmithos:
   release_ref: v0.123.0
   use_case_ref: use-cases/standard/upstream-release-response.md
 watcher_heartbeat:
-  checked_at: "2026-12-06T01:20:00Z"
+  checked_at: "2026-12-06T02:31:00Z"
   checked_by: "make upstream-check (hack/upstream-watch)"
   status: ok
   sources_checked: 7
@@ -73,10 +73,10 @@ events:
     change_class: minor
     upstream_version: "0.1.0@54136f1"
     detected_at: "2026-12-06T00:00:00Z"
-    resolved_at: "2026-12-06T01:20:00Z"
-    lag_hours: 1
+    resolved_at: "2026-12-06T02:31:00Z"
+    lag_hours: 3
     affected_product_lines:
-      - v0.8
+      - v0.9
     impact_assessment:
       changelog_reviewed: true
       breaking_changes: false
@@ -88,9 +88,11 @@ events:
     cve_handling:
       applicable: false
       path: normal-cadence
-    disposition: no-release-recorded
-    evidence_ref: evidence/slice-32/bundle.yaml
-    rationale: "Backward-compatible query-engine enhancement with zero security advisories and zero operator contract changes; locally verified against terzo-operator in Slices 31 and 32 live Kind E2E (make test-e2e-dr, make test-e2e-clone) and queued for the next published operator release tag (v0.9.0-rc.1)."
+    disposition: release-published
+    lifecycle_stage: RC
+    downstream_release: v0.9.0-rc.1
+    evidence_ref: evidence/slice-33/bundle.yaml
+    rationale: "Built and published multi-arch ghcr.io/fischerjulian/terzo (v0.1.0/latest, sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15) from terzo@54136f1, verified in live Kind E2E (make test-e2e-dr, make test-e2e-clone), and pinned in terzo-operator v0.9.0-rc.1."
   - id: URR-2026-12-06-002
     dependency_id: go-toolchain
     event_kind: security-advisory

@@ -31,7 +31,7 @@ review_state:
   review_reason: slice-33-dr-fcm-urr-ds24-sbom
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.8.0-rc.1
+  last_release_ref_checked: v0.9.0-rc.1
 gate_interface:
   gate_entry_points:
     - gate_id: formatting
@@ -87,7 +87,7 @@ gate_interface:
     - gate_id: service-round-trip
       entry_point: make test-e2e-cluster-loss
     - gate_id: delivery-manifest-consistency
-      entry_point: make verify-release TAG=v0.8.0-rc.1
+      entry_point: make verify-release TAG=v0.9.0-rc.1
     - gate_id: drill-destroys-what-the-failure-destroys
       entry_point: make test-e2e-cluster-loss
     - gate_id: restore-through-the-published-interface

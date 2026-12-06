@@ -16,7 +16,7 @@ review_state:
   review_reason: slice-33-dr-fcm-urr-ds24-sbom
   freshness_status: current
   release_blocking: false
-  last_release_ref_checked: v0.8.0-rc.1
+  last_release_ref_checked: v0.9.0-rc.1
 use_cases:
   - id: terzo.create
     canon_ref:

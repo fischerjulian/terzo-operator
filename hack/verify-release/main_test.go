@@ -51,3 +51,85 @@ func TestValidateSBOMFile(t *testing.T) {
 		t.Fatalf("expected invalid SPDX header error")
 	}
 }
+
+func TestValidateUpgradeOneWay_DS41(t *testing.T) {
+	const testPriorTag = "v0.9.0-rc.1"
+	valid := &releaseManifest{
+		Upgrade: &upgradeBlock{
+			From:       []string{testPriorTag},
+			OneWayFrom: []string{testPriorTag},
+			TestedPaths: []testedPathEntry{
+				{From: testPriorTag, To: "v0.10.0-rc.1"},
+			},
+		},
+		KnownLimitations: []string{
+			"one-way from " + testPriorTag + ": API group migrated to terzo.a8s.anynines.com",
+		},
+	}
+	if err := validateUpgradeOneWay(valid); err != nil {
+		t.Fatalf("expected valid DS-41 one_way_from to pass, got %v", err)
+	}
+
+	missingLim := &releaseManifest{
+		Upgrade: valid.Upgrade,
+	}
+	if err := validateUpgradeOneWay(missingLim); err == nil {
+		t.Fatalf("expected DS-41 missing known_limitations error")
+	}
+
+	missingFrom := &releaseManifest{
+		Upgrade: &upgradeBlock{
+			From:       []string{"v0.8.0-rc.1"},
+			OneWayFrom: []string{testPriorTag},
+			TestedPaths: []testedPathEntry{
+				{From: testPriorTag, To: "v0.10.0-rc.1"},
+			},
+		},
+		KnownLimitations: valid.KnownLimitations,
+	}
+	if err := validateUpgradeOneWay(missingFrom); err == nil {
+		t.Fatalf("expected DS-41 tag missing from upgrade.from error")
+	}
+}
+
+func TestValidateConfigPointsPlans_DS43(t *testing.T) {
+	const (
+		testPlansPoint = "service-plans"
+		testPlansAsset = "plans-default.yaml"
+	)
+	byKind := map[string]artifactEntry{
+		configPointKindPlans: {Kind: configPointKindPlans, Ref: testPlansAsset},
+	}
+	valid := &releaseManifest{
+		ConfigurationPoints: []configPointEntry{
+			{Name: testPlansPoint, Kind: configPointKindPlans, Asset: testPlansAsset},
+			{
+				Name:   "storage-class",
+				Kind:   "storage-class",
+				Target: &configPointTarget{Kind: "ConfigMap", Name: "cfg"},
+				Path:   "/data/storageClass",
+			},
+		},
+	}
+	if err := validateConfigPoints(valid, byKind); err != nil {
+		t.Fatalf("expected valid DS-43 configuration_points to pass, got %v", err)
+	}
+
+	badPlansWithPath := &releaseManifest{
+		ConfigurationPoints: []configPointEntry{
+			{Name: testPlansPoint, Kind: configPointKindPlans, Asset: testPlansAsset, Path: "/spec"},
+		},
+	}
+	if err := validateConfigPoints(badPlansWithPath, byKind); err == nil {
+		t.Fatalf("expected DS-43 error when plans point declares path")
+	}
+
+	missingAsset := &releaseManifest{
+		ConfigurationPoints: []configPointEntry{
+			{Name: testPlansPoint, Kind: configPointKindPlans, Asset: "missing.yaml"},
+		},
+	}
+	if err := validateConfigPoints(missingAsset, byKind); err == nil {
+		t.Fatalf("expected DS-43 error when plans asset is absent")
+	}
+}

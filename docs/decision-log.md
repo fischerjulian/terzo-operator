@@ -2,7 +2,7 @@
 
 This document records durable product-owner (`po`) and maintainer design-gate
 decisions and approved `v1alpha1` canon deviations for `terzo-operator` under
-DataSmithOS `v0.123.0` (`.datasmithos/reference-model/lifecycle-policy-defaults.md`
+DataSmithOS `v0.124.0` (`.datasmithos/reference-model/lifecycle-policy-defaults.md`
 `DS-24` and `.datasmithos/product-teams/product-team-uno/roles/devctl/DESIGN_RULES.md`).
 
 Each approved waiver is ratified on `main` by the Repository Maintainer and Product
@@ -23,6 +23,7 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
 | `DL-003` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 3 (Retained data and a new same-name instance) | **Resolved in `slice-31`:** `checkRetainedPVCGuard` visibly refuses creating a new same-name `Terzo` instance while a retained `data-<name>-0` PVC exists (`Degraded`, `Reason=RetainedPVCExists`) unless `spec.storage.adoptExistingPVC: true` is declared; live-verified with Flight SQL data preservation in `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
 | `DL-004` | `2026-11-15` (Resolved `2026-12-06`, `slice-31`) | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `lifecycle-policy-defaults.md` Entry 8 (Stuck cleanup warning) | **Resolved in `slice-31`:** Implemented operator-overridable `stuckCleanupWarningSeconds` (default `600` = 10m), `status.effectiveStuckCleanupWarningSeconds`, and `CleanupStuck` condition + Warning event on both `Terzo` and `TerzoBackup` without ever dropping finalizers because time elapsed; verified in `dr_ds24_unit_test.go` and `make test-e2e-dr`. | Closed `2026-12-06` (`slice-31`). |
 | `DL-005` | `2026-12-03` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `reference-model/data-service-test-standard.md` (Test venues `T0` local vs. `T1` hosted) | Execute all build, lint, security, unit, envtest, lifecycle, upstream-watch, SPDX SBOM, release-verification, live DR (`make test-e2e-dr`), live Fork/Clone/Migration (`make test-e2e-clone`), Multi-AZ HA/Chaos/PITR (`make test-e2e-ha`), and Two-Cluster `DS-33` Recovery Drill (`make test-e2e-cluster-loss`) gates strictly locally (`T0` venue). Do not create, re-enable, or propose `.github/workflows/` GitHub Actions workflows before 2027. | Standing policy through at least `2026-12-31`; earliest reconsideration in `2027`. |
+| `DL-006` | `2026-12-06` | Julian Fischer (`<julian.fischer@anynines.com>`, Maintainer & `po`, `product-team-uno`) | `reference-model/service-interface.md` (`DS-40`..`DS-43`, `service-interface-declared`) | Keep the existing `database.terzo.io/v1alpha1` API group and kinds (`Terzo`, `TerzoBinding`, `TerzoBackup`, `TerzoBackupSchedule`, `TerzoRestore`) non-breaking throughout `v0.9.x`. Defer any breaking one-way rename to `terzo.a8s.anynines.com` (`TerzoInstance`, `TerzoServiceBinding`, Klutch `conditions/v1`, `a8s-terzo-view`/`edit`, `DS-41`) and cluster-scoped Service Plans (`TerzoServicePlan`, `TerzoBindingPlan`, `kind: plans`, `DS-42`/`DS-43`) until explicit maintainer approval for bundle registration (`bundle_registration`) and a dedicated `v1.0.0` migration slice. | Active for `v0.9.x`; re-evaluate upon `anynines/a8s-ds-bundle` registration. |
 
 ---
 
@@ -93,3 +94,17 @@ Owner (`Julian Fischer <julian.fischer@anynines.com>`, `product-team-uno`) prior
 - **Decision:**
   - Keep `.github/workflows/` absent and run all tests and verification gates strictly locally (`T0` venue).
   - Do not create, re-enable, or schedule GitHub Actions workflows before `2027`; report hosted-CI-dependent conformance predicates/metrics (`ci-liveness`, `canon-update-signal`, `M8`, `M9`) transparently as local-only omissions rather than fabricating hosted claims.
+
+### `DL-006` — `DS-40`..`DS-43`: Deferred `a8s` Service Interface Rename & Service Plans (`v0.9.x` Stability)
+
+- **Date:** `2026-12-06` (`slice-34`)
+- **Status:** Active for `v0.9.x`
+- **Decided by:** Julian Fischer (`<julian.fischer@anynines.com>`, Repository Maintainer & Product Owner, `product-team-uno`)
+- **Canon Reference:** `.datasmithos/reference-model/service-interface.md` (`DS-40`, `DS-42`), `.datasmithos/runbooks/operational/api-rename-migration.md` (`DS-41`), `.datasmithos/schemas/canon/data-service-release-manifest.yaml` (`DS-43`), `.datasmithos/schemas/execution/consumer-repo-layout.yaml` (`service-interface-declared`)
+- **Context & Rationale:**
+  - DataSmithOS `v0.124.0` is an additive canon release introducing the unified `a8s` service interface (`<service>.a8s.anynines.com`, `<Svc>Instance`, `<Svc>ServiceBinding`, `spec.instanceRef`, Klutch `conditions/v1`, `<binding>-creds`, aggregated ClusterRoles), the declared one-way API rename path (`DS-41`), and cluster-scoped Service Plans (`<Svc>ServicePlan`, `<Svc>BindingPlan`, `kind: plans` asset, `DS-42`/`DS-43`).
+  - Under `schemas/execution/consumer-repo-layout.yaml`, the new advisory predicate `service-interface-declared` (`introduced_in: v0.124.0`) applies only to repositories that declare `bundle_registration` in `.datasmith/repo-layout.yaml` and ship CRDs, and grants a one-pin-bump reporting window on first adoption.
+  - `terzo-operator` does not yet declare `bundle_registration` in `.datasmith/repo-layout.yaml` (registration in private `anynines/a8s-ds-bundle` `registry.yaml` remains unconfirmed) and just published `v0.9.0-rc.1` on `database.terzo.io/v1alpha1`.
+- **Decision:**
+  - Adopt the DataSmithOS `v0.124.0` canon pin (`941a4b35`) and add `DS-41` (`upgrade.one_way_from`) and `DS-43` (`kind: plans` / `configuration_points`) schema validation to `hack/verify-release` immediately in `slice-34`.
+  - Keep `database.terzo.io/v1alpha1` (`Terzo`, `TerzoBinding`, `TerzoBackup`, `TerzoBackupSchedule`, `TerzoRestore`) non-breaking for `v0.9.x`, and defer any one-way API rename to `terzo.a8s.anynines.com` (`DS-40`/`DS-41`) and cluster-scoped Service Plans (`DS-42`/`DS-43`) to a dedicated maintainer-approved future slice.

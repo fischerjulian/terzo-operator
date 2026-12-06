@@ -1,7 +1,7 @@
 kind: data_service_dependency_inventory
 version: 1
 datasmithos:
-  release_ref: v0.123.0
+  release_ref: v0.124.0
   use_case_ref: use-cases/standard/upstream-release-response.md
 product:
   name: terzo-operator
@@ -157,8 +157,8 @@ dependencies:
     name: DataSmithOS Operating Canon
     category: governance-canon
     release_driving: false
-    current_version: "v0.123.0"
-    pinned_ref: c8790f4725b6b70a0102614071b304eb070f3d4b
+    current_version: "v0.124.0"
+    pinned_ref: 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a
     authoritative_source: "https://github.com/anynines/DataSmithOS.git"
     watch_mechanism: git-submodule-tag
     pin_surface: .datasmith/repo-layout.yaml

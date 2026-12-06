@@ -1,6 +1,6 @@
 canon_pin:
   submodule_path: .datasmithos
-  pin_ref: v0.123.0
+  pin_ref: v0.124.0
   forbidden_keys:
     - branch
 instruction_surfaces:
@@ -11,7 +11,7 @@ planning:
   flow_surfaces:
     - .agentsmith/plan.md
   declared_in: AGENTS.md
-slice_id: slice-33
+slice_id: slice-34
 handoffs:
   directory: handoffs/
   artifact_grammar: handoffs/<slice_id>__(po|devctl)-to-(po|devctl).yaml

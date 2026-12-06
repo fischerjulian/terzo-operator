@@ -4,7 +4,7 @@ type: reference + how-to
 owner: product-team-uno / devctl
 maturity: Draft
 applies_to_version: v0.9.0-rc.1
-applies_to_canon_version: v0.123.0
+applies_to_canon_version: v0.124.0
 last_reviewed: "2026-12-06"
 engagement_mode: brownfield
 autonomy_mode: assisted
@@ -15,7 +15,7 @@ size_budget_bytes: 32768
 
 ## Operating canon
 
-This repository is operated under DataSmithOS v0.123.0. Engagement mode is
+This repository is operated under DataSmithOS v0.124.0. Engagement mode is
 `brownfield`; autonomy mode is `assisted`. Read every file listed below before
 the first task step. This is the neutral instruction core for every runtime.
 
@@ -63,7 +63,7 @@ tag creation, and release publication require human approval per action.
 - `evidence/<slice_id>/bundle.yaml`: authoritative completion evidence.
 - `handoffs/`: schema-conformant `po`/`devctl` role handoffs.
 - `scripts/`: source `kind: lifecycle` entry point (`scripts/lifecycle.sh`, staged to `dist/lifecycle.sh`) and contract tests (`scripts/test-lifecycle.sh`).
-- `.datasmithos/`: read-only DataSmithOS v0.123.0 git submodule.
+- `.datasmithos/`: read-only DataSmithOS v0.124.0 git submodule.
 - `dist/`: generated release artifacts; do not hand-edit.
 
 Planning intent authority is `.datasmith/use-case-tree.yaml` (and

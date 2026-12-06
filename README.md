@@ -4,7 +4,7 @@
 [Terzo](https://github.com/fischerjulian/terzo) spatio-temporal database server
 per `Terzo` custom resource, with declarative PVC-backed backup and restore via
 `TerzoBackup` and `TerzoRestore`. It is built with Operator SDK and Go and
-follows the DataSmithOS operator stack pinned at `v0.123.0`.
+follows the DataSmithOS operator stack pinned at `v0.124.0`.
 
 The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
 
@@ -36,7 +36,7 @@ The current `v1alpha1` scope (`v0.7.0-rc.1`) creates:
   Kubernetes Events.
 
 The current `v1alpha1` release (`v0.9.0-rc.1`, Slices 31–33) covers all **21
-applicable DataSmithOS `v0.123.0` standard use cases**: single-instance
+applicable DataSmithOS `v0.124.0` standard use cases**: single-instance
 lifecycle with all eight `DS-24` lifecycle policy defaults implemented
 (`spec.deletionProtection`, mutable `spec.storage.retentionPolicy`,
 `RetainedPVCExists` refusal & `spec.storage.adoptExistingPVC`, and
@@ -68,7 +68,7 @@ DataSmithOS capability boundary.
 
 The primary release format is the plain Kubernetes manifest rendered from
 `config/default` (`dist/install.yaml`) paired with the executable DataSmithOS
-`v0.123.0` (`DS-31`/`DS-32`) `kind: lifecycle` entry point (`dist/lifecycle.sh`)
+`v0.124.0` (`DS-31`/`DS-32`) `kind: lifecycle` entry point (`dist/lifecycle.sh`)
 and image pin (`dist/image-pin.terzo-operator.txt`):
 
 ```sh
@@ -429,7 +429,7 @@ verification suites execute strictly locally (`T0` venue).
 
 ## DataSmithOS
 
-The canon is a git submodule at `.datasmithos`, pinned to release `v0.123.0`.
+The canon is a git submodule at `.datasmithos`, pinned to release `v0.124.0`.
 Repository operating rules are in [AGENTS.md](AGENTS.md), and the project-local
 capability and test inventories are under `.datasmith/`.
 

@@ -1,0 +1,66 @@
+problem_statement: >
+  Live upstream canon polling (make upstream-check-live) detected newly tagged
+  DataSmithOS v0.124.0 (commit 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a, DS-40
+  to DS-43: unified a8s service interface, declared one-way API move
+  upgrade.one_way_from, cluster-scoped Service Plans, and kind: plans release
+  asset), putting terzo-operator n=1 minor behind upstream canon (FU-009,
+  D6_canon_currency=0.9000).
+execution_goal: >
+  Advance the .datasmithos submodule gitlink to exact DataSmithOS v0.124.0
+  (941a4b35c87be7f15ddfb9f27c72a26b60a0a44a); extend portable Go
+  hack/verify-release with DS-41 (upgrade.one_way_from) and DS-43 (kind: plans
+  artifact and configuration_points) schema validation plus unit tests; extend
+  hack/upstream-watch to verify canon pin agreement across both
+  .datasmith/dependency-inventory.yaml and .datasmith/upstream-events.yaml;
+  synchronize all 9 active PIN_SURFACES, .datasmith/dependency-inventory.yaml,
+  and .datasmith/upstream-events.yaml (recording URR-2026-12-06-003 for
+  v0.124.0); document DL-006 in docs/decision-log.md deferring any breaking
+  database.terzo.io -> terzo.a8s.anynines.com rename / Service Plans migration
+  to a dedicated maintainer-approved slice; close slice-34 with evidence; and
+  publish a committed-tree DataSmithOS v0.124.0 conformance review restoring
+  D6_canon_currency=1.0000 and Compliance Index 86.0/100 (closing FU-009).
+value_or_priority_signal: >
+  Closes FU-009 (canon lag n=1 -> n=0), brings hack/verify-release into full
+  DataSmithOS v0.124.0 Schema v3 readiness (DS-31..DS-43), and restores overall
+  Compliance Index from 85.5 to 86.0 / 100 under DL-005 local-only T0 execution
+  without breaking v0.9.x APIs or altering published v0.9.0-rc.1 release assets.
+acceptance_intent: >
+  All 9 active PIN_SURFACES agree on exact DataSmithOS v0.124.0 via
+  make verify-pin-integrity; make upstream-check and make upstream-check-live
+  report PASS with pin_drift_count=0 and live_canon_latest=v0.124.0 (0 warnings);
+  make fmt-check vet lint security vulncheck test-lifecycle verify-generated
+  sbom build and go test -v -race ./hack/... pass with zero issues and zero
+  RBAC/CRD diff; KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1
+  continues to pass byte-for-byte against published v0.9.0-rc.1 release assets;
+  and docs/compliance/records/2026-12-06-<short-sha>.yaml measures strictly the
+  committed slice-34 tree.
+scope_boundaries:
+  - Follow DL-005 strictly: do not create, re-enable, or propose .github/workflows/ before 2027.
+  - Follow DL-006: keep database.terzo.io/v1alpha1 CRDs, controllers, and published v0.9.0-rc.1 dist/ and release-manifest.yaml assets untouched in this additive canon-adoption slice.
+  - Zero new external Go dependencies, zero RBAC widening, zero CRD changes.
+  - Do not push commits or publish a new git tag/release without explicit user approval.
+sequencing_constraints:
+  - Commit slice-34 (submodule bump, hack/ verifier/watcher updates, governance surfaces, DL-006, handoff, plan, and evidence/slice-34/bundle.yaml) BEFORE measuring and committing the DataSmithOS v0.124.0 conformance record.
+use_case_tree_node_refs:
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+context_refs:
+  - AGENTS.md
+  - README.md
+  - Makefile
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/dependency-inventory.yaml
+  - .datasmith/upstream-events.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - hack/verify-release/main.go
+  - hack/verify-release/main_test.go
+  - hack/upstream-watch/main.go
+  - docs/decision-log.md
+  - docs/testing.md
+escalation_triggers:
+  - Ask the user before starting any breaking DS-40/DS-41 API group rename (terzo.a8s.anynines.com) or DS-42/DS-43 Service Plans CRD rollout, and before pushing commits or creating a new release tag.
+autonomy_mode: assisted
+engagement_mode: brownfield

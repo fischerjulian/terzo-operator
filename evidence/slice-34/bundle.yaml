@@ -1,0 +1,128 @@
+summary: >
+  Completed Slice 34 (DataSmithOS v0.124.0 Canon Pin Adoption DS-40..DS-43,
+  hack/verify-release DS-41/DS-43 Schema Validation, URR Ledger Closure of
+  FU-009 & Committed-Tree Conformance Re-Review):
+  (1) advanced .datasmithos submodule gitlink cleanly from v0.123.0 (c8790f47)
+  to exact upstream DataSmithOS v0.124.0 (941a4b35c87be7f15ddfb9f27c72a26b60a0a44a);
+  (2) extended portable pure-Go hack/verify-release with DS-41
+  (upgrade.one_way_from membership, tested_paths, and known_limitations
+  `one-way from <tag>: <reason>` rules) and DS-43 (configuration_points
+  kind=plans asset binding vs target/path exclusivity) plus unit tests in
+  hack/verify-release/main_test.go, and extended hack/upstream-watch to verify
+  datasmithos.release_ref alignment across both dependency-inventory.yaml and
+  upstream-events.yaml;
+  (3) synchronized all 9 active PIN_SURFACES, Makefile PIN_COMMIT_EXPECTED,
+  .datasmith/dependency-inventory.yaml, .datasmith/upstream-events.yaml
+  (recording URR-2026-12-06-003 for v0.124.0 with lag=1h and honest
+  disposition: no-release-recorded), .agentsmith/plan.md, and
+  handoffs/slice-34__po-to-devctl.yaml;
+  (4) recorded DL-006 in docs/decision-log.md keeping database.terzo.io/v1alpha1
+  non-breaking for v0.9.x while deferring any breaking DS-40/DS-41 API rename
+  (terzo.a8s.anynines.com) and DS-42/DS-43 cluster-scoped Service Plans to a
+  dedicated maintainer-approved slice; and
+  (5) passed every local + terzo-bench verification gate including live
+  make upstream-check-live (0 warnings, live_canon_latest=v0.124.0, FU-009
+  closed) and unchanged KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1.
+changed_artifacts:
+  - .datasmithos
+  - Makefile
+  - AGENTS.md
+  - README.md
+  - .datasmith/repo-layout.yaml
+  - .datasmith/layout.yaml
+  - .datasmith/dependency-inventory.yaml
+  - .datasmith/upstream-events.yaml
+  - .datasmith/use-case-tree.yaml
+  - .datasmith/test-manifest.yaml
+  - .agentsmith/plan.md
+  - hack/verify-release/main.go
+  - hack/verify-release/main_test.go
+  - hack/upstream-watch/main.go
+  - docs/decision-log.md
+  - docs/testing.md
+  - handoffs/slice-34__po-to-devctl.yaml
+  - evidence/slice-34/bundle.yaml
+verification_result: >
+  PASS across all local T0 and terzo-bench gates: make verify-pin-integrity
+  (9/9 PIN_SURFACES at exact v0.124.0 + .datasmithos gitlink 941a4b35),
+  make upstream-check & make upstream-check-live (PASS: 7 dependencies, 5
+  events, 0 pin drift, live_canon_latest=v0.124.0, 0 warnings), make fmt-check,
+  vet, golangci-lint (0 issues), gosec (0 issues), govulncheck (0 reachable
+  vulnerabilities), make test-lifecycle (7 verbs, 6/6 SRT, 13 negative probes
+  PASS), make verify-generated (zero CRD/RBAC diff), go test -v -race ./hack/...
+  (incl. new DS-41 one_way_from & DS-43 plans tests PASS), make sbom (unchanged
+  deterministic SPDX-2.3 digest), make build, and KUBECONFIG=/dev/null
+  make verify-release TAG=v0.9.0-rc.1 (byte-for-byte parity with published
+  v0.9.0-rc.1 assets).
+verification_command: >-
+  make verify-pin-integrity fmt-check vet lint security vulncheck test-lifecycle
+  verify-generated upstream-check upstream-check-live sbom build &&
+  go test -v -race ./hack/... &&
+  KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1
+limitations_or_blockers:
+  - "Per DL-006, adoption of the optional DS-40 a8s service interface rename (terzo.a8s.anynines.com, TerzoInstance, TerzoServiceBinding, Klutch conditions/v1) and DS-42/DS-43 cluster-scoped Service Plans (TerzoServicePlan, TerzoBindingPlan, kind: plans) is deferred beyond v0.9.x pending explicit maintainer approval; service-interface-declared is out of scope while bundle_registration is undeclared in .datasmith/repo-layout.yaml."
+  - "Per DL-005, GitHub Actions workflows under .github/workflows/ remain intentionally absent until at least 2027 (local-only T0 execution)."
+  - "Registration in private anynines/a8s-ds-bundle registry.yaml and upstream DataSmithOS docs/consumers.json update (FU-004) remain pending."
+lane: local
+source_ref: slice-34
+artifact_identity: ghcr.io/fischerjulian/terzo-operator@sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f
+release_manifest_ref: release-manifest.yaml
+retention_class: release-lifetime
+promotion_relevance: promotion-relevant
+verdict: PASS
+approval_or_waiver_refs:
+  - docs/decision-log.md
+  - handoffs/slice-34__po-to-devctl.yaml
+use_case_tree_node_refs:
+  - terzo.upstream-release-response
+  - terzo.product-documentation
+  - terzo.product-delivery
+use_case_tree_freshness: "parsed successfully with all 22 standard DataSmithOS v0.124.0 use-case codes reviewed on 2026-12-06 (21 in-scope: 16 strong, 5 usable: UC-TLS/UC-DR/UC-FCM/UC-URR/UC-PDP; 0 partial; 0 absent; UC-INT not_applicable)"
+test_manifest_suite_refs:
+  - static-and-generated
+  - lifecycle-contract
+  - upstream-watch-and-sbom
+adversarial_probes:
+  - family: ds41-one-way-move-and-ds43-plans-release-verifier
+    command: "go test -v -race ./hack/verify-release ./hack/upstream-watch ./hack/gen-sbom"
+    observed: "Verified positive and negative DS-41 (upgrade.one_way_from missing from upgrade.from or missing known_limitations one-way entry) and DS-43 (configuration_points kind=plans rejecting path/target or missing plans artifact) checks alongside SPDX-2.3 SBOM and URR ledger validation."
+    result: pass
+  - family: live-canon-currency-v01240
+    command: "make verify-pin-integrity && make upstream-check-live"
+    observed: "Confirmed .datasmithos gitlink 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a, 9/9 active PIN_SURFACES at exact v0.124.0, dependency-inventory.yaml and upstream-events.yaml release_ref agreement, 0 pin drift across 7 dependencies, 5 validated URR events, and live upstream DataSmithOS latest tag v0.124.0 (lag=0, 0 warnings)."
+    result: pass
+quality_gate_results:
+  - gate_id: formatting
+    verdict: PASS
+    evidence_ref: "terzo-bench: make fmt-check"
+  - gate_id: static-correctness
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vet"
+  - gate_id: baseline-lint-quality
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: source-level-security-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make security (gosec 0 issues)"
+  - gate_id: dependency-vulnerability-scan
+    verdict: PASS
+    evidence_ref: "terzo-bench: make vulncheck (0 reachable vulnerabilities)"
+  - gate_id: module-integrity
+    verdict: PASS
+    evidence_ref: "local: make verify-pin-integrity (9/9 at v0.124.0) + make upstream-check-live (lag=0)"
+  - gate_id: buildability
+    verdict: PASS
+    evidence_ref: "terzo-bench: make build"
+  - gate_id: generated-artifact-consistency
+    verdict: PASS
+    evidence_ref: "terzo-bench: make verify-generated (zero CRD/RBAC diff)"
+  - gate_id: race-safety
+    verdict: PASS
+    evidence_ref: "terzo-bench: go test -v -race ./hack/..."
+  - gate_id: engineering-discipline-posture
+    verdict: PASS
+    evidence_ref: "terzo-bench: make lint (0 issues)"
+  - gate_id: delivery-manifest-consistency
+    verdict: PASS
+    evidence_ref: "local + terzo-bench: KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1"
+code_analysis_findings: []

@@ -1,7 +1,7 @@
 kind: data_service_use_case_tree
 version: 1
 datasmithos:
-  release_ref: v0.123.0
+  release_ref: v0.124.0
   standard_use_case_catalog: use-cases/standard/
   schema_ref: schemas/canon/data-service-use-case-tree.yaml
 service:
@@ -13,7 +13,7 @@ service:
 review_state:
   last_reviewed_at: "2026-12-06"
   last_reviewed_by: po
-  review_reason: slice-33-dr-fcm-urr-ds24-sbom
+  review_reason: slice-34-datasmithos-v01240-adoption
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.9.0-rc.1
@@ -719,6 +719,6 @@ use_cases:
     evidence_refs:
       - evidence/slice-33/bundle.yaml
 notes:
-  - All 21 applicable DataSmithOS v0.123.0 standard use cases are now in_scope (16 strong backed by live E2E/chaos/drill proof and DS-24 waiver closure, 5 usable: UC-TLS, UC-DR, UC-FCM, UC-URR, UC-PDP); only UC-INT is not_applicable.
+  - All 21 applicable DataSmithOS v0.124.0 standard use cases are now in_scope (16 strong backed by live E2E/chaos/drill proof and DS-24 waiver closure, 5 usable: UC-TLS, UC-DR, UC-FCM, UC-URR, UC-PDP); only UC-INT is not_applicable.
   - External CA certificate issuance, live zero-downtime streaming/CDC migration, cross-region DNS/bucket replication, and hosted Cosign/SLSA sealing remain explicitly out of scope / platform-managed.
   - Per docs/decision-log.md (DL-005), all gates execute strictly locally (T0 venue) with no GitHub Actions workflows before 2027; local verification passed across live DR & DS-24 E2E (make test-e2e-dr), live Fork/Clone/Migration E2E (make test-e2e-clone), live Maintenance Window E2E (make test-e2e-maintenance), live Scheduled Backup E2E (make test-e2e-scheduled-backup), live Service Binding E2E (make test-e2e-binding), 6/6 live SRT incl. binding-use, Two-Cluster DS-33 recovery drill + DS-38 idempotency + live v0.7.0-rc.1 <-> v0.8.0-rc.1 upgrade/rollback (make test-e2e-cluster-loss), 4-node Multi-AZ HA/Chaos/PITR E2E (make test-e2e-ha), upstream inventory/ledger check (make upstream-check), and pure-Go SPDX-2.3 SBOM generation (make sbom).

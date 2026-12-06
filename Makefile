@@ -299,9 +299,9 @@ build-installer: manifests generate kustomize ## Generate consolidated dist/inst
 	esac
 
 PIN_REF_OVERRIDE ?=
-PIN_COMMIT_EXPECTED ?= c8790f4725b6b70a0102614071b304eb070f3d4b
+PIN_COMMIT_EXPECTED ?= 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a
 GITMODULES_FILE ?= .gitmodules
-PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml .datasmith/upstream-events.yaml docs/testing.md docs/decision-log.md handoffs/slice-33__po-to-devctl.yaml
+PIN_SURFACES ?= AGENTS.md README.md .datasmith/repo-layout.yaml .datasmith/layout.yaml .datasmith/use-case-tree.yaml .datasmith/test-manifest.yaml docs/testing.md docs/decision-log.md handoffs/slice-34__po-to-devctl.yaml
 
 .PHONY: verify-pin-integrity
 verify-pin-integrity: ## Verify .datasmithos gitlink, .gitmodules, and canon pin agreement across repo surfaces.
@@ -373,7 +373,7 @@ EVIDENCE_BUNDLE ?= evidence/slice-33/bundle.yaml
 RELEASE_MANIFEST ?= release-manifest.yaml
 
 .PHONY: verify-release
-verify-release: kustomize ## Verify rendered DataSmithOS v0.123.0 release artifacts without PyYAML; requires TAG=vX.Y.Z[-rc.N].
+verify-release: kustomize ## Verify rendered DataSmithOS v0.124.0 release artifacts without PyYAML; requires TAG=vX.Y.Z[-rc.N].
 	@case "$(TAG)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "TAG must look like vX.Y.Z or vX.Y.Z-rc.N"; exit 1 ;; esac
 	@test -s "$(INSTALL_YAML)"
 	@test -s "$(LIFECYCLE_ASSET)"

@@ -374,8 +374,20 @@ slices:
   depends_on: slice-32
   workspace_id: local-slice-33
   change_kind: feature
+  tag: v0.9.0-rc.1
+  completed_at: '2026-12-06T02:36:00Z'
+  barrier_reason: null
+- id: slice-34
+  title: DataSmithOS v0.124.0 Canon Pin Adoption (DS-40..DS-43), hack/verify-release
+    DS-41 One-Way Move & DS-43 Plans Validation, URR Ledger Update (FU-009 Closed)
+    & Committed-Tree Conformance Re-Review
+  status: done
+  handoff_id: slice-34__po-to-devctl
+  depends_on: slice-33
+  workspace_id: local-slice-34
+  change_kind: chore
   tag: null
-  completed_at: '2026-12-06T01:40:00Z'
+  completed_at: '2026-12-06T03:20:00Z'
   barrier_reason: null
 ---
 # Mission Plan

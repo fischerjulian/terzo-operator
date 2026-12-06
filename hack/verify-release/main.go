@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Portable DataSmithOS release-manifest verifier (schema v2 and v3 / DS-31..DS-38)
+// Portable DataSmithOS release-manifest verifier (schema v2 and v3 / DS-31..DS-43)
 // replacing host PyYAML dependencies in `make verify-release`.
 package main
 
@@ -32,16 +32,42 @@ import (
 )
 
 type releaseManifest struct {
-	Kind             string                    `json:"kind"`
-	Version          int                       `json:"version"`
-	Release          releaseMeta               `json:"release"`
-	VerifyCommand    string                    `json:"verify_command"`
-	EvidenceRef      string                    `json:"evidence_ref"`
-	Artifacts        []artifactEntry           `json:"artifacts"`
-	Infrastructure   []infrastructureEntry     `json:"infrastructure"`
-	Lifecycle        map[string]lifecycleEntry `json:"lifecycle"`
-	Recovery         *recoveryBlock            `json:"recovery,omitempty"`
-	KnownLimitations []string                  `json:"known_limitations"`
+	Kind                string                    `json:"kind"`
+	Version             int                       `json:"version"`
+	Release             releaseMeta               `json:"release"`
+	VerifyCommand       string                    `json:"verify_command"`
+	EvidenceRef         string                    `json:"evidence_ref"`
+	Artifacts           []artifactEntry           `json:"artifacts"`
+	ConfigurationPoints []configPointEntry        `json:"configuration_points"`
+	Infrastructure      []infrastructureEntry     `json:"infrastructure"`
+	Upgrade             *upgradeBlock             `json:"upgrade,omitempty"`
+	Lifecycle           map[string]lifecycleEntry `json:"lifecycle"`
+	Recovery            *recoveryBlock            `json:"recovery,omitempty"`
+	KnownLimitations    []string                  `json:"known_limitations"`
+}
+
+type configPointEntry struct {
+	Name   string             `json:"name"`
+	Kind   string             `json:"kind"`
+	Target *configPointTarget `json:"target,omitempty"`
+	Path   string             `json:"path,omitempty"`
+	Asset  string             `json:"asset,omitempty"`
+}
+
+type configPointTarget struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+type upgradeBlock struct {
+	From        []string          `json:"from"`
+	OneWayFrom  []string          `json:"one_way_from,omitempty"`
+	TestedPaths []testedPathEntry `json:"tested_paths"`
+}
+
+type testedPathEntry struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 type releaseMeta struct {
@@ -156,6 +182,12 @@ func verify(
 		return err
 	}
 	if err := validateLifecycle(&rm, byKind["lifecycle"].Ref); err != nil {
+		return err
+	}
+	if err := validateConfigPoints(&rm, byKind); err != nil {
+		return err
+	}
+	if err := validateUpgradeOneWay(&rm); err != nil {
 		return err
 	}
 	ev, err := validateEvidence(evidencePath, pinnedImage)
@@ -342,6 +374,86 @@ func validateLifecycle(rm *releaseManifest, lifecycleRef string) error {
 	}
 	if rm.Lifecycle["service-round-trip"].TestedBy != "service-round-trip" {
 		return fmt.Errorf("lifecycle.service-round-trip.tested_by must be service-round-trip")
+	}
+	return nil
+}
+
+const configPointKindPlans = "plans"
+
+// validateConfigPoints enforces DS-43 configuration_points shape rules:
+// a point of kind `plans` names a `kind: plans` release asset in `asset` and
+// carries no `target` or `path`; every other point carries both and no `asset`.
+func validateConfigPoints(rm *releaseManifest, byKind map[string]artifactEntry) error {
+	seen := make(map[string]bool, len(rm.ConfigurationPoints))
+	for _, pt := range rm.ConfigurationPoints {
+		if pt.Name == "" || pt.Kind == "" {
+			return fmt.Errorf("configuration_points entry missing required name or kind")
+		}
+		if seen[pt.Name] {
+			return fmt.Errorf("duplicate configuration_points name %q", pt.Name)
+		}
+		seen[pt.Name] = true
+		if pt.Kind == configPointKindPlans {
+			if pt.Target != nil || pt.Path != "" {
+				return fmt.Errorf("DS-43: configuration_points %q (kind: plans) must not set target or path", pt.Name)
+			}
+			if pt.Asset == "" {
+				return fmt.Errorf("DS-43: configuration_points %q (kind: plans) requires asset ref", pt.Name)
+			}
+			plansArt, ok := byKind[configPointKindPlans]
+			if !ok || plansArt.Ref != pt.Asset {
+				return fmt.Errorf(
+					"DS-43: configuration_points %q asset %q must match a kind: plans artifact ref",
+					pt.Name, pt.Asset,
+				)
+			}
+			continue
+		}
+		if pt.Asset != "" {
+			return fmt.Errorf("DS-43: configuration_points %q (kind: %s) must not set asset", pt.Name, pt.Kind)
+		}
+		if pt.Target == nil || pt.Target.Kind == "" || pt.Target.Name == "" || pt.Path == "" {
+			return fmt.Errorf("configuration_points %q (kind: %s) requires target (kind/name) and path", pt.Name, pt.Kind)
+		}
+	}
+	return nil
+}
+
+// validateUpgradeOneWay enforces DS-41 declared one-way move rules on schema v3:
+// every tag listed in upgrade.one_way_from must appear in upgrade.from, keep a
+// tested_paths entry, and have a known_limitations entry `one-way from <tag>: <reason>`.
+func validateUpgradeOneWay(rm *releaseManifest) error {
+	if rm.Upgrade == nil || len(rm.Upgrade.OneWayFrom) == 0 {
+		return nil
+	}
+	for _, tag := range rm.Upgrade.OneWayFrom {
+		if !slices.Contains(rm.Upgrade.From, tag) {
+			return fmt.Errorf("DS-41: upgrade.one_way_from tag %q must also appear in upgrade.from", tag)
+		}
+		hasTestedPath := false
+		for _, tp := range rm.Upgrade.TestedPaths {
+			if tp.From == tag {
+				hasTestedPath = true
+				break
+			}
+		}
+		if !hasTestedPath {
+			return fmt.Errorf("DS-41: upgrade.one_way_from tag %q requires a matching upgrade.tested_paths entry", tag)
+		}
+		wantPrefix := "one-way from " + tag + ":"
+		hasLim := false
+		for _, lim := range rm.KnownLimitations {
+			if rest, ok := strings.CutPrefix(strings.TrimSpace(lim), wantPrefix); ok && strings.TrimSpace(rest) != "" {
+				hasLim = true
+				break
+			}
+		}
+		if !hasLim {
+			return fmt.Errorf(
+				"DS-41: upgrade.one_way_from tag %q requires known_limitations entry %q",
+				tag, wantPrefix+" <reason>",
+			)
+		}
 	}
 	return nil
 }

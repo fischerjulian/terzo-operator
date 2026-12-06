@@ -1,7 +1,7 @@
 kind: data_service_test_manifest
 version: 1
 datasmithos:
-  release_ref: v0.123.0
+  release_ref: v0.124.0
   test_standard_ref: reference-model/data-service-test-standard.md
   schema_ref: schemas/canon/data-service-test-manifest.yaml
 service:
@@ -28,7 +28,7 @@ test_interface:
 review_state:
   last_reviewed_at: "2026-12-06"
   last_reviewed_by: devctl
-  review_reason: slice-33-dr-fcm-urr-ds24-sbom
+  review_reason: slice-34-datasmithos-v01240-adoption
   freshness_status: current
   release_blocking: false
   last_release_ref_checked: v0.9.0-rc.1
@@ -344,7 +344,7 @@ suites:
     type: unit
     layer: L1_unit
     purpose: Verify scripts/lifecycle.sh and staged dist/lifecycle.sh shebang, POSIX sh syntax, all seven DS-31 lifecycle verbs (install, upgrade, rollback, uninstall, health, diagnostics, service-round-trip), DS-38 cluster-state release detection and idempotent second-run install/upgrade convergence, schema-v4 service-round-trip.json output, offline cosign verify-blob --offline=true invocation, and thirteen negative-path rejections (bad verb, forbidden --previous-dir flag, missing flag, invalid infrastructure file, bare Secret name instead of secret://<ns>/<name>, configuration rejected when configuration_points is empty, UNPUBLISHED_CANDIDATE refusal, missing kind: evidence refusal, upgrade on clean cluster, install over upgrade.from, upgrade over foreign release, uninstall with live instances, tampered install.yaml digest).
-    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.123.0 five-input invocation contract, DS-35 candidate/secret rules, DS-38 idempotency/refusal matrix, and offline digest/signature verification rules without extra host tools."
+    proves: "The packaged kind: lifecycle executable asset obeys the DataSmithOS v0.124.0 five-input invocation contract, DS-35 candidate/secret rules, DS-38 idempotency/refusal matrix, and offline digest/signature verification rules without extra host tools."
     does_not_prove: Live Kubernetes cluster installation or real Terzo data-plane execution (covered by cluster-loss-drill and service-round-trip).
     command: make test-lifecycle
     cadence: local

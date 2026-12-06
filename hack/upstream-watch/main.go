@@ -60,10 +60,11 @@ type dependencyEntry struct {
 }
 
 type eventLedger struct {
-	Kind      string          `json:"kind"`
-	Version   int             `json:"version"`
-	Heartbeat heartbeatRecord `json:"watcher_heartbeat"`
-	Events    []upstreamEvent `json:"events"`
+	Kind        string            `json:"kind"`
+	Version     int               `json:"version"`
+	DataSmithOS inventoryCanonRef `json:"datasmithos"`
+	Heartbeat   heartbeatRecord   `json:"watcher_heartbeat"`
+	Events      []upstreamEvent   `json:"events"`
 }
 
 type heartbeatRecord struct {
@@ -194,6 +195,12 @@ func runCheck(repoRoot string, live bool) (*checkReport, error) {
 	}
 	if ledger.Kind != "data_service_upstream_event_ledger" || ledger.Version != 1 {
 		return nil, fmt.Errorf("unexpected upstream event ledger kind=%q version=%d", ledger.Kind, ledger.Version)
+	}
+	if ledger.DataSmithOS.ReleaseRef != inv.DataSmithOS.ReleaseRef {
+		return nil, fmt.Errorf(
+			"upstream-events datasmithos.release_ref %q != dependency-inventory %q",
+			ledger.DataSmithOS.ReleaseRef, inv.DataSmithOS.ReleaseRef,
+		)
 	}
 	if err := validateHeartbeat(ledger.Heartbeat, len(inv.Dependencies)); err != nil {
 		return nil, err

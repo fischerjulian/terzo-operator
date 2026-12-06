@@ -1,17 +1,17 @@
 kind: data_service_upstream_event_ledger
 version: 1
 datasmithos:
-  release_ref: v0.123.0
+  release_ref: v0.124.0
   use_case_ref: use-cases/standard/upstream-release-response.md
 watcher_heartbeat:
-  checked_at: "2026-12-06T02:31:00Z"
+  checked_at: "2026-12-06T03:20:00Z"
   checked_by: "make upstream-check (hack/upstream-watch)"
   status: ok
   sources_checked: 7
-  live_canon_latest: v0.123.0
+  live_canon_latest: v0.124.0
   notes: >
     Live upstream check against https://github.com/anynines/DataSmithOS.git confirmed
-    v0.123.0 is the latest canon release tag (lag=0). All 7 inventoried dependencies
+    v0.124.0 is the latest canon release tag (lag=0). All 7 inventoried dependencies
     matched repo pin surfaces (go.mod, Dockerfile, .datasmith/repo-layout.yaml,
     release-manifest.yaml) with 0 drift and 0 reachable govulncheck vulnerabilities.
 events:
@@ -118,3 +118,27 @@ events:
     disposition: no-release-recorded
     evidence_ref: evidence/slice-33/bundle.yaml
     rationale: "Symbol-level govulncheck proves the single imported indirect advisory is not reachable from any terzo-operator code path (0 affected symbols); no emergency out-of-band release required."
+  - id: URR-2026-12-06-003
+    dependency_id: datasmithos-canon
+    event_kind: canon-released
+    change_class: minor
+    upstream_version: v0.124.0
+    detected_at: "2026-12-06T02:35:00Z"
+    resolved_at: "2026-12-06T03:20:00Z"
+    lag_hours: 1
+    affected_product_lines:
+      - v0.9
+    impact_assessment:
+      changelog_reviewed: true
+      breaking_changes: false
+      direct_or_mediated: governance-and-delivery-contract
+      blast_radius: "Additive canon release (DS-40..DS-43): introduces optional a8s service interface (terzo.a8s.anynines.com + advisory predicate service-interface-declared), optional DS-41 upgrade.one_way_from move declaration, and optional DS-42/DS-43 Service Plans / kind: plans release asset; release-manifest stays schema v3, evidence stays v4, layout stays v2."
+    auto_progression_decision:
+      eligible: false
+      rule_applied: "canon-minor-requires-assisted-design-review"
+    cve_handling:
+      applicable: false
+      path: normal-cadence
+    disposition: no-release-recorded
+    evidence_ref: evidence/slice-34/bundle.yaml
+    rationale: "Adopted DataSmithOS v0.124.0 submodule pin (941a4b35), extended hack/verify-release with DS-41 one_way_from and DS-43 plans config-point validation, and recorded DL-006 keeping database.terzo.io/v1alpha1 non-breaking for v0.9.x while deferring any breaking a8s API rename / Service Plans migration to a maintainer-approved future major/minor slice; zero operator binary or CRD changes required so no new release tag is needed."

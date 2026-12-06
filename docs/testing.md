@@ -72,16 +72,17 @@ make verify-release TAG=v0.9.0-rc.1
 ```
 
 `verify-pin-integrity` checks that the `.datasmithos` gitlink resolves to the
-pinned `v0.123.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
+pinned `v0.124.0` commit (`PIN_REF_OVERRIDE`), `.gitmodules` (`GITMODULES_FILE`)
 exists, explicitly declares `submodule..datasmithos.path = .datasmithos` and a
-non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 10
+non-empty `submodule..datasmithos.url`, and contains no `branch` key, and all 9
 active tracked `PIN_SURFACES` (`AGENTS.md`, `README.md`, `.datasmith/repo-layout.yaml`,
 `.datasmith/layout.yaml`, `.datasmith/use-case-tree.yaml`,
-`.datasmith/test-manifest.yaml`, `.datasmith/upstream-events.yaml`,
-`docs/testing.md`, `docs/decision-log.md`, and
-`handoffs/slice-33__po-to-devctl.yaml`) are non-empty and agree on the exact
-token `v0.123.0` with zero stale, unprefixed, pre-release/build-metadata
-suffixed, or missing canon pin references.
+`.datasmith/test-manifest.yaml`, `docs/testing.md`, `docs/decision-log.md`, and
+`handoffs/slice-34__po-to-devctl.yaml`) are non-empty and agree on the exact
+token `v0.124.0` with zero stale, unprefixed, pre-release/build-metadata
+suffixed, or missing canon pin references (while `make upstream-check`
+programmatically verifies `datasmithos.release_ref` on both
+`.datasmith/dependency-inventory.yaml` and `.datasmith/upstream-events.yaml`).
 `upstream-check` runs portable Go `hack/upstream-watch` (`make upstream-check-live`
 for live upstream DataSmithOS tag polling) to verify `.datasmith/dependency-inventory.yaml`
 pin alignment against `go.mod`, `Dockerfile`, `.datasmith/repo-layout.yaml`, and
@@ -99,9 +100,9 @@ offline `cosign verify-blob`), and thirteen negative-path rejections.
 or manifests, and then invokes `make test-lifecycle` and `make verify-pin-integrity`.
 `security` and `vulncheck` install pinned Go tools into `bin/`
 (running `govulncheck` under `GOTOOLCHAIN=go1.26.11`). `verify-release` validates
-the DataSmithOS `v0.123.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
-version 3 with `DS-33` `recovery:` and `DS-34` `beyond_data` / `consumer_changes`
-parity) via the portable Go verifier `hack/verify-release` (no PyYAML
+the DataSmithOS `v0.124.0` `release-manifest.yaml` (`RELEASE_MANIFEST`, schema
+version 3 with `DS-33` `recovery:`, `DS-34` `beyond_data` / `consumer_changes`,
+`DS-41` `upgrade.one_way_from`, and `DS-43` `kind: plans` validation) via the portable Go verifier `hack/verify-release` (no PyYAML
 dependency) against `dist/install.yaml`, `dist/lifecycle.sh`,
 `dist/image-pin.terzo-operator.txt`, `dist/sbom.spdx.json`, and `evidence/slice-33/bundle.yaml`,
 enforces all seven `DS-31` lifecycle verbs and `platform_digests` parity, checks

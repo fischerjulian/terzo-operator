@@ -1,0 +1,193 @@
+kind: consumer_conformance_review_record
+index_version: 1
+reviewed_at: "2026-12-06"
+repository: "https://github.com/fischerjulian/terzo-operator"
+release_tag: v0.9.0-rc.1
+source_ref: db9e389
+source_commit: db9e389659e912961a72417cdecc4ef59da847b5
+slice_id: slice-34
+mode:
+  engagement_mode: brownfield
+  autonomy_mode: assisted
+canon_pin:
+  from: v0.123.0
+  to: v0.124.0
+  submodule_path: .datasmithos
+  gitlink_sha: 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a
+stack_triplet:
+  cookbook: .datasmithos/cookbooks/operator-sdk-go-v1.md
+  quality_profile: .datasmithos/quality/profiles/operator-sdk-go-v1.md#controller-change
+  quality_gate: .datasmithos/quality/gates/operator-sdk-go-v1.md
+predicates:
+  - id: pin-integrity
+    result: pass
+    evidence: "Committed gitlink in db9e389 (git ls-tree db9e389 .datasmithos) is 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a, matching live upstream canon tag v0.124.0; db9e389:.gitmodules declares submodule..datasmithos.path = .datasmithos and submodule..datasmithos.url with zero branch keys; all 9 active PIN_SURFACES in db9e389 agree on exact token v0.124.0 via make verify-pin-integrity; and make upstream-check confirms datasmithos.release_ref = v0.124.0 on both .datasmith/dependency-inventory.yaml and .datasmith/upstream-events.yaml."
+  - id: no-canon-fork
+    result: pass
+    evidence: "Live upstream canon remote https://github.com/anynines/DataSmithOS.git confirms commit 941a4b35c87be7f15ddfb9f27c72a26b60a0a44a exists at tag v0.124.0 (verified via make upstream-check-live on 2026-12-06)."
+  - id: ci-liveness
+    result: unknown
+    evidence: "Per docs/decision-log.md (DL-005), GitHub Actions workflows under .github/workflows/ are intentionally absent until at least 2027 (local-only T0 execution) and gate_interface.claimed_gate_workflows is empty ([]); reported unknown rather than pass."
+  - id: evidence-closure
+    result: pass
+    evidence: "All 34 done slices (slice-1..slice-34) in committed db9e389:.agentsmith/plan.md have committed schema-conformant evidence/<slice_id>/bundle.yaml artifacts carrying every required field and explicit verdict: PASS."
+  - id: slice-identity
+    result: pass
+    evidence: "All 34 directories under db9e389:evidence/ match ^[a-z0-9]+(-[a-z0-9]+)*$ and correspond 1-to-1 to the 34 declared slice IDs in db9e389:.agentsmith/plan.md; all handoff slice IDs (slice-21..slice-34) are declared in .agentsmith/plan.md."
+  - id: instruction-budget
+    result: pass
+    evidence: "db9e389:AGENTS.md is 10,198 bytes (git ls-tree -l db9e389 AGENTS.md), 31.12% of instruction_budget_bytes: 32768."
+  - id: domain-index-pointer
+    result: pass
+    evidence: "db9e389:AGENTS.md names .datasmithos/reference-model/README.md as a pointer without importing it."
+  - id: release-manifest-present
+    result: pass
+    evidence: "Committed db9e389:release-manifest.yaml conforms to DataSmithOS v0.124.0 Schema version 3 for published GitHub Pre-Release v0.9.0-rc.1 (multi-arch ghcr.io/fischerjulian/terzo-operator@sha256:e4683b9c3191989de0c47a3b4934f86d986ee291afc52c8008c5387ee066b07f + multi-arch ghcr.io/fischerjulian/terzo@sha256:900c16df202f69a86a8ae8da62b33f6b47a66e4a1bf5f03a18944496320d8c15, deterministic SPDX-2.3 SBOM dist/sbom.spdx.json covering 215 packages) and passes KUBECONFIG=/dev/null make verify-release TAG=v0.9.0-rc.1 with DS-41/DS-43 schema validation and zero-diff kustomize parity."
+  - id: canon-update-signal
+    result: fail
+    evidence: "db9e389:.datasmith/repo-layout.yaml omits canon_update per docs/decision-log.md (DL-005) because GitHub Actions workflows under .github/workflows/ are intentionally absent until at least 2027; per consumer-repo-layout.yaml a missing canon_update declaration fails this predicate (local live upstream polling is implemented via make upstream-check-live)."
+  - id: vendor-adapter-thin
+    result: pass
+    evidence: "instruction_surfaces.agent_facing is AGENTS.md with the neutral operating-canon section; zero unreferenced vendor adapter files (CLAUDE.md, GEMINI.md, .claude/, .gemini/) exist."
+  - id: bundle-registration-declared
+    result: unknown
+    evidence: "Target bundle anynines/a8s-ds-bundle and its contract are declared in AGENTS.md; repository registration in private anynines/a8s-ds-bundle registry.yaml is not yet confirmed."
+  - id: service-interface-declared
+    result: not-applicable
+    evidence: "Introduced in DataSmithOS v0.124.0 (DS-40). Per schemas/execution/consumer-repo-layout.yaml, repositories that declare no bundle_registration in .datasmith/repo-layout.yaml are out of scope (and first pin bump v0.123.0 -> v0.124.0 is additionally within the one-bump advisory reporting window). Current v0.9.x APIs remain on database.terzo.io/v1alpha1 per docs/decision-log.md (DL-006)."
+metrics:
+  M1:
+    name: pin_agreement
+    value: 1.00
+    numerator: 9
+    denominator: 9
+    command: "make verify-pin-integrity (exact token check for v0.124.0 across all 9 active PIN_SURFACES in db9e389) + make upstream-check (verifying datasmithos.release_ref on dependency-inventory.yaml and upstream-events.yaml)"
+  M2:
+    name: pin_mobility
+    value: 0
+    command: "git config --blob db9e389:.gitmodules --get-regexp 'submodule\\..*\\.branch'"
+  M3:
+    name: gate_realization
+    value: 1.00
+    numerator: 29
+    denominator: 29
+    command: "git show db9e389:.datasmith/test-manifest.yaml gate_interface.gate_entry_points (all 27/27 operator-sdk-go-v1 catalog slugs + 2 DS-33 backup-recovery gates realized, 0 unrealized)"
+  M4:
+    name: instruction_budget
+    value: 0.3112
+    bytes: 10198
+    budget_bytes: 32768
+    command: "git ls-tree -l db9e389 AGENTS.md"
+  M5:
+    name: tief_coverage
+    value: "9 / 9"
+    ratio: 1.00
+    command: "git show db9e389:AGENTS.md | grep -cE '^## [1-9]\\.'"
+  M6:
+    name: evidence_density
+    value: 0.8642
+    evidence_bytes: 436030
+    source_go_bytes: 504554
+    extensions:
+      - ".go"
+    exclusions:
+      - "*_test.go"
+      - "files containing // Code generated (api/v1alpha1/zz_generated.deepcopy.go)"
+    command: "git ls-tree -r -l db9e389 -- evidence/ api/ cmd/ internal/ test/utils/ hack/"
+  M7:
+    name: verdict_share
+    value: 1.00
+    numerator: 34
+    denominator: 34
+    command: "git show db9e389:.agentsmith/plan.md and git ls-tree db9e389 evidence/"
+  M8:
+    name: workflow_rootedness
+    value: unknown
+    numerator: 0
+    denominator: 0
+    denominator_basis: "gate_interface.claimed_gate_workflows is empty ([]) in db9e389:.datasmith/test-manifest.yaml per DL-005 (local-only T0 execution; no GitHub Actions before 2027)"
+    command: "git show db9e389:.datasmith/test-manifest.yaml | grep -A2 claimed_gate_workflows"
+  M9:
+    name: workflow_liveness
+    value: unknown
+    numerator: 0
+    denominator: 0
+    command: "No claimed GitHub Actions workflows active per DL-005 (local-only T0 execution until at least 2027)"
+canon_delta:
+  - id: DS-40
+    release: v0.124.0
+    title: "One service interface for every a8s data-service operator (terzo.a8s.anynines.com, <Svc>Instance, <Svc>ServiceBinding, Klutch conditions/v1, service-interface-declared)"
+    disposition: deferred
+    owner: po
+    reason: "Recorded in docs/decision-log.md (DL-006): additive canon reference and advisory predicate out of scope until bundle_registration is declared; keep database.terzo.io/v1alpha1 non-breaking throughout v0.9.x and evaluate one-way migration for a future maintainer-approved release."
+  - id: DS-41
+    release: v0.124.0
+    title: "Declared one-way move for an API group or kind rename (upgrade.one_way_from + api-rename-migration runbook)"
+    disposition: adopted
+    owner: devctl
+    artifact: "hack/verify-release/main.go (validateUpgradeOneWay), hack/verify-release/main_test.go (TestValidateUpgradeOneWay_DS41), docs/decision-log.md (DL-006), evidence/slice-34/bundle.yaml"
+  - id: DS-42
+    release: v0.124.0
+    title: "Service plans in the a8s service interface (cluster-scoped <Svc>ServicePlan and <Svc>BindingPlan)"
+    disposition: deferred
+    owner: po
+    reason: "Additive optional capability; deferred beyond v0.9.x alongside DS-40 per docs/decision-log.md (DL-006). Products without service plans remain unaffected."
+  - id: DS-43
+    release: v0.124.0
+    title: "Default plans as a kind: plans release asset and plans configuration point"
+    disposition: adopted
+    owner: devctl
+    artifact: "hack/verify-release/main.go (validateConfigPoints), hack/verify-release/main_test.go (TestValidateConfigPointsPlans_DS43), evidence/slice-34/bundle.yaml"
+follow_up_work:
+  - id: FU-004
+    predicate_or_metric: canon-registry-update
+    status: missing
+    owner: po
+    description: "Raise a registry update request against anynines/DataSmithOS docs/consumers.json recording terzo-operator pin v0.124.0 and review date 2026-12-06."
+  - id: FU-006
+    predicate_or_metric: ci-liveness / canon-update-signal / M8 / M9
+    status: deferred
+    owner: po
+    description: "Deferred per docs/decision-log.md (DL-005): all tests and gates execute strictly locally (T0 venue); GitHub Actions workflows will not be reconsidered before 2027."
+  - id: FU-008
+    predicate_or_metric: supply-chain-seal / DS-35 / DS-37 release sealing
+    status: scheduled
+    owner: devctl
+    description: "Deterministic pure-Go SPDX 2.3 SBOM (dist/sbom.spdx.json, 215 packages) is published with v0.9.0-rc.1; SLSA Build L3 provenance, keyless Cosign .sigstore.json bundles, and signed final-set-receipts remain pending hosted release-pipeline sealing."
+  - id: FU-010
+    predicate_or_metric: service-interface-declared / DS-40 / DS-42
+    status: deferred
+    owner: po
+    description: "Per docs/decision-log.md (DL-006), evaluate adopting terzo.a8s.anynines.com (TerzoInstance, TerzoServiceBinding, Klutch conditions/v1, a8s-terzo-view/edit) and cluster-scoped Service Plans (TerzoServicePlan, TerzoBindingPlan, kind: plans) via a DS-41 declared one-way migration once anynines/a8s-ds-bundle registration is approved."
+compliance_index:
+  version: 1
+  dimensions:
+    D1_canon_conformance:
+      weight: 20
+      value: 0.7692
+      notes: "8 of 11 in-scope predicates pass (service-interface-declared is not-applicable while bundle_registration is undeclared), 1 fails (canon-update-signal: omitted per DL-005), 2 remain unknown (ci-liveness per DL-005, bundle-registration-declared); M1=1.00 (9/9 + 2 URR surfaces); M5=1.00 (9/9) -> 10 / 13 = 0.7692."
+    D2_repo_local_surfaces:
+      weight: 10
+      value: 1.0000
+      notes: "All 4 repo-local governance surfaces complete at v0.124.0 in db9e389 (plus .datasmith/dependency-inventory.yaml and .datasmith/upstream-events.yaml; 4 / 4 = 1.0000)."
+    D3_use_case_maturity:
+      weight: 30
+      value: 0.9524
+      notes: "All 22 standard use cases present with valid applicability (1.00, weight 1); all 21 applicable top-level nodes are in_scope (only UC-INT is not_applicable): 16 strong=1.00 backed by live E2E/chaos/two-cluster-drill proof and DS-24 waiver closure and 5 usable=0.75 with honest boundaries (UC-DR, UC-FCM, UC-TLS, UC-URR, UC-PDP), 0 partial, 0 absent -> mean 19.75/21 = 0.940476 (weight 4) -> (1.0 + 4*0.940476)/5 = 0.9524."
+    D4_evidence_and_gates:
+      weight: 20
+      value: 0.6000
+      notes: "34/34 committed bundles carry required fields and verdict: PASS (1.00), M7=1.00 (34/34), M3=1.00 (29/29 gates realized), M8=unknown (0, per DL-005), M9=unknown (0, per DL-005) -> 3.00 / 5 = 0.6000."
+    D5_delivery_contract:
+      weight: 15
+      value: 1.0000
+      notes: "Published GitHub Pre-Release v0.9.0-rc.1 Schema-v3 release-manifest.yaml satisfies all 5 delivery items with multi-arch OCI digests, full kustomize parity, deterministic SPDX-2.3 SBOM verification, DS-41/DS-43 verifier readiness, live 6/6 SRT, live DR/DS-24/Clone/MWM/SBK/Binding/HA E2E, live DS-33 two-cluster recovery drill, DS-38 idempotency, and live DS-32 rollback_tested: true (5 / 5 = 1.0000)."
+    D6_canon_currency:
+      weight: 5
+      value: 1.0000
+      notes: "Live upstream check against https://github.com/anynines/DataSmithOS.git via make upstream-check-live on 2026-12-06 confirms v0.124.0 is the latest release tag (n=0 -> 1.00; FU-009 closed)."
+  coverage: 0.8667
+  score: 86.0
+  level: L1
+  approximations:
+    - "Measured strictly against committed tree db9e389 (slice-34: DataSmithOS v0.124.0 pin adoption, DS-41/DS-43 release-verifier enforcement, URR-2026-12-06-003 ledger closure, DL-006 deferring optional DS-40/DS-42 a8s API rename & Service Plans beyond v0.9.x). FU-009 is closed (D6=1.0000, n=0). Every locally achievable predicate, metric, and applicable standard use case is satisfied (34/34 slices PASS, 29/29 gates realized, 21/21 applicable standard use cases in_scope -> D3=0.9524). Remaining non-passing items are hosted-CI-dependent under DL-005 (canon-update-signal, ci-liveness, M8, M9) and private bundle registry confirmation (bundle-registration-declared). Score = 85.96 -> 86.0 / 100 (+0.5 vs 3e5c960), level L1 (26/30 decided = 86.67% coverage)."
